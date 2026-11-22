@@ -1,0 +1,204 @@
+# Fahr reference: the map
+
+**Status: a map, 2026-11-22. No page is written yet.** It lists the pages Fahr's reference will have, and where each stands. Fahr
+[extends microFahr](../design.md#fahr-extends-microfahr), so most pages start as microFahr's. For what is decided and what is open,
+see [the design](../design.md).
+
+| Status | Meaning | Entries |
+|---|---|---|
+| **From microFahr** | The page carries over unchanged, and links to microFahr's | 55 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 11 |
+| **Changed, open** | A microFahr page that may change, by a decision still open | 20 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 38 |
+| | Total | 124, of which 86 are microFahr's pages |
+
+**How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
+description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
+is. Every example is checked by a test, as microFahr's `tests/check_reference.py` checks its own: an example compiles and does what
+the page says, and an example marked as refused is refused. Each page states a fact about Fahr's definition in HOL4, by
+[the rule](../design.md#the-rule). A page from microFahr is linked until Fahr has a compiler to check it against, then copied here.
+A new page is written once its feature is designed.
+
+## Types
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| [`i8`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i8.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`i16`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i16.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`i32`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i32.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`i64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i64.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`u8`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u8.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`u16`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u16.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`u32`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u32.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`u64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u64.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`f64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/f64.md) | From microFahr |  |
+| [`bool`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bool.md) | From microFahr |  |
+| [`void`](https://github.com/PUtils/microFahr/blob/main/docs/reference/void.md) | From microFahr |  |
+| [Arrays](https://github.com/PUtils/microFahr/blob/main/docs/reference/arrays.md) | From microFahr |  |
+| [`struct`](https://github.com/PUtils/microFahr/blob/main/docs/reference/struct.md) | From microFahr | Struct literals and methods are [open](../design.md#4-types-beyond-microfahr) |
+| [Pointers: `*`, `&`, `ptr`, `adr`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ptr.md) | Changed, open | Pointer syntax is [open](../design.md#2-memory), 2h. `&` also meets bitwise operators |
+| [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. An expression follows the mode of where it is written; microFahr also wraps if either operand is `modulo`, which is [open](../design.md#small-syntax-questions) |
+| [Range types, `T in from..to`](https://github.com/PUtils/microFahr/blob/main/docs/reference/range.md) | From microFahr | How ranges meet modes other than `modulo` is open |
+| `f32` | New, open | 32-bit floats, for FahrGPU kernels and data shared with them. [Types](../design.md#4-types-beyond-microfahr) |
+| Sum types | New, open | A value that is one of several cases, with a tag pointer maps can read; for results and errors. [Types](../design.md#4-types-beyond-microfahr) |
+| Strings | New, open | Text, whether as byte arrays and a library or a type of its own. [Types](../design.md#4-types-beyond-microfahr) |
+| Function pointers | New, open | Calling a function chosen at runtime. [Types](../design.md#4-types-beyond-microfahr) |
+| Generics | New, open | One definition for many types, as `alloc<T>` already is. [Types](../design.md#4-types-beyond-microfahr) |
+| Methods | New, open | Calling a function on a value with `.`. [Types](../design.md#4-types-beyond-microfahr) |
+
+## Overflow modes
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| `clamp` | New, open | Stays at its limit. Decided as a mode, not designed: [Language](../design.md#language) |
+| `panic` | New, open | Gives `Undefined`, which needs proof before use. Decided as a mode, not designed: [Language](../design.md#language) |
+| `assertive` | New, open | Stops with an error. Decided as a mode, not designed: [Language](../design.md#language) |
+| `wassertive` | New, open | Warns and wraps. Decided as a mode, not designed: [Language](../design.md#language) |
+
+## Keywords and statements
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| [`host`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host.md) | From microFahr |  |
+| [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). Whether an initial value may call a function is [open](../design.md#2-memory) |
+| [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | From microFahr | What stays a label if `const` returns is open |
+| [`if`, `else`](https://github.com/PUtils/microFahr/blob/main/docs/reference/if.md) | From microFahr |  |
+| [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
+| [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
+| [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, open | `ret` or `return` is [open](../design.md#small-syntax-questions) |
+| [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | From microFahr | A reachable `break` alone does not prove a loop ends |
+| [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | From microFahr |  |
+| [`skip`](https://github.com/PUtils/microFahr/blob/main/docs/reference/skip.md) | From microFahr |  |
+| [`read`](https://github.com/PUtils/microFahr/blob/main/docs/reference/read.md) | From microFahr | Whether a borrow may outlive its call is [open](../design.md#2-memory), 2c |
+| [`edit`](https://github.com/PUtils/microFahr/blob/main/docs/reference/edit.md) | From microFahr | As `read` |
+| [`in`, `..`](https://github.com/PUtils/microFahr/blob/main/docs/reference/in.md) | From microFahr |  |
+| [`is Undefined`](https://github.com/PUtils/microFahr/blob/main/docs/reference/is.md) | From microFahr |  |
+| [`Undefined`](https://github.com/PUtils/microFahr/blob/main/docs/reference/undefined.md) | From microFahr |  |
+| [`true`, `false`](https://github.com/PUtils/microFahr/blob/main/docs/reference/true-false.md) | From microFahr |  |
+| [`gc`, `ngc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/gc-ngc.md) | Changed, decided | Reserved in microFahr. Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
+| [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, open | Reserved in microFahr. Whether it returns is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `switch`, `case` | New, open | Choosing between many cases of a value. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
+| `match` | New, open | Taking apart a sum type by its cases; graphics.md's channel sketch uses one. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
+| `unbound` | New, open | Marks a loop meant to run forever. Decided as a marker; where it is written is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
+| `lang fahrgpu` | New, open | Kernels for FahrGPU, loaded and dispatched by the program. Proposed: [Language](../design.md#language) |
+| The hot-reload descriptor | New, open | Marks a function that can be replaced while the program runs. Decided in outline, name open: [Language](../design.md#language) |
+
+## Operators
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| [`as`, and casts](https://github.com/PUtils/microFahr/blob/main/docs/reference/as.md) | Changed, open | To a signed type it gives `Undefined` if the value does not fit; how that meets the overflow modes is open |
+| [`+` addition](https://github.com/PUtils/microFahr/blob/main/docs/reference/add.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
+| [`-` subtraction](https://github.com/PUtils/microFahr/blob/main/docs/reference/subtract.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
+| [`*` multiplication](https://github.com/PUtils/microFahr/blob/main/docs/reference/multiply.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
+| [`/` division](https://github.com/PUtils/microFahr/blob/main/docs/reference/divide.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
+| [`%` remainder](https://github.com/PUtils/microFahr/blob/main/docs/reference/remainder.md) | From microFahr |  |
+| [`==` equal to](https://github.com/PUtils/microFahr/blob/main/docs/reference/equal.md) | From microFahr |  |
+| [`!=` not equal to](https://github.com/PUtils/microFahr/blob/main/docs/reference/not-equal.md) | From microFahr |  |
+| [`<` less than](https://github.com/PUtils/microFahr/blob/main/docs/reference/less.md) | From microFahr |  |
+| [`<=` at most](https://github.com/PUtils/microFahr/blob/main/docs/reference/less-equal.md) | From microFahr |  |
+| [`>` greater than](https://github.com/PUtils/microFahr/blob/main/docs/reference/greater.md) | From microFahr |  |
+| [`>=` at least](https://github.com/PUtils/microFahr/blob/main/docs/reference/greater-equal.md) | From microFahr |  |
+| [`=` assignment](https://github.com/PUtils/microFahr/blob/main/docs/reference/assign.md) | From microFahr |  |
+| [`++`, `--`](https://github.com/PUtils/microFahr/blob/main/docs/reference/increment.md) | Changed, decided | As `+` and `-`: [Language](../design.md#language) |
+| [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, open | `&` as `and` meets bitwise operators and taking an address: [open](../design.md#small-syntax-questions) |
+| [`or`, `|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, open | `|` as `or` meets bitwise operators: [open](../design.md#small-syntax-questions) |
+| [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | From microFahr |  |
+| [`.` field and `.len`](https://github.com/PUtils/microFahr/blob/main/docs/reference/member.md) | From microFahr |  |
+| [`[]` index](https://github.com/PUtils/microFahr/blob/main/docs/reference/index-operator.md) | From microFahr |  |
+| [`()` call and grouping](https://github.com/PUtils/microFahr/blob/main/docs/reference/call.md) | Changed, open | microFahr refuses recursion; bounded recursion may return, [open](../design.md#fahr-extends-microfahr) |
+| [`^`, `<<`, `>>`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bitwise.md) | Changed, open | Not in microFahr, which is minimal on purpose. Fahr adds bitwise operators; their form is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `=>`, `<=>` | New, open | Implication and equivalence, which microFahr's design says Fahr adds. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
+
+## Built in
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| [`alloc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/alloc.md) | Changed, open | Which node an allocation goes in, `gc` or `ngc`, and how it is written, are [open](../design.md#2-memory) |
+| [`free`](https://github.com/PUtils/microFahr/blob/main/docs/reference/free.md) | Changed, open | Only in `ngc` code. [Memory](../design.md#2-memory) |
+| [`main`](https://github.com/PUtils/microFahr/blob/main/docs/reference/main.md) | Changed, decided | Like every function, it needs `gc` or `ngc`: [Memory](../design.md#memory) |
+
+## Memory
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| `defrag()` | New, open | The programmer's call to compact memory, updating pointers. Recorded in [Memory](../design.md#memory); its form is open |
+| The fragmentation metric | New, open | How scattered free memory is, per node, for a program to read. Recorded in fahr-memory.md; its form is open |
+| `slreturn` | New, open | A return that places a value on the border between nodes. Recorded in [Memory](../design.md#memory); its form is open |
+| Arenas | New, open | Many values in one block, freed at once. [Memory](../design.md#2-memory) |
+| Index types | New, open | An index per array that carries a generation. [Memory](../design.md#2-memory) |
+| Pinning | New, open | Keeping a value from moving. [Memory](../design.md#2-memory) |
+| Memory config | New, open | A file or project restricted to `ngc` only or `gc` only. Decided: [Memory](../design.md#memory); its form is open |
+
+## Proofs
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| `requires`, `ensures` | New, open | A function's contract. In use through `mfc --proofs`, not decided: [Proofs](../design.md#proofs-in-the-program-in-use-not-decided), [the prover's place](../design.md#7-the-provers-place-in-the-language) |
+| `invariant`, `decreases` | New, open | What a loop keeps, and what makes it end. In use through `mfc --proofs`, not decided: [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
+| `spec` | New, open | A definition, a pure function that runs. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
+| `theorem` | New, open | A claim and its proof. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
+| `example` | New, open | A checked example. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
+| `have`, `by` | New, open | One proof step and what it uses. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
+
+## Modules
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| `.ifahr` files | New, open | What a file imports, like a header. The extension is decided; contents and who writes them are [open](../design.md#5-modules-and-ifahr) |
+| Imports | New, open | Naming what a file uses from another. [Modules](../design.md#5-modules-and-ifahr) |
+
+## Threads
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| Instances and messages | New, open | Parallel work as instances that send messages. [Threads](../design.md#3-threads) |
+| Handing a block over | New, open | Moving memory between instances without a copy. [Threads](../design.md#3-threads) |
+
+## FahrGPU
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| The `gpu` capability | New, open | Creating buffers, uploading, loading and dispatching kernels, downloading and presenting. Sketched in graphics.md, not decided: [Language](../design.md#language) |
+| `kernel` | New, open | A kernel inside a `lang fahrgpu` block. Sketched in graphics.md, not decided |
+
+## Concepts
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, open | Changes when bitwise operators and `=>` are added: [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [Proof](https://github.com/PUtils/microFahr/blob/main/docs/reference/proof.md) | From microFahr | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
+| [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
+| [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | Changed, open | Whether `-` may continue a name is [open](../design.md#small-syntax-questions) |
+| [Literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) | From microFahr | String literals depend on strings, which are open |
+| [Comments](https://github.com/PUtils/microFahr/blob/main/docs/reference/comments.md) | From microFahr |  |
+| Overflow modes | New, open | How a mode is chosen and how an expression follows it. [Language](../design.md#language) |
+| Hot reload | New, open | Replacing functions while a program runs. [Language](../design.md#language) |
+
+## Host calls
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| [`print`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-print.md) | From microFahr |  |
+| [`scan`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-scan.md) | From microFahr |  |
+| [`open`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-open.md) | From microFahr |  |
+| [`read`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-read.md) | From microFahr |  |
+| [`write`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-write.md) | From microFahr |  |
+| [`close`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-close.md) | From microFahr |  |
+| [`remove`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-remove.md) | From microFahr |  |
+| [`nopen`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-nopen.md) | From microFahr |  |
+| [`nread`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-nread.md) | From microFahr |  |
+| [`nwrite`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-nwrite.md) | From microFahr |  |
+| [`nclose`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-nclose.md) | From microFahr |  |
+| [`os`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-os.md) | From microFahr |  |
+| [`command`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-command.md) | From microFahr |  |
+| [`arg`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-arg.md) | From microFahr |  |
+| [`env`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-env.md) | From microFahr |  |
+| [`time`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-time.md) | From microFahr |  |
+| [`sleep`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-sleep.md) | From microFahr |  |
+| [`entropy`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-entropy.md) | From microFahr |  |
+| [`window_open`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-window_open.md) | From microFahr |  |
+| [`window_show`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-window_show.md) | From microFahr |  |
+| [`poll_event`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-poll_event.md) | From microFahr |  |
+| [`audio_play`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host-audio_play.md) | From microFahr |  |
