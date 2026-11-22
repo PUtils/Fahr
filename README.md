@@ -9,6 +9,8 @@ to its code.
 
 Fahr source files end in `.fahr`, and what a file imports in `.ifahr`.
 
-- [The design](docs/design.md): what is decided, the first decision, and what is still open.
+- [The design](docs/design.md): what is decided, and what is still open.
+- [The reference map](docs/reference/README.md): the pages Fahr's reference will have.
+- [Defaults](docs/default.md): every option of `fahr.config`, and its default.
 - [nanoFahr's roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), where most of it was decided.
 - [microFahr's design](https://github.com/PUtils/microFahr/blob/main/docs/design.md).

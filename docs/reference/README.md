@@ -7,11 +7,11 @@ see [the design](../design.md).
 | Status | Meaning | Entries |
 |---|---|---|
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 55 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 14 |
-| **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 16 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 15 |
+| **Changed, open** | A microFahr page that may change, by a decision still open | 16 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 21 |
 | **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 38 |
-| | Total | 140, of which 86 are microFahr's pages |
+| | Total | 145, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -76,7 +76,8 @@ A new page is written once its feature is designed.
 | [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
 | [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
 | [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, open | `ret` or `return` is [open](../design.md#small-syntax-questions) |
-| `ret if` | New, decided | `ret if (c) a else b;` returns one of two values; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
+| `ret if` | New, decided | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
+| A call's fallback | New, decided | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`. With arguments, and whether the type is needed, are open. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
 | [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | From microFahr | A reachable `break` alone does not prove a loop ends |
 | [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | From microFahr |  |
 | [`skip`](https://github.com/PUtils/microFahr/blob/main/docs/reference/skip.md) | From microFahr |  |
@@ -115,15 +116,16 @@ A new page is written once its feature is designed.
 | [`++`, `--`](https://github.com/PUtils/microFahr/blob/main/docs/reference/increment.md) | Changed, decided | As `+` and `-`: [Language](../design.md#language) |
 | [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, decided | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). How the option is given is open, and so is `&` taking an address, [2h](../design.md#2-memory) |
 | [`or`, `\|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, decided | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations). How the option is given is open |
-| [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | From microFahr |  |
+| [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | From microFahr | Stays logical not. Bitwise not is `~`: [bit operations](../design.md#bit-operations) |
 | [`.` field and `.len`](https://github.com/PUtils/microFahr/blob/main/docs/reference/member.md) | From microFahr |  |
 | [`[]` index](https://github.com/PUtils/microFahr/blob/main/docs/reference/index-operator.md) | From microFahr |  |
 | [`()` call and grouping](https://github.com/PUtils/microFahr/blob/main/docs/reference/call.md) | Changed, open | microFahr refuses recursion; bounded recursion may return, [open](../design.md#fahr-extends-microfahr) |
 | [`^`, `<<`, `>>`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bitwise.md) | Changed, decided | Not in microFahr, which is minimal on purpose. In Fahr, `<<` and `>>` shift as in C, and `^` is xor as in C, to confirm: [bit operations](../design.md#bit-operations) |
 | `&&`, `\|\|` | New, decided | Bitwise and and or, the reverse of C. Needs its page: [bit operations](../design.md#bit-operations) |
 | `<<\|`, `\|>>` | New, decided | Rotate left and right. Needs its page: [bit operations](../design.md#bit-operations) |
-| `~` | New, open | Bitwise not, as in C, to confirm: [bit operations](../design.md#bit-operations) |
-| `x#n` | New, decided | Bit `n` of `x`, as a `bool`, read and assigned. Needs its page: [bit operations](../design.md#bit-operations) |
+| `~` | New, decided | Bitwise not, as in C, separate from `!`. Needs its page: [bit operations](../design.md#bit-operations) |
+| `x#n` | New, decided | Bit `n` of `x`, as a `bool`, read and assigned. `n` past the width is a compile error, and a variable `n` must be proved in range. Needs its page: [bit operations](../design.md#bit-operations) |
+| `x##n` | New, decided | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles. Needs its page: [bit operations](../design.md#bit-operations) |
 | `with` | New, decided | `x with #n = v`, a copy of `x` with one bit set. Needs its page: [bit operations](../design.md#bit-operations) |
 | `?:` | New, decided | `c ? a : b`, as in C. Needs its page: [conditional values](../design.md#conditional-values-and-returns) |
 | `=>`, `<=>` | New, open | Implication and equivalence, which microFahr's design says Fahr adds. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
@@ -146,7 +148,6 @@ A new page is written once its feature is designed.
 | Arenas | New, open | Many values in one block, freed at once. [Memory](../design.md#2-memory) |
 | Index types | New, open | An index per array that carries a generation. [Memory](../design.md#2-memory) |
 | Pinning | New, open | Keeping a value from moving. [Memory](../design.md#2-memory) |
-| Memory config | New, open | A file or project restricted to `ngc` only or `gc` only. Decided: [Memory](../design.md#memory); its form is open |
 
 ## Proofs
 
@@ -158,6 +159,15 @@ A new page is written once its feature is designed.
 | `theorem` | New, open | A claim and its proof. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
 | `example` | New, open | A checked example. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
 | `have`, `by` | New, open | One proof step and what it uses. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
+
+## Project config
+
+| Entry | Status | In Fahr |
+|---|---|---|
+| `fahr.config` | New, decided | Optional instructions for the compiler, at the project's root, listing only what differs from [the defaults](../default.md). Needs its page: [the project config](../design.md#the-project-config) |
+| `cbit` | New, decided | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
+| Memory and library options | New, open | Whether the project allows `gc`, `ngc` or both, and which libraries. Decided to be in `fahr.config`; their statements are [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| Hot reload option | New, open | Enabling hot reload for files, or forbidding it. Its statement is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 
 ## Modules
 
@@ -184,7 +194,7 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, open | Changes with the bit operators, `?:` and `=>`; where each sits is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, decided | Rust-like, so bit operations bind tighter than comparisons: [bit operations](../design.md#bit-operations). Where `with` and `=>` sit is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | [Proof](https://github.com/PUtils/microFahr/blob/main/docs/reference/proof.md) | From microFahr | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
 | [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
 | [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | Changed, open | Whether `-` may continue a name is [open](../design.md#small-syntax-questions) |

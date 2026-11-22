@@ -115,11 +115,14 @@ What follows from this and is still open is under [What Fahr adds](#1-what-fahr-
 | `&&`, `\|\|` | Bitwise and and or: the reverse of C |
 | `<<`, `>>` | Shifts, as in C |
 | `<<\|`, `\|>>` | Rotate left and right: bits that leave one end come back at the other |
-| `^`, `~` | Bitwise xor and not, as in C. Follows from "C-like"; still to confirm one by one |
-| `x#n` | Bit `n` of `x`, as a `bool` |
+| `^` | Bitwise xor, as in C. Follows from "C-like"; still to confirm |
+| `~` | Bitwise not, as in C. `!` stays logical not, as in microFahr |
+| `x#n` | Bit `n` of `x`, as a `bool`. `n` past the type's width is a compile error |
+| `x##n` | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles |
 | `x with #n = v` | A copy of `x` with bit `n` set to `v` |
 
-There is an option to swap the meanings of `&`, `|` and `&&`, `||`, for programmers who prefer C's. How it is given is open.
+There is an option to swap the meanings of `&`, `|` and `&&`, `||`, for programmers who prefer C's: `cbit`, in the
+[project config](#the-project-config).
 
 **Rotate.** With `u8 x = 0b1000_0001`, `x <<| 1` is `0b0000_0011`, and `x |>> 1` is `0b1100_0000`.
 
@@ -133,6 +136,28 @@ x#3 = !x#3;              // flips it
 u8 y = x with #3 = 1;    // a copy of x with bit 3 set
 ```
 
+**The bit index.** A constant `n` past the type's width is a compile error in `x#n`. An index that is not a constant, `x#i`, needs
+`i` proved in range, as an array index does, or it is a compile error. `x##n` and `x##i` wrap the index instead, and always compile.
+
+**Precedence,** as in Rust, so bit operations bind tighter than comparisons. Highest first:
+
+| | Operators |
+|---|---|
+| 1 | `x#n`, `x##n`, postfix |
+| 2 | Unary `!`, `~`, `-` |
+| 3 | `*`, `/`, `%` |
+| 4 | `+`, `-` |
+| 5 | `<<`, `>>`, `<<\|`, `\|>>` |
+| 6 | `&&`, bitwise and |
+| 7 | `^` |
+| 8 | `\|\|`, bitwise or |
+| 9 | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| 10 | `&`, logical and |
+| 11 | `\|`, logical or |
+| 12 | `?:` |
+
+So `x && 1 == 0` is `(x && 1) == 0`, where C reads it as `x && (1 == 0)`.
+
 **A known trap.** `&&` and `||` mean bitwise here and logical in C, so a C programmer's `a && b` means something else in Fahr.
 This is noted, not a reason to change it, and the swap option is the answer for those who want C's meanings.
 
@@ -142,11 +167,39 @@ This is noted, not a reason to change it, and the swap option is the answer for 
 
 - **`c ? a : b` exists,** as in C.
 - **`ret if (c) a else b;`** returns `a` when `c` holds and `b` otherwise. The `else` is required.
-- **`unbound ret if (c) a;`** may leave out the `else`. If no condition is met, the function returns `Undefined`, and a caller that
-  does not handle that `Undefined` gets at least a warning.
+- **`ret if (c) a else if (d) b else e;`** chains are allowed, with a warning, as they can be hard to read.
+- **`unbound ret if (c) a;`** may leave out the `else`. If no condition is met, the function returns `Undefined`.
+- **The caller gives a fallback at the call,** written as `foo(){i64 -1}`: if `foo` returns `Undefined`, the call gives `-1`. A call
+  without a fallback gets a warning.
 
 This costs a check that is less usual than a plain `ret`: a function with an `unbound ret if` can return `Undefined` from a line
 that does not say so.
+
+### The project config
+
+**Decided 2026-11-22.** A project can have a `fahr.config` at its root: instructions for the compiler, written in statements in
+Fahr's style.
+
+- **It is optional.** Without it, every option has its default. The defaults, and why, are in [default.md](default.md).
+- **It lists only what differs** from the defaults.
+- **Each option is stated once.** A second statement of an option is an error.
+- **Comments work** as in Fahr.
+- **It is where the project says** whether it allows `gc`, `ngc` or both, and which libraries it allows, such as whether an `ngc`
+  library may be used in a `gc` project.
+
+**`cbit`** swaps the meanings of `&&`, `||` and `&`, `|`, so that `&&` and `||` are logical and `&` and `|` bitwise, as in C:
+
+```
+cbit all;                  // for the whole project
+
+cbit file {                // for the files listed
+    // files here
+}
+
+cbit exclude file {        // for every file except those listed
+    // files here
+}
+```
 
 ### Language
 
@@ -156,7 +209,7 @@ that does not say so.
 | **Loops must end** | A loop not proved to end is a compile error, unless marked `unbound`. A reachable `break` alone is not a reason; a counter moving towards a bound is. Some loops that end will be refused | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang nano { ... }`** | Inline nanoFahr, as C's `asm volatile`. No optimiser moves or removes it. It declares its registers and the variables it reads and writes. What comes out counts as unproved. No C blocks | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang fahrgpu { ... }`** | The second `lang`, for FahrGPU. Proposed, not decided: the block declares named kernels that the program loads and dispatches through the `gpu` capability, the channel's meaning is sequential, and what comes out is unproved unless Fahr proves the kernel race-free. The kernel text and channel calls are sketched in graphics.md | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
-| **Hot reload per function** | A function descriptor marks a function that can be replaced while the program runs. A config file can enable it for whole files, or forbid it. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT. The descriptor's name is open | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
+| **Hot reload per function** | A function descriptor marks a function that can be replaced while the program runs. A config file, now [`fahr.config`](#the-project-config), can enable it for whole files, or forbid it. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT. The descriptor's name is open | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **File extensions** | `.fahr` for Fahr source, `.ifahr` for what a file imports, like a header. `.mfahr` is microFahr's, `.nfahr` nanoFahr's. microFahr does not use `.fahr` | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **Integer widths** | Stated in the type, `i32`, `i64`. No `int` or `long`. The machine word is 64 bits on every target. The widths themselves are under [number widths](#number-widths) | [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#globals) |
 
@@ -169,7 +222,7 @@ the decisions it records, to be tested against a prototype. Its syntax is illust
 |---|---|
 | **`gc` or `ngc` on every function** | An unmarked function is a compile error |
 | **Two separate questions** | Who frees (`gc` or `ngc`) and who times defragmentation (the programmer or the runtime). All four combinations allowed |
-| **Config only restricts** | A file or project can be `ngc` only or `gc` only. It never changes what code means |
+| **Config only restricts** | A file or project can be `ngc` only or `gc` only. It never changes what code means. The file is now [`fahr.config`](#the-project-config) |
 | **Nodes** | Runtime, stack, `gc` and `ngc` share the memory the `.nfb` declares, fixed at load |
 | **One `global { }` per project** | In any file, run first, top to bottom, each global stating where it lives |
 | **Crossing changes authority, not the address** | A value passed between `gc` and `ngc` stays where it is. `slreturn` places a value on the border |
@@ -230,12 +283,12 @@ Each needs a design: its syntax and its meaning.
 | Addition | What is known | Open |
 |---|---|---|
 | **`switch` and `case`** | Not in microFahr. graphics.md's channel sketch already writes a `match (gpu.load(scale)) { kernel k => ... refused r => ... }` | Its form; whether it matches values, ranges or the cases of a sum type; whether every case must be covered; fall-through |
-| **Bit operations** | Decided: [bit operations](#bit-operations) | How they meet the overflow modes and `Undefined` on signed types; shifts and rotates by the width or more; `^` and `~` to confirm |
-| **The swap option** | Decided: `&`, `\|` and `&&`, `\|\|` can swap meanings | How it is given: per file, per project config, or another way; and how a reader of a file knows which is in force |
-| **Precedence of the new operators** | microFahr's [precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) covers its own | Where `#`, `with`, `<<\|`, `\|>>`, `&&`, `\|\|`, `^`, `~` and `?:` sit, against each other and against comparisons. Also how `\|>>` is told apart from `\|` followed by `>>` |
-| **`x#n` out of range** | `n` names a bit | What `x#n` and `x with #n = v` do when `n` is not below the type's width, or not a constant: a compile error unless proved, as an index is, or something else |
-| **`ret if` chains** | `ret if (c) a else b;` is decided | Whether `ret if (c) a else if (d) b else e;` is allowed |
-| **The caller's warning** | A caller of an `unbound ret if` that does not handle its `Undefined` gets at least a warning | What counts as handling it: `is Undefined`, `else`, `skip`, a range type, or more; and whether the warning can be an error |
+| **Bit operations** | Decided: [bit operations](#bit-operations) | How they meet the overflow modes and `Undefined` on signed types; shifts and rotates by the width or more; `^` to confirm |
+| **Reading a file under `cbit`** | Decided: `cbit` in [the project config](#the-project-config) | How a reader of a file knows which meanings are in force, since the file does not say. fahr-memory.md's rule that a config never changes what code means was about memory, and `cbit` does change it |
+| **Precedence, what is left** | Decided: [precedence](#bit-operations) | Where `with`, `=` on `x#n`, and `=>` and `<=>` if they come, sit. How `\|>>` is told apart from `\|` followed by `>>`. Whether `?:` and the comparisons chain |
+| **`with` and the bit index** | Decided for `x#n` and `x##n`: [the bit index](#bit-operations) | Whether `x with ##n = v` exists, and whether `with` takes a `bool`, a bit as `0` or `1`, or both, as the examples use `x#3 = true` and `x with #3 = 1` |
+| **The call's fallback** | Decided: `foo(){i64 -1}` | How it is written with arguments, as in `foo(a, b){i64 -1}`; whether the type is needed; whether `is Undefined`, `else` and `skip` also count as handling it; whether the warning can be an error |
+| **The config's other statements** | Decided: `fahr.config` says which of `gc` and `ngc` are allowed, and which libraries | Their statement syntax. How hot reload, which [the roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) says a config file can enable per file or forbid, is written there. Whether fahr-memory.md's per-file restriction to `ngc` or `gc` only is in `fahr.config` too |
 | **Implication and equivalence** | microFahr's design says Fahr adds `=>` and `<=>` | Whether they come, and their form |
 | **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
 | **The overflow modes in full** | The five modes are decided, not designed | The mode when none is written, mixed modes, and which types each mode allows |

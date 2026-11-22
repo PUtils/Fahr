@@ -1,0 +1,13 @@
+# Defaults
+
+**Status: 2026-11-22.** Every option of [`fahr.config`](design.md#the-project-config), its default, and why. A project with no
+`fahr.config`, or one that leaves an option out, gets the default. "Not decided" marks a default that is still open.
+
+| Option | Default | Why | Where |
+|---|---|---|---|
+| `cbit` | Off: `&` and `\|` are logical, `&&` and `\|\|` bitwise | Fahr keeps microFahr's `&` and `\|` for `and` and `or`, so a microFahr program means the same in Fahr. `cbit` is for programmers who prefer C's meanings | [Bit operations](design.md#bit-operations) |
+| Memory management allowed | Both `gc` and `ngc` | The choice between collection and freeing by hand is the programmer's, per function. A project restricts it only if it wants a guarantee, such as that no collector runs | [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#what-a-programmer-chooses) |
+| Libraries allowed | Not decided | Whether a restriction such as "`ngc` only" covers libraries, and whether an `ngc` library may be used in a `gc` project. fahr-memory.md recommends that "`ngc` only" covers libraries | [Memory, 2e](design.md#2-memory) |
+| Hot reload | Not decided | The roadmap says a config file can enable it for whole files, or forbid it. What happens with neither is not decided | [Language](design.md#language) |
+
+The statement syntax of every option but `cbit` is [not decided](design.md#1-what-fahr-adds-to-microfahr).
