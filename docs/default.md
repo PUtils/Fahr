@@ -9,5 +9,6 @@
 | Memory management allowed | Both `gc` and `ngc` | The choice between collection and freeing by hand is the programmer's, per function. A project restricts it only if it wants a guarantee, such as that no collector runs | [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#what-a-programmer-chooses) |
 | Libraries allowed | Not decided | Whether a restriction such as "`ngc` only" covers libraries, and whether an `ngc` library may be used in a `gc` project. fahr-memory.md recommends that "`ngc` only" covers libraries | [Memory, 2e](design.md#2-memory) |
 | Hot reload | Not decided | The roadmap says a config file can enable it for whole files, or forbid it. What happens with neither is not decided | [Language](design.md#language) |
+| Map seed | Made up by the compiler, once per build | Maps iterate in insertion order, so no program's output depends on the seed, and a fresh seed per build changes nothing a run does, though it makes two builds of the same source differ. `fahr.config` can state one, or take one from `entropy` at start | [Lists and maps](design.md#lists-and-maps) |
 
 The statement syntax of every option but `cbit` is [not decided](design.md#1-what-fahr-adds-to-microfahr).

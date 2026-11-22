@@ -203,17 +203,31 @@ cbit exclude file {        // for every file except those listed
 
 ### Strings
 
-**Decided 2026-11-22.**
+**Decided 2026-11-22 and 2026-11-23.**
 
-- **`str`** is a built-in string type, in UTF-8.
-- **A C string** is an array of `i8`, and an ASCII character can be taken as its number.
+- **`str`** is a built-in string type, always UTF-8 inside.
+- **Other encodings convert at the edges.** Every encoding in the WHATWG Encoding Standard is offered, named as identifiers: `utf8`,
+  `utf16le`, `utf16be`, `ascii`, `latin1`, `windows1252`, `shift_jis`, `euc_kr`, `gb18030`, `big5`, and the rest.
+- **`s.len`** is the length in bytes, and **`for (u32 c in s)`** walks the code points.
+- **A C string** is an array of `i8` ending in 0.
 
-Support for other encodings, and how a character is written as its number, are [open](#1-what-fahr-adds-to-microfahr).
+```
+str s = decode(raw, windows1252){str "?"};   // bytes to str; invalid bytes give the call-site fallback
+u8[] out = encode(s, utf16le);                // str to bytes
+```
+
+**Literals:**
+
+| Written as | Is |
+|---|---|
+| `'a'` | An ASCII character as a `u8` number, here 97. A character that is not ASCII is a compile error |
+| `u32 e = 'é';` | A code point, typed by its destination |
+| `c"hello"` | A C string: an `i8` array ending in 0 |
+| `\n`, `\t`, `\"`, `\\`, `\u{1F600}` | Escapes |
 
 ### Methods and traits
 
-**Decided 2026-11-22.** Structs have methods, and traits, which are interfaces a struct implements, as in Rust or Go. There is no
-inheritance. The shape, with its keywords still to confirm:
+**Decided 2026-11-22 and 2026-11-23.** Structs have methods, and traits, which are interfaces a struct implements, as in Rust or Go:
 
 ```
 impl Vec2 {
@@ -227,9 +241,16 @@ trait Shape {
 impl Shape for Circle { ... }
 ```
 
+**OOP is minimal and optional.** It is there for those who want it, and is not a central part of the language:
+
+- no classes and no inheritance;
+- free functions stay first-class;
+- nothing in the language or the standard library requires methods or traits;
+- code without them is just as idiomatic as code with them.
+
 ### Lists and maps
 
-**Decided 2026-11-22.**
+**Decided 2026-11-22 and 2026-11-23.**
 
 - **`list<T>`** is a built-in linked list. The compiler knows it, so `sort` and loops work on it as on arrays.
 - **`map<K,V>`** is a built-in hash map.
@@ -243,11 +264,31 @@ xs.push(4);
 for (i64 x in xs) { ... }
 ```
 
-**The hash seed** is provided as [`reverse(){}`'s key is](https://github.com/PUtils/nanoFahr/blob/main/docs/design/reverse.md#keys-providers-and-provenance): the programmer either states it, or has the compiler make one up.
+**Maps iterate in insertion order,** so what a program does never depends on the seed, and a run stays deterministic whatever seed
+is used.
+
+**Maps use keyed SipHash-1-3.** By default the compiler makes up a seed per build. `fahr.config` can state one instead, or take one
+from the `entropy` host call at start, as [`reverse(){}`'s key](https://github.com/PUtils/nanoFahr/blob/main/docs/design/reverse.md#keys-providers-and-provenance) can be stated or generated. The default is in
+[default.md](default.md).
+
+**`hash(x)` is unkeyed and fixed for good,** so its value can be stored. An algorithm can be named, as a sort method is:
+`hash("ada", xxh3)`.
 
 ### Sort
 
-**Decided 2026-11-22.** `sort(xs, method)` sorts an array or a `list<T>` by one of eight methods:
+**Decided 2026-11-22, and redesigned 2026-11-23** as several functions, so that none takes many parameters:
+
+| Written as | What it does |
+|---|---|
+| `sort(xs);` | Sorts `xs` in place, by a method the compiler picks |
+| `sort(xs, quick);` | Sorts `xs` in place, by the method named |
+| `i64 a[n] = sorted(xs, merge);` | A sorted copy, leaving `xs` as it was |
+| `sort_stable(xs, quick);`, `sorted_stable(...)` | The stable version, or a compile error that says why |
+| `sort_by(people, age);` | By a field |
+| `sort_by(people, older_first);` | By a comparison function. `sorted_by` gives a copy |
+| `sort_desc(xs);` | Descending |
+
+`xs` is an array or a `list<T>`. The method is always an optional second argument, one of eight:
 
 | Method | Sort | Keys |
 |---|---|---|
@@ -263,19 +304,7 @@ for (i64 x in xs) { ... }
 **Keys that do not fit the method are a compile error.** So `u8[]` and `i64 in 0..1000` with `count` are fine, plain `i64[]` with
 `count` is an error, as its range is not bounded, and `f64[]` with `radix` is an error.
 
-**`, stable`** asks for a stable sort, as in `sort(xs, merge, stable)`. Where a method has a stable version, that is used; for
-`quick` and `select` it costs memory or time, and each method's page says what. Where no stable version is possible, it is a compile
-error, and the compiler says why.
-
-**The order** can be given by a field and a direction, or by a comparison function.
-
-**In place or a copy, by context:**
-
-| Written as | What it does |
-|---|---|
-| `sort(xs, m);`, as a statement | Sorts `xs` in place |
-| `T a[...] = sort(xs, m);` | Writes a sorted copy into `a`, and leaves `xs` as it was |
-| `T a[...] = sort(xs, m, place);` | Both: a sorted copy in `a`, and `xs` sorted in place |
+**A stable version** of `quick` or `select` costs memory or time, and each method's page says what.
 
 **It works under `ngc`,** with no hidden collected allocation.
 
@@ -375,16 +404,18 @@ Each needs a design: its syntax and its meaning.
 | **Conversions between widths** | No implicit conversions, from microFahr; `as` is written | What `as` does between every pair of the new widths, integer and float, and how it meets the overflow modes |
 | **Literals for the new types** | microFahr's [literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) cover its own types | How a 256-bit integer, an `f16` or an `f8p` constant is written, and what a literal that does not fit does |
 | **`f8p` overflow** | `f8p` has no infinity | What a result past ±448 gives, saturate, NaN or something else, and how that meets the overflow modes, which so far are integer modes |
-| **Other string encodings** | Decided: `str` is UTF-8 | Whether other encodings are supported, and how they are spelled |
-| **A character as its number** | Decided: ASCII can be taken as numbers | The literal for it, such as C's `'a'` |
-| **Methods and traits: keywords** | Decided: methods and traits, no inheritance, in the shape under [methods and traits](#methods-and-traits) | Whether the keywords are `impl`, `trait` and `self`; and how a trait is used as a type or a bound |
+| **Methods and traits: use as a type** | Decided: [methods and traits](#methods-and-traits), with `impl`, `trait` and `self` | How a trait is used as a type or a bound, if at all |
 | **`list<T>`: its names** | Decided: a built-in linked list | Its literal, as in `[3, 1, 2]`; its method names, such as `push`; and how it is allocated under `gc` and `ngc` |
-| **`for (T x in xs)`** | The shape shown for a list | Its form, and how it reads beside microFahr's `in`, which tests a range, as in `if (i in 0..W)`. Whether it also takes arrays and maps, and how it meets the rule that loops must end |
-| **`map<K,V>` and `hash`** | Decided: built in | The hash algorithm; the map's methods; whether a map's iteration order is defined |
-| **The hash seed** | Decided: stated, or made up by the compiler, as for `reverse(){}` | The syntax for each. How a made-up seed meets determinism: reverse.md keeps a build reproducible by generating keys in a step of their own, `frc keygen`, so that a build never makes one up during it |
-| **Sort's order** | Decided: a field and a direction, or a comparison function | Its spelling: the form shown so far is `sort(xs, quick, desc)` and `sort(people, merge, stable, by age)`. The comparison function's form, which waits on function values in [4](#4-types-beyond-microfahr) |
-| **Sort's stable versions** | Decided: `, stable` where possible, an error where not | Which methods, if any, have no stable version. `bubble`, `insert`, `merge`, `count` and `radix` are stable as usually written, `bucket` is when its buckets are, and `quick` and `select` have stable versions that cost more |
-| **Sort under `ngc`** | Decided: no hidden collected allocation | Where `merge`'s, `radix`'s, `count`'s and a stable sort's scratch memory comes from; what size `a` must be in `T a[...] = sort(...)`; and how a `list<T>` sorts in place |
+| **`for (T x in xs)`** | Decided for a `str`'s code points; the shape shown for a list | Its form for lists, arrays and maps, how it reads beside microFahr's `in`, which tests a range, as in `if (i in 0..W)`, and how it meets the rule that loops must end |
+| **`map<K,V>`** | Decided: built in, insertion order, keyed SipHash-1-3 | Its methods |
+| **The seed in `fahr.config`** | Decided: made up per build by default, or stated, or taken from `entropy` at start | The statements for each. A build that makes up a seed is not bit-reproducible, which reverse.md avoids for its keys by generating them in a step of their own, `frc keygen` |
+| **`hash` algorithms** | Decided: `hash(x)` is unkeyed and fixed for good, and an algorithm can be named, as in `hash("ada", xxh3)` | Which algorithm `hash(x)` uses when none is named, which it must keep for good; and which others are offered |
+| **`'a'` and C strings** | Decided: `'a'` is a `u8`, and a C string is an array of `i8` | Whether `'a'` stored in a C string needs `as`, since the two types differ |
+| **`decode` and `encode`** | Decided: [strings](#strings) | Whether the fallback is required on `decode`, and what `encode` does with a character the encoding cannot hold |
+| **Sort's default method** | Decided: `sort(xs)` lets the compiler pick | Which method it picks, and whether that is fixed or depends on the type and size |
+| **Sort's functions combined** | Decided: `sort`, `sorted`, `sort_stable`, `sort_by`, `sort_desc` | How they combine, such as stable with by, or desc with by: more names, such as `sorted_stable_by`, or another way |
+| **Sort's stable versions** | Decided: the stable version, or an error where none exists | Which methods, if any, have none. `bubble`, `insert`, `merge`, `count` and `radix` are stable as usually written, `bucket` is when its buckets are, and `quick` and `select` have stable versions that cost more |
+| **Sort under `ngc`** | Decided: no hidden collected allocation | Where `merge`'s, `radix`'s, `count`'s and a stable sort's scratch memory comes from; what size the copy `a` must be in `i64 a[n] = sorted(...)`; and how a `list<T>` sorts in place |
 
 ### 2. Memory
 
@@ -450,10 +481,10 @@ what has come up so far; others may be chosen.
 | Feature | Options | Recommendation |
 |---|---|---|
 | **Structs** | microFahr's, inline, as values; with struct literals; with more | Keep microFahr's, which Fahr extends anyway |
-| **Methods** | Decided: [methods and traits](#methods-and-traits) | |
+| **Methods** | Decided: [methods and traits](#methods-and-traits), minimal and optional | |
 | **Generics** | None, with labels for the rest; one copy per type, with constraints; one shared copy | One copy per type, so no pointer hides in a type the compiler cannot see, which pointer maps need. `alloc<T>`, `index<nodes>`, `list<T>` and `map<K,V>` already need something like it, as built-ins. Not first |
 | **Error handling** | `Undefined` only; tagged sum types with `match`; exceptions | `Undefined` for arithmetic, and tagged sum types for results. A tag tells pointer maps where pointers are, which an untagged union cannot. Ties to `switch` in 1 |
-| **Strings** | Decided: [strings](#strings), `str` in UTF-8, and C strings as arrays of `i8` | |
+| **Strings** | Decided: [strings](#strings), `str` in UTF-8, other encodings at the edges, and C strings as arrays of `i8` | |
 | **Lists and maps** | Decided: [lists and maps](#lists-and-maps), built in | |
 | **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256` | |
 | **Function values** | None; function pointers; closures | Function pointers first. Closures wait on memory, since they capture |

@@ -9,9 +9,9 @@ see [the design](../design.md).
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 54 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 15 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 31 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 39 |
-| | Total | 156, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 38 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 37 |
+| | Total | 161, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -51,14 +51,14 @@ A new page is written once its feature is designed.
 | `f128` | New, decided | IEEE 754 binary128, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `f256` | New, decided | IEEE 754 binary256, several words. Needs its page: [number widths](../design.md#number-widths) |
 | Sum types | New, open | A value that is one of several cases, with a tag pointer maps can read; for results and errors. [Types](../design.md#4-types-beyond-microfahr) |
-| `str` | New, decided | A built-in string type, in UTF-8. Other encodings are open. Needs its page: [strings](../design.md#strings) |
-| C strings | New, decided | An array of `i8`, with ASCII characters as numbers. Needs its page: [strings](../design.md#strings) |
+| `str` | New, decided | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes. Needs its page: [strings](../design.md#strings) |
+| C strings | New, decided | An array of `i8` ending in 0, written `c"hello"`. Needs its page: [strings](../design.md#strings) |
 | `list<T>` | New, decided | A built-in linked list, which `sort` and loops take as they take arrays. Its literal and method names are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
-| `map<K,V>` | New, decided | A built-in hash map. Its methods are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
+| `map<K,V>` | New, decided | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Its methods are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | Function pointers | New, open | Calling a function chosen at runtime. [Types](../design.md#4-types-beyond-microfahr) |
 | Generics | New, open | One definition for many types, as `alloc<T>` already is. [Types](../design.md#4-types-beyond-microfahr) |
-| Methods and traits | New, decided | Methods on structs, and traits a struct implements, with no inheritance. Needs its page: [methods and traits](../design.md#methods-and-traits) |
-| `impl`, `trait`, `self` | New, open | The keywords in the shape shown for methods and traits, to confirm: [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| Methods and traits | New, decided | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. Needs its page: [methods and traits](../design.md#methods-and-traits) |
+| `impl`, `trait`, `self` | New, decided | The keywords of methods and traits. Needs its page: [methods and traits](../design.md#methods-and-traits) |
 
 ## Overflow modes
 
@@ -95,7 +95,7 @@ A new page is written once its feature is designed.
 | [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, open | Reserved in microFahr. Whether it returns is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `switch`, `case` | New, open | Choosing between many cases of a value. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
 | `match` | New, open | Taking apart a sum type by its cases; graphics.md's channel sketch uses one. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
-| `for (T x in xs)` | New, open | A loop over a list's elements, in the shape shown for lists. Its form, and how it reads beside `in` as a range test, are [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `for (T x in xs)` | New, open | A loop over elements. Decided for a `str`'s code points, `for (u32 c in s)`; its form for lists, arrays and maps, and how it reads beside `in` as a range test, are [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `unbound` | New, open | Marks a loop meant to run forever, and lets `ret if` leave out its `else`. Decided as a marker; where it is written on a loop is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
 | `lang fahrgpu` | New, open | Kernels for FahrGPU, loaded and dispatched by the program. Proposed: [Language](../design.md#language) |
@@ -139,12 +139,15 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `hash` | New, decided | Hashes any value, with a seed stated or made up by the compiler. The seed's syntax and the algorithm are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
-| `sort` | New, decided | `sort(xs, method)` on an array or a `list<T>`: in place as a statement, a copy when assigned. Needs its page: [sort](../design.md#sort) |
+| `hash` | New, decided | Hashes any value, unkeyed and fixed for good, so its value can be stored. An algorithm can be named, as in `hash("ada", xxh3)`. Which are offered is open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
+| `decode`, `encode` | New, decided | Bytes in another encoding to a `str`, with a call-site fallback for invalid bytes, and back. Needs its page: [strings](../design.md#strings) |
+| Encodings | New, decided | Every encoding in the WHATWG Encoding Standard, named as identifiers: `utf8`, `utf16le`, `windows1252`, `shift_jis` and the rest. Needs its page: [strings](../design.md#strings) |
+| `sort` | New, decided | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. Needs its page: [sort](../design.md#sort) |
+| `sorted` | New, decided | A sorted copy, leaving the input as it was. Needs its page: [sort](../design.md#sort) |
+| `sort_stable`, `sorted_stable` | New, decided | The stable version, or a compile error that says why. Needs its page: [sort](../design.md#sort) |
+| `sort_by`, `sorted_by` | New, decided | By a field or a comparison function. Needs its page: [sort](../design.md#sort) |
+| `sort_desc` | New, decided | Descending. Needs its page: [sort](../design.md#sort) |
 | Sort methods | New, decided | `bubble`, `quick`, `merge`, `select`, `insert`, `bucket`, `radix`, `count`, with the keys each takes. Needs its page: [sort](../design.md#sort) |
-| `stable` | New, decided | Asks `sort` for a stable version, or is a compile error that says why. Needs its page: [sort](../design.md#sort) |
-| `place` | New, decided | Makes an assigned `sort` also sort its input in place. Needs its page: [sort](../design.md#sort) |
-| Sort's order | New, open | By a field and a direction, or a comparison function. Decided as both; their spelling is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | [`alloc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/alloc.md) | Changed, open | Which node an allocation goes in, `gc` or `ngc`, and how it is written, are [open](../design.md#2-memory) |
 | [`free`](https://github.com/PUtils/microFahr/blob/main/docs/reference/free.md) | Changed, open | Only in `ngc` code. [Memory](../design.md#2-memory) |
 | [`main`](https://github.com/PUtils/microFahr/blob/main/docs/reference/main.md) | Changed, decided | Like every function, it needs `gc` or `ngc`: [Memory](../design.md#memory) |
@@ -209,8 +212,10 @@ A new page is written once its feature is designed.
 | [Proof](https://github.com/PUtils/microFahr/blob/main/docs/reference/proof.md) | From microFahr | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
 | [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
 | [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | Changed, open | Whether `-` may continue a name is [open](../design.md#small-syntax-questions) |
-| [Literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) | Changed, open | Literals for `str`, for a character as its number, and for the new number types are [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [Literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) | Changed, open | Character literals, `c"..."` and escapes are [decided](../design.md#strings); literals for the new number types are [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | [Comments](https://github.com/PUtils/microFahr/blob/main/docs/reference/comments.md) | From microFahr |  |
+| Character literals | New, decided | `'a'` is an ASCII character as a `u8`; a code point is written `u32 e = 'é';`. Needs its page: [strings](../design.md#strings) |
+| Escapes | New, decided | `\n`, `\t`, `\"`, `\\`, `\u{1F600}`. Needs its page: [strings](../design.md#strings) |
 | Overflow modes | New, open | How a mode is chosen and how an expression follows it. [Language](../design.md#language) |
 | Hot reload | New, open | Replacing functions while a program runs. [Language](../design.md#language) |
 
