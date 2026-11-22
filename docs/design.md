@@ -2,16 +2,28 @@
 
 **Status: design, 2026-11-22. Nothing here is built.** This page gathers what is already decided about Fahr, which so far is spread
 over nanoFahr's and microFahr's pages, and lists what is still open, in the order it needs deciding. Nothing technical blocks
-starting. What is missing is a specification, and the first decision below.
+starting. What is missing is a specification, and the user's decisions below.
 
 Links to nanoFahr go to its `main` branch. Links to microFahr's proof work go to its `pr1nted/prover-in-mfc` branch, where it is.
+
+## Who decides
+
+**Fahr's syntax and semantics are designed by the user.** This page, and any session working on Fahr, may lay out options, their
+costs and a recommendation. Nothing about syntax or semantics is decided until the user decides it. A recommendation here is input
+to that decision, not the decision.
+
+So an item is under [Decided](#decided) only if the user decided it, or a page that records the user's decisions already did. Every
+other syntax or semantics item is an open option for the user.
 
 ## What Fahr is
 
 The language above [nanoFahr](https://github.com/PUtils/nanoFahr). It compiles to nanoFahr bytecode, and runs inside its sandbox.
-[microFahr](https://github.com/PUtils/microFahr) is its first thin slice, built to find out what real code needs. Fahr adds what
-microFahr left out on purpose: `gc` and `ngc`, overflow modes, loops that must end, inline `lang` blocks, hot reload, modules and,
-later, threads. ENOUGH!, the planned engine, is to be written in Fahr.
+[microFahr](https://github.com/PUtils/microFahr) is its first thin slice, built to find out what real code needs, and Fahr extends it.
+
+**microFahr is minimal on purpose.** That is why it has no `switch` or `case`, no bitwise operators, no `const` and no generics. Fahr
+adds such things on top, along with what microFahr left for Fahr: `gc` and `ngc`, overflow modes, loops that must end, inline `lang`
+blocks, hot reload, modules and, later, threads. How each addition looks and what it means is the user's design. ENOUGH!, the
+planned engine, is to be written in Fahr.
 
 ## The rule
 
@@ -30,7 +42,42 @@ For Fahr this means two things:
 
 ## Decided
 
-Each row links to where it was decided. "Decided, not designed" means the rule is fixed and its details are not.
+Each row links to where it was decided. "Decided, not designed" means the rule is fixed and its details are not; the details are
+the user's to design.
+
+### Fahr extends microFahr
+
+**Decided by the user, 2026-11-22.** Fahr is an extension of microFahr. microFahr is minimal on purpose, and Fahr adds to it, such as
+`switch` and `case` and bitwise operators. This matches microFahr's
+[design](https://github.com/PUtils/microFahr/blob/main/docs/design.md), which says everything valid in microFahr should stay valid in
+Fahr, and its [proof plan](https://github.com/PUtils/microFahr/blob/pr1nted/prover-in-mfc/proof/README.md), which says Fahr extends
+the same definitions.
+
+**What carries over,** as a result:
+
+| Work | In Fahr |
+|---|---|
+| `slice` in HOL4: `i64` with `Undefined`, locals, `if`, `while`, read-only arrays, calls, and `compiled_program_correct` | The core of Fahr's definition |
+| `sliceRules`: `while_rule`, `while_terminates`, call rules, `interp` | Kept, extended |
+| `mfc --proofs`: items, invariants, generated loop checks proved with no proof written | Kept, as Fahr's front end grows |
+| The checker's rules: ranges, `Undefined`, borrows | Kept, and stated in HOL as microFahr's plan step 4 |
+| 86 reference pages, checked by `tests/check_reference.py` | The base of Fahr's reference, with pages added |
+| Life, the fire, `sum_to`, `count` | Test programs from day one |
+| `mfc`, C built with CompCert | A base for Fahr's first compiler, or a second implementation to compare against, as [5](#5-the-compiler) decides |
+
+**Where a `.mfahr` program is not yet Fahr.** Two decided rules make a valid `.mfahr` file invalid Fahr as it stands: every
+function needs `gc` or `ngc`, and a loop not proved to end is an error. The rest is open:
+
+| microFahr | In Fahr |
+|---|---|
+| Functions have no `gc` or `ngc` | Decided: every function must have one |
+| `while (go) { ... }` is allowed | Decided: a loop not proved to end is an error, unless `unbound` |
+| `-` continues a name, `my-value` | Open, the user's design |
+| Recursion refused | Open: bounded recursion may return, the user's design |
+| A plain signed type spreads `Undefined`, a plain unsigned one must be proved not to wrap | Open: which overflow mode a type has when none is written |
+
+Open for the user: whether these breaks are the only ones allowed, and whether a tool applies them, such as one adding `ngc` to each
+function and a `decreases` or `unbound` to each loop the compiler cannot see ends.
 
 ### Language
 
@@ -39,17 +86,17 @@ Each row links to where it was decided. "Decided, not designed" means the rule i
 | **Overflow per variable** | Part of the type: `clamp i16 x` stays at its limit, `modulo i16 x` wraps, `panic i16 x` gives `Undefined`, `assertive i16 x` stops with an error, `wassertive i16 x` warns and wraps. An expression follows the mode of where it is written, so `a + b` going into a `clamp` clamps. Only `panic` reserves its lowest value and needs proof before use. Decided, not designed | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **Loops must end** | A loop not proved to end is a compile error, unless marked `unbound`. A reachable `break` alone is not a reason; a counter moving towards a bound is. Some loops that end will be refused | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang nano { ... }`** | Inline nanoFahr, as C's `asm volatile`. No optimiser moves or removes it. It declares its registers and the variables it reads and writes. What comes out counts as unproved. No C blocks | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
-| **`lang fahrgpu { ... }`** | Declares named kernels, not inline code. The program loads and dispatches them through the `gpu` capability. The channel's meaning is sequential, so there is no explicit wait. What comes out is unproved unless Fahr proves the kernel race-free. Proposed in the roadmap, with the kernel text and channel calls in graphics.md | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
-| **Hot reload per function** | A function descriptor marks a function that can be replaced while the program runs. A config file can enable it for whole files, or forbid it. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
+| **`lang fahrgpu { ... }`** | The second `lang`, for FahrGPU. Proposed, not decided: the block declares named kernels that the program loads and dispatches through the `gpu` capability, the channel's meaning is sequential, and what comes out is unproved unless Fahr proves the kernel race-free. The kernel text and channel calls are sketched in graphics.md | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
+| **Hot reload per function** | A function descriptor marks a function that can be replaced while the program runs. A config file can enable it for whole files, or forbid it. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT. The descriptor's name is open | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **File extensions** | `.fahr` for Fahr source, `.ifahr` for what a file imports, like a header. `.mfahr` is microFahr's, `.nfahr` nanoFahr's. microFahr does not use `.fahr` | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **Integer widths** | Stated in the type, `i32`, `i64`. No `int` or `long`. The machine word is 64 bits on every target | [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#globals) |
 
 ### Memory
 
 From [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md). Its status is "proposed": these are
-the decisions it records, to be tested against a prototype.
+the decisions it records, to be tested against a prototype. Its syntax is illustrative, and stays the user's to design.
 
-| What | Decided |
+| What | Recorded as decided |
 |---|---|
 | **`gc` or `ngc` on every function** | An unmarked function is a compile error |
 | **Two separate questions** | Who frees (`gc` or `ngc`) and who times defragmentation (the programmer or the runtime). All four combinations allowed |
@@ -62,28 +109,11 @@ the decisions it records, to be tested against a prototype.
 | **`defrag()`** | The programmer's call, compaction per chunk. Or the runtime decides, from the fragmentation metric, never a clock |
 | **Values by default** | A struct in a struct or an array sits inline |
 
-### Proofs in the program
-
-The prover's syntax follows Fahr's: braces, `;`, types before names. It is built in nanoFahr's prover and used by
-[`mfc --proofs`](https://github.com/PUtils/microFahr/blob/pr1nted/prover-in-mfc/docs/prover.md), though
-[prover.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/prover.md)'s status still says nothing in it is decided.
-
-| Written as | Meaning |
-|---|---|
-| `spec T name(...) { ... }` | A definition: a pure, total function, which runs |
-| `theorem name(params) requires ... ensures ... { ... }` | A claim: the signature is the statement, the body the proof |
-| `requires`, `ensures` on a function | Its contract |
-| `invariant`, `decreases` on a loop | What stays true, and what gets smaller |
-| `have fact by reason;` | One proof step |
-| `example { assert ...; }` | A checked example |
-
-No `end`, `qed` or `proof` keyword. HOL4's kernel checks every theorem.
-
 ### From microFahr
 
-microFahr's design says everything valid in microFahr should stay valid in Fahr. Whether that holds is
-[the first decision](#fahr-and-microfahr). These are what it brings, all in
-[its design](https://github.com/PUtils/microFahr/blob/main/docs/design.md) and [reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md):
+Decided in [microFahr's design](https://github.com/PUtils/microFahr/blob/main/docs/design.md) and
+[reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md), and carried into Fahr because Fahr extends it.
+Where Fahr changes one of them, that is the user's design.
 
 | What | In microFahr |
 |---|---|
@@ -100,60 +130,48 @@ microFahr's design says everything valid in microFahr should stay valid in Fahr.
 | **A stack that cannot run out** | Sized from the whole program, as recursion is refused |
 | **Hosts** | `host` declarations naming a capability |
 
-## Fahr and microFahr
+### Proofs in the program: in use, not decided
 
-**Waiting on the user. This is the first decision, and the HOL definition cannot start without it.**
+The prover's syntax is built in nanoFahr's prover and used by
+[`mfc --proofs`](https://github.com/PUtils/microFahr/blob/pr1nted/prover-in-mfc/docs/prover.md), but
+[prover.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/prover.md) says nothing in it is decided, and its surface syntax
+waits on Fahr's. So this is what exists, for the user to keep or change:
 
-Either Fahr extends microFahr, so that a valid `.mfahr` program is Fahr or close to it, or Fahr starts fresh and takes only ideas.
-
-### Already not quite Fahr
-
-A `.mfahr` file is not valid Fahr as it stands, whichever way this goes:
-
-| microFahr | Fahr |
+| Written as | Meaning |
 |---|---|
-| Functions have no `gc` or `ngc` | Every function must have one |
-| `while (go) { ... }` is allowed | A loop not proved to end is an error |
-| `-` continues a name, `my-value` | Not decided |
-| Recursion refused | Bounded recursion may return |
+| `spec T name(...) { ... }` | A definition: a pure, total function, which runs |
+| `theorem name(params) requires ... ensures ... { ... }` | A claim: the signature is the statement, the body the proof |
+| `requires`, `ensures` on a function | Its contract |
+| `invariant`, `decreases` on a loop | What stays true, and what gets smaller |
+| `have fact by reason;` | One proof step |
+| `example { assert ...; }` | A checked example |
 
-So "extends" means: a valid `.mfahr` program becomes Fahr by a small, mechanical change, such as adding `ngc` to each function and a
-`decreases` or `unbound` to each loop the compiler cannot see ends. A tool could make the change.
-
-### What carries over
-
-| Work | Extend | Start fresh |
-|---|---|---|
-| `slice` in HOL4: `i64` with `Undefined`, locals, `if`, `while`, read-only arrays, calls, and `compiled_program_correct` | Becomes the core of Fahr's definition | Ideas only, redone in the new shape |
-| `sliceRules`: `while_rule`, `while_terminates`, call rules, `interp` | Kept, extended | Redone |
-| `mfc --proofs`: items, invariants, generated loop checks proved with no proof written | Kept, as Fahr's front end grows | Redone |
-| The checker's rules: ranges, `Undefined`, borrows | Kept, and stated in HOL as plan step 4 | Redesigned |
-| 86 reference pages, checked by `tests/check_reference.py` | Become Fahr's, with pages added | Rewritten |
-| Life, the fire, `sum_to`, `count` | Test programs from day one | Ported |
-| `mfc` itself, C built with CompCert | A base for Fahr's first compiler, or a second implementation to compare against | Kept for microFahr only |
-
-**The cost of extending:** microFahr's syntax is frozen into Fahr, small mistakes included (see
-[syntax to settle](#small-syntax-to-settle)), and Fahr's features have to fit around range types and `Undefined` as microFahr
-made them.
-
-**The cost of starting fresh:** the slice is small, so its proofs are cheap to redo now. The larger loss is the checker's rules and
-the proof workflow, which were found by writing real programs, and the "valid microFahr stays valid" promise, which microFahr's
-design already makes.
-
-**Recommendation: extend,** with the breaks in the table above listed as the only ones, and a tool that applies them. The HOL work
-so far is small, but it is the right shape: Fahr's definition is the slice with more in it. Starting fresh is cheap only now, so this
-is worth deciding before Fahr's definition is begun.
+Braces, `;`, types before names, and no `end`, `qed` or `proof` keyword. HOL4's kernel checks every theorem.
 
 ## Open decisions, in order
 
-Each says what it blocks. The order is the order they block each other.
+**All of these wait on the user.** Each says what it blocks, the options, and a recommendation where there is a clear one. The
+order is the order they block each other.
 
-### 1. Memory
+### 1. What Fahr adds to microFahr
+
+**Blocks:** the grammar, and the HOL definition past the slice. These are the things microFahr left out because it is minimal.
+Each needs the user's design: its syntax and its meaning.
+
+| Addition | What is known | Open |
+|---|---|---|
+| **`switch` and `case`** | Not in microFahr. graphics.md's channel sketch already writes a `match (gpu.load(scale)) { kernel k => ... refused r => ... }` | Its form; whether it matches values, ranges or the cases of a sum type; whether every case must be covered; fall-through |
+| **Bitwise operators** | microFahr's design says Fahr adds them, and implication and equivalence, `=>` and `<=>`. microFahr already spells `and` and `or` as `&` and `\|` too, and `&` takes an address | Which symbols or words; how they meet the overflow modes and `Undefined` on signed types; shifts past the width |
+| **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
+| **The overflow modes in full** | The five modes are decided, not designed | The mode when none is written, mixed modes, and which types each mode allows |
+| **`unbound`** | Decided as the marker for a loop meant to run forever | Where it is written, and on which loops |
+
+### 2. Memory
 
 **Blocks:** the HOL definition of values and pointers, the runtime, and threads. From
 [fahr-memory.md's open questions](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#open-questions).
 
-**1a. A handed-over value that points to other values.** When `gc` hands a tree to `ngc`, do its children go too? The biggest open
+**2a. A handed-over value that points to other values.** When `gc` hands a tree to `ngc`, do its children go too? The biggest open
 question.
 
 | Option | Cost |
@@ -162,30 +180,33 @@ question.
 | Only flat values cross without a copy; others are copied | Simple. A large tree costs a copy |
 | A graph crosses as its arena: hand over the block that holds it | One authority change. Needs arenas, and a rule that pointers inside stay inside |
 
-**Recommendation:** flat values and arenas cross without a copy, everything else is copied. Handing over an arena is the same
-mechanism as handing a block between instances in [threads level 3](https://github.com/PUtils/nanoFahr/blob/main/docs/design/simd-and-threads.md#levels-2-and-3),
-so one design serves both.
+**Recommendation, for the user:** flat values and arenas cross without a copy, everything else is copied. Handing over an arena is
+the same mechanism as handing a block between instances in
+[threads level 3](https://github.com/PUtils/nanoFahr/blob/main/docs/design/simd-and-threads.md#levels-2-and-3), so one design serves
+both.
 
-**1b. Other references to a claimed value** give `Undefined`, maybe far from the transfer. How much the compiler warns. Open;
-the compiler already tracks what it proves, so it can at least warn where a claim ends a proof.
+**2b. Other references to a claimed value** give `Undefined`, maybe far from the transfer. How much the compiler warns. The compiler
+already tracks what it proves, so it can at least warn where a claim ends a proof.
 
-**1c. A borrow that outlives its call.** **Recommendation:** none can. Borrows stay second-class, as in microFahr: they cannot be
-stored, returned or captured. A value to keep is a pointer, written as one.
+**2c. A borrow that outlives its call.** **Recommendation, for the user:** none can. Borrows stay second-class, as in microFahr: they
+cannot be stored, returned or captured. A value to keep is a pointer.
 
-**1d. Generation wrap.** **Recommendation:** microFahr's answer, retire a slot whose generation reaches the top. It wastes address
-space, not correctness.
+**2d. Generation wrap.** **Recommendation, for the user:** microFahr's answer, retire a slot whose generation reaches the top. It
+wastes address space, not correctness.
 
-**1e. Does "`ngc` only" cover libraries?** fahr-memory.md recommends yes. **Recommendation:** yes.
+**2e. Does "`ngc` only" cover libraries?** fahr-memory.md recommends yes, and so does this page.
 
-**1f. Tight loops.** How often a pointer is proved live. Measured, not decided: see fahr-memory.md's "What to measure first".
+**2f. Tight loops.** How often a pointer is proved live. Measured, not decided: see fahr-memory.md's "What to measure first".
 
-**1g. Threads.** See 2.
+**2g. Threads.** See 3.
 
-**Also open, smaller:** pointer syntax (microFahr's `T *` and `&`, or fahr-memory.md's deliberate `ptr<T>`); where arenas and
-borrows live among the nodes; whether a global's initial value may call a function (**recommendation:** constants only, as
-microFahr does); pinning; K&R parameters.
+**2h. Pointer syntax.** The user's design. The options so far: microFahr's `T *` and `&`, with `ptr` and `adr` as words for them;
+fahr-memory.md's illustrative `ptr<Point> q = pointer_to(p)`, so that nobody writes a pointer by accident; or something else.
 
-### 2. Threads
+**Also open, smaller:** where arenas and borrows live among the nodes; arena syntax; whether a global's initial value may call a
+function (microFahr allows constants only, which is the simple start); pinning; K&R parameters.
+
+### 3. Threads
 
 **Blocks:** whether memory has to be designed for them now. Nothing is decided; the proposal is
 [simd-and-threads.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/simd-and-threads.md#threads).
@@ -197,29 +218,30 @@ microFahr does); pinning; K&R parameters.
 | Up to level 3: hand blocks between instances | Cheap messages, parallel loops over split arrays | Memory that changes owner, in the model |
 | Level 4: shared memory, with fork and join and locks ordered by fuel | Most like other languages | A new semantics, and atomics outside CompCert's |
 
-**Recommendation:** the first Fahr is sequential within an instance. Threads are instances and messages, level 1, then level 3, with
-the hand-over of 1a. Level 4 waits for a real program. Then the memory design needs no thread awareness inside an instance.
+**Recommendation, for the user:** the first Fahr is sequential within an instance. Threads are instances and messages, level 1,
+then level 3, with the hand-over of 2a. Level 4 waits for a real program. Then the memory design needs no thread awareness inside
+an instance.
 
-### 3. Types beyond microFahr
+### 4. Types beyond microFahr
 
-**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!.
+**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!. **None of these is decided.** The options are
+what has come up so far; the user may choose others.
 
-| Feature | Options | Recommendation |
+| Feature | Options | A recommendation, for the user |
 |---|---|---|
-| **Structs** | Exist, inline, as values | Keep. Add struct literals |
-| **Methods** | None; `p.length()` as sugar for `length(read p)`; methods inside a struct | The sugar only. No inheritance. It needs nothing new in the definition |
-| **Generics** | None, labels for the rest; monomorphised, with constraints; type-erased | Monomorphised, so no pointer hides in a type the compiler cannot see, which pointer maps need. `alloc<T>` and `index<nodes>` already need it. Not first |
-| **Error handling** | `Undefined` only; tagged sum types with `match`; exceptions | `Undefined` for arithmetic, and tagged sum types with `match` for results, as graphics.md's `match (gpu.load(scale))` already uses. No exceptions. A tag tells pointer maps where pointers are, so a tagged union is allowed where an untagged one is not |
-| **Strings** | Byte arrays, `read u8[]` with its length, and a library; a built-in string type | Bytes and a library. A literal is a `read u8[]`. UTF-8 is the library's |
+| **Structs** | microFahr's, inline, as values; with struct literals; with more | Keep microFahr's, which Fahr extends anyway |
+| **Methods** | None; `p.length()` as shorthand for `length(read p)`; methods declared inside a struct | The shorthand: it needs nothing new in the definition |
+| **Generics** | None, with labels for the rest; one copy per type, with constraints; one shared copy | One copy per type, so no pointer hides in a type the compiler cannot see, which pointer maps need. `alloc<T>` and `index<nodes>` already need something like it. Not first |
+| **Error handling** | `Undefined` only; tagged sum types with `match`; exceptions | `Undefined` for arithmetic, and tagged sum types for results. A tag tells pointer maps where pointers are, which an untagged union cannot. Ties to `switch` in 1 |
+| **Strings** | Byte arrays, `read u8[]` with its length, and a library; a built-in string type | Bytes and a library |
 | **`f32`** | Out of microFahr | In: FahrGPU kernels use it, and nanoFahr specifies `f32` through `f64` |
 | **Function values** | None; function pointers; closures | Function pointers first. Closures wait on memory, since they capture |
-| **`const`** | Labels only; `const` returns | `const`, typed, with labels kept for code |
 
-### 4. Modules and `.ifahr`
+### 5. Modules and `.ifahr`
 
 **Blocks:** libraries, separate compilation, and hot reload's "re-check only what changed".
 
-Decided: `.ifahr` is what a file imports, like a header. Open: what is in it, and who writes it.
+Decided: `.ifahr` is what a file imports, like a header. Open: what is in it, how it is written, and who writes it.
 
 | Option | For | Against |
 |---|---|---|
@@ -232,54 +254,59 @@ contracts, struct layouts, `gc` or `ngc`, whether a function can free (for "noth
 (for a stack that cannot run out). A function's proof depends only on the signatures it calls, so an `.ifahr` is also the unit of
 proof and of hot reload.
 
-**Recommendation:** written by hand, checked against its `.fahr`, carrying contracts and the facts above. The first compiler still
-compiles a whole program from source, as `mfc` does; separate compilation comes later and needs no language change.
+**Recommendation, for the user:** written by hand, checked against its `.fahr`, carrying contracts and the facts above. The first
+compiler still compiles a whole program from source, as `mfc` does; separate compilation comes later. The import syntax is the
+user's design.
 
-### 5. The compiler
+### 6. The compiler
 
 **Blocks:** when programs run, and what can be claimed about them.
 
 | Option | For | Against |
 |---|---|---|
-| Unproved C first, built with CompCert, as `mfc` | Fast to start. microFahr shows it works, and is safe, since a bug cannot escape | Two implementations of the meaning until the proof |
+| Unproved C first, built with CompCert, grown from `mfc` or new | Fast to start. microFahr shows it works, and is safe, since a bug cannot escape | Two implementations of the meaning until the proof |
 | In HOL4 and built with CakeML from the start | One implementation, and "equivalent to" from day one | Slow. Every language change redoes proofs, while the language is still moving |
 
-Either way the meaning is in HOL from the start, by [the rule](#the-rule). **Recommendation:** unproved C first, tested against an
-interpreter derived from the HOL definition, as `interp` in `sliceRules` and nanoFahr's `hol/ref` oracle are. Then microFahr's
-proof plan, steps 4 to 7, for Fahr. Whether that C grows out of `mfc` depends on [Fahr and microFahr](#fahr-and-microfahr).
+Either way the meaning is in HOL from the start, by [the rule](#the-rule). **Recommendation, for the user:** unproved C first, grown
+from `mfc` since Fahr extends microFahr, and tested against an interpreter derived from the HOL definition, as `interp` in
+`sliceRules` and nanoFahr's `hol/ref` oracle are. Then microFahr's proof plan, steps 4 to 7, for Fahr.
 
-### 6. The prover's place in the language
+### 7. The prover's place in the language
 
 **Blocks:** the loop rule, since a loop's reason to end is a proof, and the grammar.
 
-| Question | Options | Recommendation |
+| Question | Options | A recommendation, for the user |
 |---|---|---|
-| Are contracts syntax? | Items beside the code, as `mfc` takes them out before lexing; or part of Fahr's grammar | Part of the grammar: `requires`, `ensures`, `invariant`, `decreases`, and `spec`, `theorem`, `example` as items |
+| Are contracts syntax? | Items beside the code, as `mfc` takes them out before lexing; or part of Fahr's grammar | Part of the grammar, in a form the user designs |
 | Who proves a loop ends? | The compiler only, for shapes it knows; the prover for the rest | Both. The compiler proves C-style `for` and what it recognises; anything else needs a `decreases`, checked by the prover, or `unbound` |
 | Does building need HOL4? | Always; only when a proof changed, with a stored certificate; never, proofs as a separate step | Only when a proof changed. Otherwise a programmer without HOL4 cannot build a program whose loops need the prover |
 | Do proved facts drop checks? | No; yes, as prover.md's `count` drops its `Undefined` check | Yes, and the build says which checks were dropped on what |
 
-## Small syntax to settle
+## Small syntax questions
 
-None blocks the others, but all must be settled before the grammar is written down.
+All are the user's design, and must be answered before the grammar is written down. None blocks the others.
 
-| Question | Why |
+| Question | Why it comes up |
 |---|---|
 | `ret` or `return` | microFahr uses `ret`. The prover's `spec` functions use `return` |
-| `&` and `\|` | microFahr spells `and` and `or` also as `&` and `\|`, and `&` takes an address. Fahr adds bitwise operators, which want both |
-| `-` inside names | `my-value` is one name and `a - b` needs spaces. Simple to drop now, not later |
-| The overflow mode when none is written | microFahr's plain signed type is `panic`, and its plain unsigned type must be proved not to wrap, which is none of the five modes |
+| `&` and `\|` | microFahr spells `and` and `or` also as `&` and `\|`, and `&` takes an address. Fahr adds bitwise operators, which in C use both |
+| `-` inside names | In microFahr `my-value` is one name, so `a - b` needs its spaces |
+| The overflow mode when none is written | microFahr's plain signed type acts as `panic`, and its plain unsigned type must be proved not to wrap, which is none of the five modes |
 | Mixed modes | The roadmap says an expression follows its destination. microFahr's `modulo` also wraps if either operand is `modulo` |
 | Hot reload's descriptor | Its name is not chosen |
 | The compiler's name | Not chosen |
 
 ## Order
 
-1. **Decide [Fahr and microFahr](#fahr-and-microfahr).** The user's call.
-2. **Settle the [small syntax](#small-syntax-to-settle)** and 1c to 1e, which have clear recommendations. Write the grammar of the
-   core: microFahr plus `gc` and `ngc`, the overflow modes, loops that must end, and contracts as syntax.
-3. **Define that core in HOL4,** starting from `slice`, with an interpreter for tests, and the reference pages as statements about it.
-   microFahr's proof plan step 3, for Fahr.
-4. **Decide 1a and pointer syntax,** then measure what fahr-memory.md lists first, using `mfc` programs as the workload.
-5. **Decide the compiler (5) and the prover's place (6),** then build the first compiler on the core, and compile Life and the fire
-   as Fahr.
+1. **Fahr extends microFahr.** Done: decided by the user, 2026-11-22.
+2. **The user designs the core:** the [small syntax questions](#small-syntax-questions), the additions in [1](#1-what-fahr-adds-to-microfahr)
+   (`switch` and `case`, bitwise operators, `const`, the overflow modes in detail), and contracts as syntax. A session can prepare
+   options for any of them, as this page does, for the user to decide.
+3. **Write down the grammar of the core** from the user's decisions: microFahr plus `gc` and `ngc`, the overflow modes, loops that
+   must end, and what step 2 adds.
+4. **Define that core in HOL4,** starting from `slice`, with an interpreter for tests, and the reference pages as statements about
+   it. microFahr's proof plan step 3, for Fahr.
+5. **Memory:** the user decides 2a and pointer syntax, then the measurements fahr-memory.md lists first are made, with `mfc`
+   programs as the workload.
+6. **The user decides the compiler (6) and the prover's place (7),** then the first compiler is built on the core, and Life and the
+   fire compile as Fahr.
