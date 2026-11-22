@@ -1,4 +1,4 @@
-# Fahr reference: the map
+<h1><img src="../logo/fahr-mark.svg" alt="" height="32"> Fahr reference: the map</h1>
 
 **Status: a map, 2026-11-22. No page is written yet.** It lists the pages Fahr's reference will have, and where each stands. Fahr
 [extends microFahr](../design.md#fahr-extends-microfahr), so most pages start as microFahr's. For what is decided and what is open,

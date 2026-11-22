@@ -1,4 +1,4 @@
-<h1><img src="logo/fahr.svg" alt="Fahr" height="64"></h1>
+<h1><img src="docs/logo/fahr.svg" alt="Fahr" height="64"></h1>
 
 **Status: design only. There is no compiler and no specification yet.**
 

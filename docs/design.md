@@ -1,4 +1,4 @@
-# Fahr
+<h1><img src="logo/fahr-mark.svg" alt="" height="32"> Fahr</h1>
 
 **Status: design, 2026-11-22. Nothing here is built.** This page gathers what is already decided about Fahr, which so far is spread
 over nanoFahr's and microFahr's pages, and lists what is still open, in the order it needs deciding. Nothing technical blocks
