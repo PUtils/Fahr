@@ -76,6 +76,35 @@ function needs `gc` or `ngc`, and a loop not proved to end is an error. The rest
 Open: whether these breaks are the only ones allowed, and whether a tool applies them, such as one adding `ngc` to each
 function and a `decreases` or `unbound` to each loop the compiler cannot see ends.
 
+### Number widths
+
+**Decided 2026-11-22.** Every integer and float width goes up to 256 bits, and floats go down to 8.
+
+| Kind | Types |
+|---|---|
+| Signed integers | `i8`, `i16`, `i32`, `i64`, `i128`, `i256` |
+| Unsigned integers | `u8`, `u16`, `u32`, `u64`, `u128`, `u256` |
+| IEEE 754 floats | `f16`, `f32`, `f64`, `f128`, `f256`: binary16, binary32, binary64, binary128 and binary256 |
+| 8-bit floats | `f8p` and `f8r`, below |
+
+**The two 8-bit floats** are the formats of the OCP 8-bit floating point specification:
+
+| Type | Format | Bits: sign, exponent, mantissa | Range | Special values |
+|---|---|---|---|---|
+| `f8p`, more precision | OCP E4M3 | 1, 4, 3 | ±448 | No infinity. NaN only |
+| `f8r`, more range | OCP E5M2 | 1, 5, 2 | ±57344 | As IEEE: ±infinity and NaN |
+
+IEEE P3109 is still standardising 8-bit formats, so these follow OCP's, which hardware already implements.
+
+**How they run.** Fahr's compiler emits sequences of nanoFahr's existing instructions, and the machine does not change.
+
+- **Floats up to `f32`** are computed in `f64` and rounded once to their width, as nanoFahr already specifies `f32`. That is exact
+  for add, subtract, multiply, divide and square root, because `f64`'s 53-bit significand is at least twice as wide as theirs plus
+  two, so rounding twice gives the same answer as rounding once.
+- **`f128`, `f256`, `i128`, `i256`, `u128` and `u256`** are several machine words, with their operations as sequences over them.
+
+What follows from this and is still open is under [What Fahr adds](#1-what-fahr-adds-to-microfahr).
+
 ### Language
 
 | What | Decided | Where |
@@ -86,7 +115,7 @@ function and a `decreases` or `unbound` to each loop the compiler cannot see end
 | **`lang fahrgpu { ... }`** | The second `lang`, for FahrGPU. Proposed, not decided: the block declares named kernels that the program loads and dispatches through the `gpu` capability, the channel's meaning is sequential, and what comes out is unproved unless Fahr proves the kernel race-free. The kernel text and channel calls are sketched in graphics.md | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
 | **Hot reload per function** | A function descriptor marks a function that can be replaced while the program runs. A config file can enable it for whole files, or forbid it. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT. The descriptor's name is open | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **File extensions** | `.fahr` for Fahr source, `.ifahr` for what a file imports, like a header. `.mfahr` is microFahr's, `.nfahr` nanoFahr's. microFahr does not use `.fahr` | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
-| **Integer widths** | Stated in the type, `i32`, `i64`. No `int` or `long`. The machine word is 64 bits on every target | [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#globals) |
+| **Integer widths** | Stated in the type, `i32`, `i64`. No `int` or `long`. The machine word is 64 bits on every target. The widths themselves are under [number widths](#number-widths) | [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#globals) |
 
 ### Memory
 
@@ -162,6 +191,10 @@ Each needs a design: its syntax and its meaning.
 | **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
 | **The overflow modes in full** | The five modes are decided, not designed | The mode when none is written, mixed modes, and which types each mode allows |
 | **`unbound`** | Decided as the marker for a loop meant to run forever | Where it is written, and on which loops |
+| **Overflow modes on wide integers** | [Number widths](#number-widths) and the five modes are decided | What each mode means for `i128`, `i256`, `u128` and `u256`, which are several words: where `panic`'s `Undefined` lives, and what `clamp` and `assertive` cost |
+| **Conversions between widths** | No implicit conversions, from microFahr; `as` is written | What `as` does between every pair of the new widths, integer and float, and how it meets the overflow modes |
+| **Literals for the new types** | microFahr's [literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) cover its own types | How a 256-bit integer, an `f16` or an `f8p` constant is written, and what a literal that does not fit does |
+| **`f8p` overflow** | `f8p` has no infinity | What a result past ±448 gives, saturate, NaN or something else, and how that meets the overflow modes, which so far are integer modes |
 
 ### 2. Memory
 
@@ -221,7 +254,7 @@ an instance.
 
 ### 4. Types beyond microFahr
 
-**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!. **None of these is decided.** The options are
+**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!. **Apart from number types, none of these is decided.** The options are
 what has come up so far; others may be chosen.
 
 | Feature | Options | Recommendation |
@@ -231,7 +264,7 @@ what has come up so far; others may be chosen.
 | **Generics** | None, with labels for the rest; one copy per type, with constraints; one shared copy | One copy per type, so no pointer hides in a type the compiler cannot see, which pointer maps need. `alloc<T>` and `index<nodes>` already need something like it. Not first |
 | **Error handling** | `Undefined` only; tagged sum types with `match`; exceptions | `Undefined` for arithmetic, and tagged sum types for results. A tag tells pointer maps where pointers are, which an untagged union cannot. Ties to `switch` in 1 |
 | **Strings** | Byte arrays, `read u8[]` with its length, and a library; a built-in string type | Bytes and a library |
-| **`f32`** | Out of microFahr | In: FahrGPU kernels use it, and nanoFahr specifies `f32` through `f64` |
+| **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256` | |
 | **Function values** | None; function pointers; closures | Function pointers first. Closures wait on memory, since they capture |
 
 ### 5. Modules and `.ifahr`
@@ -296,7 +329,8 @@ All are open, and must be answered before the grammar is written down. None bloc
 
 1. **Fahr extends microFahr.** Decided 2026-11-22.
 2. **Design the core:** the [small syntax questions](#small-syntax-questions), the additions in [1](#1-what-fahr-adds-to-microfahr)
-   (`switch` and `case`, bitwise operators, `const`, the overflow modes in detail), and contracts as syntax.
+   (`switch` and `case`, bitwise operators, `const`, the overflow modes in detail, and what follows from the number widths),
+   and contracts as syntax.
 3. **Write down the grammar of the core** from those decisions: microFahr plus `gc` and `ngc`, the overflow modes, loops that
    must end, and what step 2 adds.
 4. **Define that core in HOL4,** starting from `slice`, with an interpreter for tests, and the reference pages as statements about

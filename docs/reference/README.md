@@ -9,8 +9,9 @@ see [the design](../design.md).
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 55 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 11 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 20 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 38 |
-| | Total | 124, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 10 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 37 |
+| | Total | 133, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -39,7 +40,16 @@ A new page is written once its feature is designed.
 | [Pointers: `*`, `&`, `ptr`, `adr`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ptr.md) | Changed, open | Pointer syntax is [open](../design.md#2-memory), 2h. `&` also meets bitwise operators |
 | [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. An expression follows the mode of where it is written; microFahr also wraps if either operand is `modulo`, which is [open](../design.md#small-syntax-questions) |
 | [Range types, `T in from..to`](https://github.com/PUtils/microFahr/blob/main/docs/reference/range.md) | From microFahr | How ranges meet modes other than `modulo` is open |
-| `f32` | New, open | 32-bit floats, for FahrGPU kernels and data shared with them. [Types](../design.md#4-types-beyond-microfahr) |
+| `i128` | New, decided | Signed 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
+| `i256` | New, decided | Signed 256-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
+| `u128` | New, decided | Unsigned 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
+| `u256` | New, decided | Unsigned 256-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
+| `f8p` | New, decided | 8-bit float, OCP E4M3: range ±448, no infinity, NaN only. Needs its page: [number widths](../design.md#number-widths) |
+| `f8r` | New, decided | 8-bit float, OCP E5M2: range ±57344, ±infinity and NaN. Needs its page: [number widths](../design.md#number-widths) |
+| `f16` | New, decided | IEEE 754 binary16, computed in `f64` and rounded once. Needs its page: [number widths](../design.md#number-widths) |
+| `f32` | New, decided | IEEE 754 binary32, computed in `f64` and rounded once, as nanoFahr does. Needs its page: [number widths](../design.md#number-widths) |
+| `f128` | New, decided | IEEE 754 binary128, several words. Needs its page: [number widths](../design.md#number-widths) |
+| `f256` | New, decided | IEEE 754 binary256, several words. Needs its page: [number widths](../design.md#number-widths) |
 | Sum types | New, open | A value that is one of several cases, with a tag pointer maps can read; for results and errors. [Types](../design.md#4-types-beyond-microfahr) |
 | Strings | New, open | Text, whether as byte arrays and a library or a type of its own. [Types](../design.md#4-types-beyond-microfahr) |
 | Function pointers | New, open | Calling a function chosen at runtime. [Types](../design.md#4-types-beyond-microfahr) |
