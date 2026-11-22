@@ -1,4 +1,4 @@
-# Defaults
+<h1><img src="logo/fahr-mark.svg" alt="" height="32"> Defaults</h1>
 
 **Status: 2026-11-22.** Every option of [`fahr.config`](design.md#the-project-config), its default, and why. A project with no
 `fahr.config`, or one that leaves an option out, gets the default. "Not decided" marks a default that is still open.
