@@ -105,6 +105,49 @@ IEEE P3109 is still standardising 8-bit formats, so these follow OCP's, which ha
 
 What follows from this and is still open is under [What Fahr adds](#1-what-fahr-adds-to-microfahr).
 
+### Bit operations
+
+**Decided 2026-11-22.** C-like, with changes.
+
+| Written as | Meaning |
+|---|---|
+| `&`, `\|` | Logical and and or, as in microFahr. Not bitwise |
+| `&&`, `\|\|` | Bitwise and and or: the reverse of C |
+| `<<`, `>>` | Shifts, as in C |
+| `<<\|`, `\|>>` | Rotate left and right: bits that leave one end come back at the other |
+| `^`, `~` | Bitwise xor and not, as in C. Follows from "C-like"; still to confirm one by one |
+| `x#n` | Bit `n` of `x`, as a `bool` |
+| `x with #n = v` | A copy of `x` with bit `n` set to `v` |
+
+There is an option to swap the meanings of `&`, `|` and `&&`, `||`, for programmers who prefer C's. How it is given is open.
+
+**Rotate.** With `u8 x = 0b1000_0001`, `x <<| 1` is `0b0000_0011`, and `x |>> 1` is `0b1100_0000`.
+
+**One bit.**
+
+```
+bool b = x#3;            // reads bit 3
+x#3 = true;              // sets it
+x#3 = false;             // clears it
+x#3 = !x#3;              // flips it
+u8 y = x with #3 = 1;    // a copy of x with bit 3 set
+```
+
+**A known trap.** `&&` and `||` mean bitwise here and logical in C, so a C programmer's `a && b` means something else in Fahr.
+This is noted, not a reason to change it, and the swap option is the answer for those who want C's meanings.
+
+### Conditional values and returns
+
+**Decided 2026-11-22.**
+
+- **`c ? a : b` exists,** as in C.
+- **`ret if (c) a else b;`** returns `a` when `c` holds and `b` otherwise. The `else` is required.
+- **`unbound ret if (c) a;`** may leave out the `else`. If no condition is met, the function returns `Undefined`, and a caller that
+  does not handle that `Undefined` gets at least a warning.
+
+This costs a check that is less usual than a plain `ret`: a function with an `unbound ret if` can return `Undefined` from a line
+that does not say so.
+
 ### Language
 
 | What | Decided | Where |
@@ -187,10 +230,16 @@ Each needs a design: its syntax and its meaning.
 | Addition | What is known | Open |
 |---|---|---|
 | **`switch` and `case`** | Not in microFahr. graphics.md's channel sketch already writes a `match (gpu.load(scale)) { kernel k => ... refused r => ... }` | Its form; whether it matches values, ranges or the cases of a sum type; whether every case must be covered; fall-through |
-| **Bitwise operators** | microFahr's design says Fahr adds them, and implication and equivalence, `=>` and `<=>`. microFahr already spells `and` and `or` as `&` and `\|` too, and `&` takes an address | Which symbols or words; how they meet the overflow modes and `Undefined` on signed types; shifts past the width |
+| **Bit operations** | Decided: [bit operations](#bit-operations) | How they meet the overflow modes and `Undefined` on signed types; shifts and rotates by the width or more; `^` and `~` to confirm |
+| **The swap option** | Decided: `&`, `\|` and `&&`, `\|\|` can swap meanings | How it is given: per file, per project config, or another way; and how a reader of a file knows which is in force |
+| **Precedence of the new operators** | microFahr's [precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) covers its own | Where `#`, `with`, `<<\|`, `\|>>`, `&&`, `\|\|`, `^`, `~` and `?:` sit, against each other and against comparisons. Also how `\|>>` is told apart from `\|` followed by `>>` |
+| **`x#n` out of range** | `n` names a bit | What `x#n` and `x with #n = v` do when `n` is not below the type's width, or not a constant: a compile error unless proved, as an index is, or something else |
+| **`ret if` chains** | `ret if (c) a else b;` is decided | Whether `ret if (c) a else if (d) b else e;` is allowed |
+| **The caller's warning** | A caller of an `unbound ret if` that does not handle its `Undefined` gets at least a warning | What counts as handling it: `is Undefined`, `else`, `skip`, a range type, or more; and whether the warning can be an error |
+| **Implication and equivalence** | microFahr's design says Fahr adds `=>` and `<=>` | Whether they come, and their form |
 | **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
 | **The overflow modes in full** | The five modes are decided, not designed | The mode when none is written, mixed modes, and which types each mode allows |
-| **`unbound`** | Decided as the marker for a loop meant to run forever | Where it is written, and on which loops |
+| **`unbound`** | Decided as the marker for a loop meant to run forever, and on `ret if` to allow leaving out the `else` | Where it is written on a loop, and on which loops |
 | **Overflow modes on wide integers** | [Number widths](#number-widths) and the five modes are decided | What each mode means for `i128`, `i256`, `u128` and `u256`, which are several words: where `panic`'s `Undefined` lives, and what `clamp` and `assertive` cost |
 | **Conversions between widths** | No implicit conversions, from microFahr; `as` is written | What `as` does between every pair of the new widths, integer and float, and how it meets the overflow modes |
 | **Literals for the new types** | microFahr's [literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) cover its own types | How a 256-bit integer, an `f16` or an `f8p` constant is written, and what a literal that does not fit does |
@@ -318,7 +367,7 @@ All are open, and must be answered before the grammar is written down. None bloc
 | Question | Why it comes up |
 |---|---|
 | `ret` or `return` | microFahr uses `ret`. The prover's `spec` functions use `return` |
-| `&` and `\|` | microFahr spells `and` and `or` also as `&` and `\|`, and `&` takes an address. Fahr adds bitwise operators, which in C use both |
+| `&` taking an address | `&` is logical and, as decided under [bit operations](#bit-operations), and microFahr also uses it to take a global's address. Whether both stay depends on pointer syntax, [2h](#2-memory) |
 | `-` inside names | In microFahr `my-value` is one name, so `a - b` needs its spaces |
 | The overflow mode when none is written | microFahr's plain signed type acts as `panic`, and its plain unsigned type must be proved not to wrap, which is none of the five modes |
 | Mixed modes | The roadmap says an expression follows its destination. microFahr's `modulo` also wraps if either operand is `modulo` |
@@ -329,7 +378,7 @@ All are open, and must be answered before the grammar is written down. None bloc
 
 1. **Fahr extends microFahr.** Decided 2026-11-22.
 2. **Design the core:** the [small syntax questions](#small-syntax-questions), the additions in [1](#1-what-fahr-adds-to-microfahr)
-   (`switch` and `case`, bitwise operators, `const`, the overflow modes in detail, and what follows from the number widths),
+   (`switch` and `case`, `const`, the overflow modes in detail, and what follows from the number widths and bit operations),
    and contracts as syntax.
 3. **Write down the grammar of the core** from those decisions: microFahr plus `gc` and `ngc`, the overflow modes, loops that
    must end, and what step 2 adds.

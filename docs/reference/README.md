@@ -7,11 +7,11 @@ see [the design](../design.md).
 | Status | Meaning | Entries |
 |---|---|---|
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 55 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 11 |
-| **Changed, open** | A microFahr page that may change, by a decision still open | 20 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 10 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 37 |
-| | Total | 133, of which 86 are microFahr's pages |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 14 |
+| **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 16 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 38 |
+| | Total | 140, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -76,6 +76,7 @@ A new page is written once its feature is designed.
 | [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
 | [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
 | [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, open | `ret` or `return` is [open](../design.md#small-syntax-questions) |
+| `ret if` | New, decided | `ret if (c) a else b;` returns one of two values; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
 | [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | From microFahr | A reachable `break` alone does not prove a loop ends |
 | [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | From microFahr |  |
 | [`skip`](https://github.com/PUtils/microFahr/blob/main/docs/reference/skip.md) | From microFahr |  |
@@ -89,7 +90,7 @@ A new page is written once its feature is designed.
 | [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, open | Reserved in microFahr. Whether it returns is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `switch`, `case` | New, open | Choosing between many cases of a value. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
 | `match` | New, open | Taking apart a sum type by its cases; graphics.md's channel sketch uses one. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
-| `unbound` | New, open | Marks a loop meant to run forever. Decided as a marker; where it is written is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `unbound` | New, open | Marks a loop meant to run forever, and lets `ret if` leave out its `else`. Decided as a marker; where it is written on a loop is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
 | `lang fahrgpu` | New, open | Kernels for FahrGPU, loaded and dispatched by the program. Proposed: [Language](../design.md#language) |
 | The hot-reload descriptor | New, open | Marks a function that can be replaced while the program runs. Decided in outline, name open: [Language](../design.md#language) |
@@ -112,13 +113,19 @@ A new page is written once its feature is designed.
 | [`>=` at least](https://github.com/PUtils/microFahr/blob/main/docs/reference/greater-equal.md) | From microFahr |  |
 | [`=` assignment](https://github.com/PUtils/microFahr/blob/main/docs/reference/assign.md) | From microFahr |  |
 | [`++`, `--`](https://github.com/PUtils/microFahr/blob/main/docs/reference/increment.md) | Changed, decided | As `+` and `-`: [Language](../design.md#language) |
-| [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, open | `&` as `and` meets bitwise operators and taking an address: [open](../design.md#small-syntax-questions) |
-| [`or`, `|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, open | `|` as `or` meets bitwise operators: [open](../design.md#small-syntax-questions) |
+| [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, decided | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). How the option is given is open, and so is `&` taking an address, [2h](../design.md#2-memory) |
+| [`or`, `\|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, decided | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations). How the option is given is open |
 | [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | From microFahr |  |
 | [`.` field and `.len`](https://github.com/PUtils/microFahr/blob/main/docs/reference/member.md) | From microFahr |  |
 | [`[]` index](https://github.com/PUtils/microFahr/blob/main/docs/reference/index-operator.md) | From microFahr |  |
 | [`()` call and grouping](https://github.com/PUtils/microFahr/blob/main/docs/reference/call.md) | Changed, open | microFahr refuses recursion; bounded recursion may return, [open](../design.md#fahr-extends-microfahr) |
-| [`^`, `<<`, `>>`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bitwise.md) | Changed, open | Not in microFahr, which is minimal on purpose. Fahr adds bitwise operators; their form is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [`^`, `<<`, `>>`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bitwise.md) | Changed, decided | Not in microFahr, which is minimal on purpose. In Fahr, `<<` and `>>` shift as in C, and `^` is xor as in C, to confirm: [bit operations](../design.md#bit-operations) |
+| `&&`, `\|\|` | New, decided | Bitwise and and or, the reverse of C. Needs its page: [bit operations](../design.md#bit-operations) |
+| `<<\|`, `\|>>` | New, decided | Rotate left and right. Needs its page: [bit operations](../design.md#bit-operations) |
+| `~` | New, open | Bitwise not, as in C, to confirm: [bit operations](../design.md#bit-operations) |
+| `x#n` | New, decided | Bit `n` of `x`, as a `bool`, read and assigned. Needs its page: [bit operations](../design.md#bit-operations) |
+| `with` | New, decided | `x with #n = v`, a copy of `x` with one bit set. Needs its page: [bit operations](../design.md#bit-operations) |
+| `?:` | New, decided | `c ? a : b`, as in C. Needs its page: [conditional values](../design.md#conditional-values-and-returns) |
 | `=>`, `<=>` | New, open | Implication and equivalence, which microFahr's design says Fahr adds. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
 
 ## Built in
@@ -177,7 +184,7 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, open | Changes when bitwise operators and `=>` are added: [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, open | Changes with the bit operators, `?:` and `=>`; where each sits is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | [Proof](https://github.com/PUtils/microFahr/blob/main/docs/reference/proof.md) | From microFahr | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
 | [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
 | [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | Changed, open | Whether `-` may continue a name is [open](../design.md#small-syntax-questions) |
