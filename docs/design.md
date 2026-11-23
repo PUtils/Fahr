@@ -519,12 +519,12 @@ xs.push(4);
 for (i64 x in xs) { ... }
 ```
 
-**Maps iterate in insertion order,** so what a program does never depends on the seed, and a run stays deterministic whatever seed
-is used.
+**Maps iterate in insertion order,** so what a program outputs never depends on the seed.
 
-**Maps use keyed SipHash-1-3.** By default the compiler makes up a seed per build. `fahr.config` can state one instead, or take one
-from the `entropy` host call at start, as [`reverse(){}`'s key](https://github.com/PUtils/nanoFahr/blob/main/docs/design/reverse.md#keys-providers-and-provenance) can be stated or generated. The default is in
-[default.md](default.md).
+**Maps use keyed SipHash-1-3.** By default the seed comes from the `entropy` host call at start, so a build is bit for bit
+reproducible and the seed still differs from run to run. `fahr.config` can state one instead. The default is in
+[default.md](default.md). This replaces an earlier default of a seed made up per build, which made two builds of the same source
+differ.
 
 **`hash(x)` is unkeyed and fixed for good,** so its value can be stored. An algorithm can be named, as a sort method is:
 `hash("ada", xxh3)`.
@@ -601,6 +601,22 @@ function can free (for "nothing is freed while borrowed"), and its stack depth (
 depends only on the signatures it calls, so an `.ifahr` is also the unit of proof and of hot reload. The first compiler still
 compiles a whole program from source, as `mfc` does; separate compilation comes later.
 
+**The same library cannot be imported twice,** under any name. That is a compile error.
+
+**One `.ifahr` can cover several `.fahr` files,** and nothing is included as text. That avoids C++'s macros leaking between files
+and its include-order problems. A label, `@NAME`, is local to its file unless the `.ifahr` declares it. It is then used qualified,
+or brought in by name, like any other name, and the order of imports never matters:
+
+```
+// geometry.ifahr
+@MAX_SIDES (64)
+// main.fahr
+import geometry;
+i64 n = geometry.@MAX_SIDES;
+import geometry { @MAX_SIDES };
+i64 m = @MAX_SIDES;
+```
+
 **Host calls beyond the built-in ones.** nanoFahr already allows any function of the embedder behind a capability, with
 `nf_set_host`. Isolation holds whatever that function is: a program reaches only what it was granted, and the host never sees its
 memory. What is not proved is the function itself, as [TRUST.md](https://github.com/PUtils/nanoFahr/blob/main/TRUST.md) says. So a custom host call is safe in the same
@@ -629,6 +645,43 @@ host result<i64, str> query(read str sql, edit u8[] out) = "acme.db.query";
 - **Only copied values cross a host call:** numbers, `bool`, `str`, arrays, plain structs and enums, encoded in a fixed format and
   copied through the existing I/O buffer ([host-data.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/host-data.md)). Never a pointer. The machine's guarantee
   is unchanged.
+- **Names are mapped to numbers in a separate list,** which the app resolves before loading, so the `.nfb` is unchanged.
+- **A program and its sandboxed service instance: prove all that can be proved on Fahr's side.** A theorem that covers the two
+  together is a goal. Native host code stays trusted.
+- **Native host calls have limits,** of time and bytes, set by the embedder, not the program. The program learns at most that a
+  call was refused or stopped.
+- **A native package is a host capability,** and by default runs in its own OS process, under the OS's sandbox. A capability limits
+  who can call the C code, not what that code does, so the OS's sandbox is what limits the code itself. Running it in the app's own
+  process is an opt-in, for speed, and the trust report marks it as trusted.
+
+### Packages
+
+**Decided 2026-11-23.** A package manager in the spirit of Cargo, with what Fahr adds: `fahr.config` is the manifest, changes to an
+`.ifahr` give version checks without asking anyone, capabilities show what each dependency can reach, build steps can run in the
+sandbox, and proofs can be checked rather than claimed. The hard part is running a public registry, so that comes last.
+
+**The order:**
+
+1. Dependencies from a folder or git, with a lock file pinning exact commits. No registry.
+2. Version checks from `.ifahr` changes, and a report of the capabilities of each dependency.
+3. Build steps run in the sandbox.
+4. A registry, once there are enough packages.
+
+**Dependencies go in a `libs { }` block in `fahr.config`.** A library names a version, or `latest`, or `first`, the earliest
+available, for compatibility. `latest` and `first` say when they are resolved: `lock` at `frc update`, then pinned in the lock
+file, or `build` at every compile.
+
+```
+libs {
+    geometry version "1.4.2";
+    http latest lock;
+    nightly latest build;
+    oldcodec first lock;
+}
+```
+
+**A public library can be fetched at compile time:** fetched, checked against the hash in the lock file, compiled, then deleted by
+default. A statement in `fahr.config` can keep a cache instead, or vendor the source into the project.
 
 ### Language
 
@@ -722,7 +775,7 @@ Each needs a design: its syntax and its meaning.
 | **Precedence, what is left** | Decided: [precedence](#bit-operations) | Where `with`, `=` on `x#n`, `implies`, `iff`, `==>`, `<==>` and the postfix `?` sit. How `\|>>` is told apart from `\|` followed by `>>`. Whether `?:` and the comparisons chain |
 | **`with` and the bit index** | Decided for `x#n` and `x##n`: [the bit index](#bit-operations) | Whether `x with ##n = v` exists, and whether `with` takes a `bool`, a bit as `0` or `1`, or both, as the examples use `x#3 = true` and `x with #3 = 1` |
 | **The call's fallback** | Decided: `foo(){i64 -1}`, on `Undefined`, `err` and `none` | How it is written with arguments, as in `foo(a, b){i64 -1}`; whether the type is needed; whether `is Undefined`, `else` and `skip` also count as handling it; whether the warning can be an error |
-| **The config's other statements** | Decided: `fahr.config` says which of `gc` and `ngc` are allowed, and which libraries | Their statement syntax. How hot reload, which [the roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) says a config file can enable per file or forbid, is written there. Whether fahr-memory.md's per-file restriction to `ngc` or `gc` only is in `fahr.config` too |
+| **The config's other statements** | Decided: `fahr.config` says which of `gc` and `ngc` are allowed, and which libraries, in [`libs { }`](#packages) | Their statement syntax. How hot reload, which [the roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) says a config file can enable per file or forbid, is written there. Whether fahr-memory.md's per-file restriction to `ngc` or `gc` only is in `fahr.config` too |
 | **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
 | **The overflow modes in full** | The five modes are decided, not designed | The mode when none is written, mixed modes, and which types each mode allows |
 | **`unbound`** | Decided as the marker for a loop meant to run forever, and on `ret if` to allow leaving out the `else` | Where it is written on a loop, and on which loops |
@@ -735,7 +788,7 @@ Each needs a design: its syntax and its meaning.
 | **`for (T x in xs)`** | Decided for a `str`'s code points; the shape shown for a list | Its form for lists, arrays and maps, how it reads beside microFahr's `in`, which tests a range, as in `if (i in 0..W)`, and how it meets the rule that loops must end |
 | **Named loops** | Decided: [named loops](#named-loops), `outer: for (...)` with `break outer;` and `continue outer;` | Whether `break` can carry a value out of a loop; whether a loop's name may be the same as a variable's or an enclosing loop's; whether `while` and `for (x in xs)` loops take names the same way; how `name:` reads beside microFahr's `@NAME` labels and `?:`; how a named `break` meets the rule that loops must end |
 | **`map<K,V>`** | Decided: built in, insertion order, keyed SipHash-1-3 | Its methods |
-| **The seed in `fahr.config`** | Decided: made up per build by default, or stated, or taken from `entropy` at start | The statements for each. A build that makes up a seed is not bit-reproducible, which reverse.md avoids for its keys by generating them in a step of their own, `frc keygen` |
+| **The map seed** | Decided: from `entropy` at start by default, or stated in `fahr.config` | The statement for a stated seed. The fuel a run uses can differ between runs, since collisions differ: whether that matters for the sandbox's determinism, and whether there should be a fixed-seed mode for tests |
 | **`hash` algorithms** | Decided: `hash(x)` is unkeyed and fixed for good, and an algorithm can be named, as in `hash("ada", xxh3)` | Which algorithm `hash(x)` uses when none is named, which it must keep for good; and which others are offered |
 | **`'a'` and C strings** | Decided: `'a'` is a `u8`, and a C string is an array of `i8` | Whether `'a'` stored in a C string needs `as`, since the two types differ |
 | **`decode` and `encode`** | Decided: [strings](#strings) | Whether the fallback is required on `decode`, and what `encode` does with a character the encoding cannot hold |
@@ -821,18 +874,23 @@ what has come up so far; others may be chosen.
 **Blocks:** libraries, separate compilation, and hot reload's "re-check only what changed".
 
 Decided: [modules and host calls](#modules-and-host-calls), with `import`, qualified names, a hand-written `.ifahr` that decides
-what is public, and custom host calls, native or sandboxed. What is left:
+what is public and may cover several files, and custom host calls, native or sandboxed; and [packages](#packages), with
+`libs { }` in `fahr.config` and a lock file. What is left:
 
 | Question | Notes |
 |---|---|
-| **Where a host call's name is mapped to its number** | A list of names in the `.nfb` changes the file format, the loader and `grant_only_requested`, while [hol4-rewrite.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/hol4-rewrite.md) decided the `.nfb` is unchanged. A sidecar the embedder resolves before loading would keep the `.nfb` as it is |
-| **How a sandboxed host instance is reached** | `non_interference` does not cover instances that share capabilities, so what the proof says for a program and its service instance together |
+| **A time limit on native code** | How it is enforced on native code that does not return |
 | **The fixed encoding of copied values** | Its format, and how it meets `io_cap` |
-| **Limits on native host functions** | Whether they declare limits, of time and bytes, since fuel does not bound a host call |
 | **`throws` on a host call** | Whether it is allowed |
-| **Importing a module twice, and cycles** | Whether a module can be imported twice under different names, and how import cycles are handled |
-| **Libraries in `fahr.config`** | Whether its list names modules or packages, and when a package tool comes |
-| **One `.ifahr` for several `.fahr`** | Whether it can cover several files |
+| **Import cycles** | How they are handled |
+| **A label from another module** | microFahr writes a label as `@NAME` where it is defined and uses it as bare `NAME`, while the example writes `geometry.@MAX_SIDES` and `@MAX_SIDES` where it is used |
+| **Version strings** | Exact only, or ranges, such as `^1.2` |
+| **Two versions of a shared library** | What happens when two libraries need different versions of one they share, given that a library cannot be imported twice |
+| **`build` libraries** | One is not reproducible: whether the lock file or the trust report notes it |
+| **Cache and vendoring** | Their statements |
+| **The lock file** | Its name and format |
+| **Package commands** | Part of `frc`, or a tool of their own |
+| **Package names and sources** | How a package is named, and how folder and git sources are written in `libs { }` |
 
 ### 6. The compiler
 

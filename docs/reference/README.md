@@ -6,12 +6,12 @@ see [the design](../design.md).
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **From microFahr** | The page carries over unchanged, and links to microFahr's | 51 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 18 |
+| **From microFahr** | The page carries over unchanged, and links to microFahr's | 50 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 19 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 59 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 65 |
 | **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 31 |
-| | Total | 176, of which 86 are microFahr's pages |
+| | Total | 182, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -77,7 +77,7 @@ A new page is written once its feature is designed.
 |---|---|---|
 | [`host`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host.md) | Changed, decided | Declared in an `.ifahr` and imported like any module. A custom call has a dotted name, `= "acme.db.query"`, native or sandboxed; built-in ones keep their numbers. Only copied values cross. Needs its page: [host calls](../design.md#modules-and-host-calls) |
 | [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). Whether an initial value may call a function is [open](../design.md#2-memory) |
-| [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | From microFahr | What stays a label if `const` returns is open |
+| [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | Changed, decided | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls). How it is written where used, and what stays a label if `const` returns, are open |
 | [`if`, `else`](https://github.com/PUtils/microFahr/blob/main/docs/reference/if.md) | From microFahr |  |
 | [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
 | [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
@@ -193,7 +193,13 @@ A new page is written once its feature is designed.
 |---|---|---|
 | `fahr.config` | New, decided | Optional instructions for the compiler, at the project's root, listing only what differs from [the defaults](../default.md). Needs its page: [the project config](../design.md#the-project-config) |
 | `cbit` | New, decided | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
-| Memory and library options | New, open | Whether the project allows `gc`, `ngc` or both, and which libraries. Decided to be in `fahr.config`; their statements are [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| Memory and library options | New, open | Whether the project allows `gc`, `ngc` or both, and which libraries. Libraries go in [`libs { }`](../design.md#packages); the memory statements are [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `libs` | New, decided | The block in `fahr.config` that lists dependencies, from a folder or git first, with a lock file. Needs its page: [packages](../design.md#packages) |
+| `version` | New, decided | `geometry version "1.4.2";`, an exact version. Whether ranges such as `^1.2` are allowed is open. Needs its page: [packages](../design.md#packages) |
+| `latest` | New, decided | The newest version, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
+| `first` | New, decided | The earliest available version, for compatibility, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
+| `lock` | New, decided | Resolve `latest` or `first` at `frc update`, and pin it in the lock file. Needs its page: [packages](../design.md#packages) |
+| `build` in `libs` | New, decided | Resolve `latest` or `first` at every compile, which is not reproducible. Needs its page: [packages](../design.md#packages) |
 | Hot reload option | New, open | Enabling hot reload for files, or forbidding it. Its statement is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 
 ## Modules
