@@ -9,9 +9,9 @@ see [the design](../design.md).
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 52 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 17 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 38 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 37 |
-| | Total | 161, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 46 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 34 |
+| | Total | 166, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -50,7 +50,9 @@ A new page is written once its feature is designed.
 | `f32` | New, decided | IEEE 754 binary32, computed in `f64` and rounded once, as nanoFahr does. Needs its page: [number widths](../design.md#number-widths) |
 | `f128` | New, decided | IEEE 754 binary128, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `f256` | New, decided | IEEE 754 binary256, several words. Needs its page: [number widths](../design.md#number-widths) |
-| Sum types | New, open | A value that is one of several cases, with a tag pointer maps can read; for results and errors. [Types](../design.md#4-types-beyond-microfahr) |
+| `enum` | New, decided | A sum type: cases with payloads, `circle(f64 r)`, or plain, `enum Color { red, green, blue }`. The tag's layout is open. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
+| `result` | New, decided | `result<T, E>`, a standard enum with cases `ok` and `err`. How it meets `Undefined` and whether `err` can be passed up in short are open. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
+| `option` | New, decided | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `str` | New, decided | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes. Needs its page: [strings](../design.md#strings) |
 | C strings | New, decided | An array of `i8` ending in 0, written `c"hello"`. Needs its page: [strings](../design.md#strings) |
 | `list<T>` | New, decided | A built-in linked list, which `sort` and loops take as they take arrays. Its literal and method names are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
@@ -93,8 +95,11 @@ A new page is written once its feature is designed.
 | [`true`, `false`](https://github.com/PUtils/microFahr/blob/main/docs/reference/true-false.md) | From microFahr |  |
 | [`gc`, `ngc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/gc-ngc.md) | Changed, decided | Reserved in microFahr. Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
 | [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, open | Reserved in microFahr. Whether it returns is [open](../design.md#1-what-fahr-adds-to-microfahr) |
-| `switch`, `case` | New, open | Choosing between many cases of a value. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
-| `match` | New, open | Taking apart a sum type by its cases; graphics.md's channel sketch uses one. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
+| `switch` | New, decided | Chooses by a value. A case ends by itself; `else { ... }` may stand for `default:`. What `break` does inside it is open. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `case` | New, decided | One or more values, `case 0, 2, 4:`, or a range, `case 10..19:`. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `default` | New, decided | Optional; a value no case matches does nothing. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `fallthrough` | New, decided | At the end of a case, goes on into the next, as in Go. Into a range or the last case is open. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `match` | New, decided | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Whether it gives a value is open. Needs its page: [match](../design.md#sum-types-match-and-switch) |
 | `for (T x in xs)` | New, open | A loop over elements. Decided for a `str`'s code points, `for (u32 c in s)`; its form for lists, arrays and maps, and how it reads beside `in` as a range test, are [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `unbound` | New, open | Marks a loop meant to run forever, and lets `ret if` leave out its `else`. Decided as a marker; where it is written on a loop is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
@@ -133,7 +138,7 @@ A new page is written once its feature is designed.
 | `x##n` | New, decided | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles. Needs its page: [bit operations](../design.md#bit-operations) |
 | `with` | New, decided | `x with #n = v`, a copy of `x` with one bit set. Needs its page: [bit operations](../design.md#bit-operations) |
 | `?:` | New, decided | `c ? a : b`, as in C. Needs its page: [conditional values](../design.md#conditional-values-and-returns) |
-| `=>`, `<=>` | New, open | Implication and equivalence, which microFahr's design says Fahr adds. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
+| `=>`, `<=>` | New, open | Implication and equivalence, which microFahr's design says Fahr adds. `=>` is already in `match` arms. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
 
 ## Built in
 

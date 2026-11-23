@@ -191,6 +191,72 @@ outer: for (i64 i = 0; i < n; i++) {
 
 There is no count form, such as `break 2;`.
 
+### Sum types, match and switch
+
+**Decided 2026-11-23.**
+
+**`enum` is the sum type.** One keyword covers enums with payloads and plain ones. Payload fields are written type first, as a
+declaration is:
+
+```
+enum Shape {
+    circle(f64 r),
+    rect(f64 w, f64 h),
+    empty,
+}
+enum Color { red, green, blue }
+Shape s = circle(2.0);
+```
+
+**`match` takes an enum apart.** Each arm is a case and a name, as in graphics.md's
+[channel sketch](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel). `circle c` reads like a
+declaration, and the fields are `c.r`:
+
+```
+match (s) {
+    circle c => { area = 3.14 * c.r * c.r; }
+    rect q   => { area = q.w * q.h; }
+    empty    => { area = 0.0; }
+}
+```
+
+- **A match names every case.** There is no catch-all and no `else` arm, so adding a case to an enum is a compile error at every
+  match that does not handle it.
+- **A match never falls through.**
+
+**`switch` is for values,** and is separate from `match`:
+
+```
+switch (op) {
+    case 0: { prepare(); fallthrough; }
+    case 1: { run(); }
+}
+
+switch (c) {
+    case 0, 2, 4: { even(); }
+    case 10..19:  { teens(); }
+    default:      { other(); }
+}
+```
+
+- **A case ends by itself.** `fallthrough;` at the end of a case goes on into the next, as in Go.
+- **A case takes several values,** separated by commas, and **ranges,** written with microFahr's `a..b`.
+- **`default` is optional,** as in C. A value no case matches does nothing.
+- **`else { ... }` may be written in place of `default:`.** It may confuse someone who expects `else` only after `if`, a small quirk
+  kept because it reads well.
+
+**`result<T, E>` and `option<T>`** are enums in the standard library. `result` has the cases `ok` and `err`, and `option` has `some`
+and `none`. `option<T>` is also how a pointer that may be absent is written.
+
+```
+result<i64, str> parse(read str s) { ... }
+
+match (parse(text)) {
+    ok v  => { use(v.value); }
+    err e => { print(e.value); }
+}
+```
+
 ### The project config
 
 **Decided 2026-11-22.** A project can have a `fahr.config` at its root: instructions for the compiler, written in statements in
@@ -405,14 +471,17 @@ Each needs a design: its syntax and its meaning.
 
 | Addition | What is known | Open |
 |---|---|---|
-| **`switch` and `case`** | Not in microFahr. graphics.md's channel sketch already writes a `match (gpu.load(scale)) { kernel k => ... refused r => ... }` | Its form; whether it matches values, ranges or the cases of a sum type; whether every case must be covered; fall-through |
+| **`switch`** | Decided: [switch](#sum-types-match-and-switch), with `case`, commas, ranges, `fallthrough;`, an optional `default:` or `else` | Whether `break` inside a switch leaves the switch or the loop around it; whether `default:` and `else` may both appear in one switch; what `fallthrough` does into a case with several values or a range, and whether it is allowed in the last case; whether a switch takes plain enums, `str` or floats |
+| **`match`** | Decided: [match](#sum-types-match-and-switch), every case named, no fall-through | `=>` in its arms beside the proposed implication operator `=>`; whether a match is also an expression that gives a value; nested patterns and guards |
+| **`enum`** | Decided: [enum](#sum-types-match-and-switch), with payloads, or plain | What an unnamed payload's field is called, `.value` in the `result` example; whether a plain enum converts to an integer with `as`; the tag's size and layout, and how pointer maps read it |
+| **`result` and `option`** | Decided: [results](#sum-types-match-and-switch), enums in the standard library | How `result` meets `Undefined` and the call's fallback; whether there is a short way to pass an `err` up, like Rust's `?` |
 | **Bit operations** | Decided: [bit operations](#bit-operations) | How they meet the overflow modes and `Undefined` on signed types; shifts and rotates by the width or more; `^` to confirm |
 | **Reading a file under `cbit`** | Decided: `cbit` in [the project config](#the-project-config) | How a reader of a file knows which meanings are in force, since the file does not say. fahr-memory.md's rule that a config never changes what code means was about memory, and `cbit` does change it |
 | **Precedence, what is left** | Decided: [precedence](#bit-operations) | Where `with`, `=` on `x#n`, and `=>` and `<=>` if they come, sit. How `\|>>` is told apart from `\|` followed by `>>`. Whether `?:` and the comparisons chain |
 | **`with` and the bit index** | Decided for `x#n` and `x##n`: [the bit index](#bit-operations) | Whether `x with ##n = v` exists, and whether `with` takes a `bool`, a bit as `0` or `1`, or both, as the examples use `x#3 = true` and `x with #3 = 1` |
 | **The call's fallback** | Decided: `foo(){i64 -1}` | How it is written with arguments, as in `foo(a, b){i64 -1}`; whether the type is needed; whether `is Undefined`, `else` and `skip` also count as handling it; whether the warning can be an error |
 | **The config's other statements** | Decided: `fahr.config` says which of `gc` and `ngc` are allowed, and which libraries | Their statement syntax. How hot reload, which [the roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) says a config file can enable per file or forbid, is written there. Whether fahr-memory.md's per-file restriction to `ngc` or `gc` only is in `fahr.config` too |
-| **Implication and equivalence** | microFahr's design says Fahr adds `=>` and `<=>` | Whether they come, and their form |
+| **Implication and equivalence** | microFahr's design says Fahr adds `=>` and `<=>`. `=>` is already in `match` arms | Whether they come, and their form |
 | **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
 | **The overflow modes in full** | The five modes are decided, not designed | The mode when none is written, mixed modes, and which types each mode allows |
 | **`unbound`** | Decided as the marker for a loop meant to run forever, and on `ret if` to allow leaving out the `else` | Where it is written on a loop, and on which loops |
@@ -492,7 +561,7 @@ an instance.
 
 ### 4. Types beyond microFahr
 
-**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!. **Apart from number types, methods, strings, lists and maps, none of these is decided.** The options are
+**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!. **Apart from number types, methods, strings, lists, maps and error handling, none of these is decided.** The options are
 what has come up so far; others may be chosen.
 
 | Feature | Options | Recommendation |
@@ -500,7 +569,7 @@ what has come up so far; others may be chosen.
 | **Structs** | microFahr's, inline, as values; with struct literals; with more | Keep microFahr's, which Fahr extends anyway |
 | **Methods** | Decided: [methods and traits](#methods-and-traits), minimal and optional | |
 | **Generics** | None, with labels for the rest; one copy per type, with constraints; one shared copy | One copy per type, so no pointer hides in a type the compiler cannot see, which pointer maps need. `alloc<T>`, `index<nodes>`, `list<T>` and `map<K,V>` already need something like it, as built-ins. Not first |
-| **Error handling** | `Undefined` only; tagged sum types with `match`; exceptions | `Undefined` for arithmetic, and tagged sum types for results. A tag tells pointer maps where pointers are, which an untagged union cannot. Ties to `switch` in 1 |
+| **Error handling** | Decided: [sum types](#sum-types-match-and-switch), `result<T, E>` and `option<T>`, taken apart with `match`. `Undefined` stays for arithmetic | |
 | **Strings** | Decided: [strings](#strings), `str` in UTF-8, other encodings at the edges, and C strings as arrays of `i8` | |
 | **Lists and maps** | Decided: [lists and maps](#lists-and-maps), built in | |
 | **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256` | |
@@ -568,7 +637,7 @@ All are open, and must be answered before the grammar is written down. None bloc
 
 1. **Fahr extends microFahr.** Decided 2026-11-22.
 2. **Design the core:** the [small syntax questions](#small-syntax-questions), the additions in [1](#1-what-fahr-adds-to-microfahr)
-   (`switch` and `case`, `const`, the overflow modes in detail, and what follows from the number widths and bit operations),
+   (`const`, the overflow modes in detail, and what follows from the number widths, bit operations and sum types),
    and contracts as syntax.
 3. **Write down the grammar of the core** from those decisions: microFahr plus `gc` and `ngc`, the overflow modes, loops that
    must end, and what step 2 adds.
