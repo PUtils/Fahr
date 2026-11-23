@@ -563,6 +563,73 @@ from the `entropy` host call at start, as [`reverse(){}`'s key](https://github.c
 
 **It works under `ngc`,** with no hidden collected allocation.
 
+### Modules and host calls
+
+**Decided 2026-11-23.**
+
+**`import name;` imports a module by its name.** The compiler finds `name.ifahr` along the paths `fahr.config` lists, and folders
+give dotted names. Source never names a file path.
+
+```
+import geometry;
+import net.http;
+f64 a = geometry.area(s);
+net.http.get(url);
+```
+
+**Names are qualified by default.** A list in braces brings chosen names in directly, and `as` renames a module. A clash between
+names brought in is a compile error. There is no `import *`.
+
+```
+import geometry;                 // geometry.area(s)
+import geometry { area, Shape }; // area(s), Shape
+import net.http as http;         // http.get(url)
+```
+
+**The `.ifahr` decides what is public.** A name is public exactly when its `.ifahr` declares it. There is no `pub` in the `.fahr`.
+
+```
+// geometry.ifahr
+enum Shape { circle(f64 r), rect(f64 w, f64 h), empty }
+ngc f64 area(read Shape s);
+// geometry.fahr: area is public, helper is not
+```
+
+**The `.ifahr` is written by hand,** and the compiler checks that the `.fahr` matches it. What it carries is set by what microFahr
+gets from seeing the whole program: signatures with range types and contracts, struct layouts, `gc` or `ngc`, `throws`, whether a
+function can free (for "nothing is freed while borrowed"), and its stack depth (for a stack that cannot run out). A function's proof
+depends only on the signatures it calls, so an `.ifahr` is also the unit of proof and of hot reload. The first compiler still
+compiles a whole program from source, as `mfc` does; separate compilation comes later.
+
+**Host calls beyond the built-in ones.** nanoFahr already allows any function of the embedder behind a capability, with
+`nf_set_host`. Isolation holds whatever that function is: a program reaches only what it was granted, and the host never sees its
+memory. What is not proved is the function itself, as [TRUST.md](https://github.com/PUtils/nanoFahr/blob/main/TRUST.md) says. So a custom host call is safe in the same
+sense as a built-in one, and Fahr allows two kinds:
+
+| Kind | What | Proved |
+|---|---|---|
+| **Native** | C, or anything with a C ABI | No. Trusted, and listed as trusted in the trust report |
+| **Sandboxed** | Written in Fahr and run as another sandboxed instance, on the [multi-instance layer](https://github.com/PUtils/nanoFahr/blob/main/docs/design/hol4-several-instances.md) | Inside the proofs |
+
+- **Custom calls have dotted names, and built-in ones keep their small standard numbers:**
+
+```
+host void query(read u8[] sql, edit u8[] out) = "acme.db.query";
+host void print(read u8[] text) = 1;
+```
+
+- **Host calls are declared in an `.ifahr`,** like any module, and `frc` generates the matching C header for the embedder. A
+  program imports a host module like any other:
+
+```
+// acme/db.ifahr
+host result<i64, str> query(read str sql, edit u8[] out) = "acme.db.query";
+```
+
+- **Only copied values cross a host call:** numbers, `bool`, `str`, arrays, plain structs and enums, encoded in a fixed format and
+  copied through the existing I/O buffer ([host-data.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/host-data.md)). Never a pointer. The machine's guarantee
+  is unchanged.
+
 ### Language
 
 | What | Decided | Where |
@@ -612,7 +679,7 @@ Where Fahr changes one of them is open.
 | **No implicit conversions** | `as` is always written. `and`, `or`, `not`; conditions are `bool` |
 | **Initial values** | Reading a variable with no value is a compile error |
 | **A stack that cannot run out** | Sized from the whole program, as recursion is refused |
-| **Hosts** | `host` declarations naming a capability |
+| **Hosts** | `host` declarations naming a capability. In Fahr they are declared in an `.ifahr`, and custom ones have dotted names: [host calls](#modules-and-host-calls) |
 
 ### Proofs in the program: in use, not decided
 
@@ -753,21 +820,19 @@ what has come up so far; others may be chosen.
 
 **Blocks:** libraries, separate compilation, and hot reload's "re-check only what changed".
 
-Decided: `.ifahr` is what a file imports, like a header. Open: what is in it, how it is written, and who writes it.
+Decided: [modules and host calls](#modules-and-host-calls), with `import`, qualified names, a hand-written `.ifahr` that decides
+what is public, and custom host calls, native or sandboxed. What is left:
 
-| Option | For | Against |
-|---|---|---|
-| Written by hand, checked against the `.fahr` | Like C. The interface is a document | Kept in step by hand |
-| Generated from the `.fahr`, checked in | No drift | A change of interface is easy to miss in review |
-| No separate file, modules by path | Least to learn | Contradicts the decided extension |
-
-**What the interface must carry** is set by what microFahr gets from seeing the whole program: signatures with range types and
-contracts, struct layouts, `gc` or `ngc`, whether a function can free (for "nothing is freed while borrowed"), and its stack depth
-(for a stack that cannot run out). A function's proof depends only on the signatures it calls, so an `.ifahr` is also the unit of
-proof and of hot reload.
-
-**Recommendation:** written by hand, checked against its `.fahr`, carrying contracts and the facts above. The first
-compiler still compiles a whole program from source, as `mfc` does; separate compilation comes later. The import syntax is open.
+| Question | Notes |
+|---|---|
+| **Where a host call's name is mapped to its number** | A list of names in the `.nfb` changes the file format, the loader and `grant_only_requested`, while [hol4-rewrite.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/hol4-rewrite.md) decided the `.nfb` is unchanged. A sidecar the embedder resolves before loading would keep the `.nfb` as it is |
+| **How a sandboxed host instance is reached** | `non_interference` does not cover instances that share capabilities, so what the proof says for a program and its service instance together |
+| **The fixed encoding of copied values** | Its format, and how it meets `io_cap` |
+| **Limits on native host functions** | Whether they declare limits, of time and bytes, since fuel does not bound a host call |
+| **`throws` on a host call** | Whether it is allowed |
+| **Importing a module twice, and cycles** | Whether a module can be imported twice under different names, and how import cycles are handled |
+| **Libraries in `fahr.config`** | Whether its list names modules or packages, and when a package tool comes |
+| **One `.ifahr` for several `.fahr`** | Whether it can cover several files |
 
 ### 6. The compiler
 

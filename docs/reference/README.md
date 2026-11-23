@@ -6,12 +6,12 @@ see [the design](../design.md).
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **From microFahr** | The page carries over unchanged, and links to microFahr's | 52 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 17 |
+| **From microFahr** | The page carries over unchanged, and links to microFahr's | 51 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 18 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 55 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 33 |
-| | Total | 174, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 59 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 31 |
+| | Total | 176, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -75,7 +75,7 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [`host`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host.md) | From microFahr |  |
+| [`host`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host.md) | Changed, decided | Declared in an `.ifahr` and imported like any module. A custom call has a dotted name, `= "acme.db.query"`, native or sandboxed; built-in ones keep their numbers. Only copied values cross. Needs its page: [host calls](../design.md#modules-and-host-calls) |
 | [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). Whether an initial value may call a function is [open](../design.md#2-memory) |
 | [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | From microFahr | What stays a label if `const` returns is open |
 | [`if`, `else`](https://github.com/PUtils/microFahr/blob/main/docs/reference/if.md) | From microFahr |  |
@@ -200,8 +200,10 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `.ifahr` files | New, open | What a file imports, like a header. The extension is decided; contents and who writes them are [open](../design.md#5-modules-and-ifahr) |
-| Imports | New, open | Naming what a file uses from another. [Modules](../design.md#5-modules-and-ifahr) |
+| `.ifahr` files | New, decided | The interface of a module, written by hand and checked against its `.fahr`. A name is public exactly when its `.ifahr` declares it. Whether one can cover several files is [open](../design.md#5-modules-and-ifahr). Needs its page: [modules](../design.md#modules-and-host-calls) |
+| `import` | New, decided | `import geometry;`, found along the paths in `fahr.config`, with dotted names for folders. Names stay qualified, or a list in braces brings some in; no `import *`. Cycles are [open](../design.md#5-modules-and-ifahr). Needs its page: [modules](../design.md#modules-and-host-calls) |
+| `as` in an import | New, decided | `import net.http as http;` renames a module. Needs its page: [modules](../design.md#modules-and-host-calls) |
+| Host call names | New, decided | Custom host calls are named with dots, `"acme.db.query"`, and built-in ones keep their small numbers. Where a name is mapped to its number is [open](../design.md#5-modules-and-ifahr). Needs its page: [host calls](../design.md#modules-and-host-calls) |
 
 ## Threads
 
