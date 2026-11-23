@@ -497,7 +497,7 @@ str c = "n = " + n.toStr();
 `charAt`, are left out.
 
 **The replace family.** `replace` changes every match, `replaceFirst` the first, `replaceLast` the last, and `replaceIndex[n]` the
-`n`th.
+`n`th. `replaceIndex` is written with brackets, and `n` is positive only: a negative `n` is refused.
 
 **Positions count code points:** `slice`, `at`, `indexOf` and `padStart` do. `s.len` stays bytes, and `s.count()` gives code
 points.
@@ -519,6 +519,16 @@ pattern email = some(letter or digit or "._-") + "@" + some(letter or digit or "
 bool ok = s.matches(ip);
 str[] found = s.findAll(email);
 str t = s.replace(spaces(1..), " ");
+```
+
+**Under `ngc`, strings live in an arena per scope.** Every new string in a block goes into that block's arena, which is freed in one
+step at the block's end. A string that must outlive the block is copied out with `keep()`:
+
+```
+ngc void f() {
+    str a = s.upper();   // in f's arena
+    g.name = keep(a);    // copied out to survive f
+}   // arena freed
 ```
 
 **camelCase for the whole standard library,** so the sort functions are `sortBy`, `sortStable`, `sortedStable`, `sortedBy` and
@@ -626,6 +636,27 @@ join(w);
 
 `recv` blocks.
 
+**The thread theorem rules out the two most common problems, races and deadlocks.**
+
+- **Races, by construction.** Nothing is shared except through the channel's interface, and the theorem says each region has one
+  writer at a time.
+- **Deadlocks, by channel protocols,** known as session types. Each channel declares who sends what, and in which order. The compiler
+  checks that every thread follows it, and the theorem says a program that compiles cannot deadlock on its channels. Some correct
+  programs will be refused, as with the rule that loops must end.
+
+```
+protocol Job { send i64; recv i64; repeat; }
+chan<Job> c = channel(16);
+thread w = spawn worker(c.other());
+c.send(42);
+i64 r = c.recv();
+```
+
+**A channel states its capacity,** and its memory is reserved from the grant when it is made, so a channel can never exhaust memory.
+A full channel makes `send` wait, and the protocol check covers that wait.
+
+**`join` returns a code:** 0 is success, -1 an undefined failure, and 2 and up are documented failures.
+
 **Async, and threads, both.** `async` and `await` are for I/O inside a thread, and threads are for parallel work. An `async`
 function gives a `future<T>`, and `await all(...)` is deterministic:
 
@@ -636,6 +667,21 @@ async str fetchBoth(read str a, read str b) {
     str[] r = await all(x, y);
     ret r[0] + r[1];
 }
+```
+
+**An async function states whether its error goes before waiting,** and the compiler requires one of the two. Either way, a throw
+comes out only at an `await`:
+
+- **`wait async`** holds a throw until the caller awaits that future, where it comes out.
+- **`err async`** brings a throw out at the caller's next `await` of anything.
+
+```
+wait async gc str load(read str p) { ... }
+err  async gc str check(read str p) { ... }
+future<str> a = load("big");
+future<str> b = check("x");
+await sleep(10);   // if check threw, it comes out here (err)
+str s = await a;   // load's throw comes out only here (wait)
 ```
 
 **Waiting on whichever finishes first is allowed, and marked.** `race`, `select` and anything else that depends on timing make a
@@ -782,12 +828,30 @@ str line = f.readLine()?;
 str t = await readFileAsync("big.txt")?;
 ```
 
+**`open` takes mode words or C's notation.** A careful programmer can write the words, and a quick one C's mode strings:
+
+```
+file a = open("log.txt", read)?;
+file b = open("out.txt", write, create)?;
+file c = open("log.txt", "a")?;
+```
+
 **A file or socket closes itself at the end of its scope,** unwinding included, and `close()` closes it earlier. A handle not closed
 explicitly gets a warning, which may be ignored. Closing early matters because some systems, older ones especially, limit how many
 sockets can be open.
 
 **The standard library has TCP and UDP sockets, an HTTP client with TLS, and an HTTP server,** from the start. TLS comes from the
 host at first, so it is trusted code until a proved one exists.
+
+**The HTTP server is one handler,** as in Go's `net/http`:
+
+```
+http.serve(8080, handle)?;
+async response handle(read request r) {
+    if (r.path == "/") ret response.text("hi");
+    ret response.status(404);
+}
+```
 
 **Access, both ways.** By default the host decides which paths and addresses it grants, as now. A project can also state them in
 `fahr.config`, and the host then grants those, or fewer:
@@ -910,12 +974,13 @@ Each needs a design: its syntax and its meaning.
 | **`hash` algorithms** | Decided: `hash(x)` is unkeyed and fixed for good, and an algorithm can be named, as in `hash("ada", xxh3)` | Which algorithm `hash(x)` uses when none is named, which it must keep for good; and which others are offered |
 | **`'a'` and C strings** | Decided: `'a'` is a `u8`, and a C string is an array of `i8` | Whether `'a'` stored in a C string needs `as`, since the two types differ |
 | **`decode` and `encode`** | Decided: [strings](#strings) | Whether the fallback is required on `decode`, and what `encode` does with a character the encoding cannot hold |
-| **String methods** | Decided: [strings](#strings), JavaScript's methods in camelCase, `+` for two `str`, templates, positions in code points | The final list of methods, apart from the confirmed ones; where a new `str` from a method or `+` is allocated under `ngc` |
-| **`replaceIndex[n]`** | Decided: the `n`th match | Whether `[n]` is really written as brackets on the method's name; whether `n` counts from 0 or 1; what a negative or missing `n` does |
+| **String methods** | Decided: [strings](#strings), JavaScript's methods in camelCase, `+` for two `str`, templates, positions in code points, and an arena per scope under `ngc` | The final list of methods, apart from the confirmed ones |
+| **Strings' arenas under `ngc`** | Decided: [strings](#strings), freed at the block's end, with `keep()` to copy out | Whether returning a string from an `ngc` function is an implicit `keep`, or must be written; which arena `keep` copies into; how an arena meets unwinding, and loops, where a long loop would grow one arena |
+| **`replaceIndex[n]`** | Decided: the `n`th match, written with brackets, `n` positive only | Whether `n` counts from 0 or 1, since it is positive only; what an `n` past the last match does |
 | **Patterns** | Decided: [patterns](#strings), built from named pieces and `+`, checked at compile time, linear time | The full set of pieces, such as `digits`, `letter`, `some` and `spaces`, and how a pattern captures parts |
 | **camelCase beyond the library** | Decided for the standard library | Whether language keywords and user code follow it too. microFahr's host calls `window_open`, `poll_event` and `audio_play` are written with underscores |
-| **Files** | Decided: [files](#files-networking-and-access), helpers and a `file` handle | The modes `open` takes, such as `read` and `append` |
-| **The HTTP server** | Decided: in the standard library from the start | Its API |
+| **Files** | Decided: [files](#files-networking-and-access), helpers, a `file` handle, and `open` with mode words or C's mode strings | Whether a mode string is checked at compile time; the full set of mode words |
+| **The HTTP server** | Decided: [one handler](#files-networking-and-access), as in Go's `net/http` | The `request` and `response` types in full; routing, as a library on top; TLS for the server |
 | **`access { }`** | Decided: [access](#files-networking-and-access), stated in `fahr.config` or left to the host | Its full syntax |
 | **Sort's default method** | Decided: `sort(xs)` lets the compiler pick | Which method it picks, and whether that is fixed or depends on the type and size |
 | **Sort's functions combined** | Decided: `sort`, `sorted`, `sortStable`, `sortBy`, `sortDesc` | How they combine, such as stable with by, or desc with by: more names, such as `sortedStableBy`, or another way |
@@ -968,7 +1033,8 @@ function (microFahr allows constants only, which is the simple start); pinning; 
 [simd-and-threads.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/simd-and-threads.md#threads).
 
 **Decided:** [threads and async](#threads-and-async). Each thread is its own nanoFahr instance, with a proved interface around
-them, and what both sides need fast stays in the channel between them. That model sits between two of the levels the proposal
+them, and what both sides need fast stays in the channel between them. The theorem rules out races, with one writer at a time, and
+deadlocks, with channel protocols; channels state their capacity. That model sits between two of the levels the proposal
 lays out:
 
 | Level | What | Where Fahr stands |
@@ -981,13 +1047,13 @@ lays out:
 
 | Question | Notes |
 |---|---|
-| **The channel's shared region** | What it allows: read-only, a hand-over, or writes under rules; and what the interface's theorem says |
+| **The channel's shared region** | What it allows: read-only, a hand-over, or writes under rules, within the theorem's one writer at a time |
 | **Handles across `gc` and `ngc`** | How a `thread` handle and a `chan` cross between the two |
-| **`join`** | What it gives back |
+| **`join`'s code** | What 1 means; how a thread's result value is obtained, since `join` gives a code; whether the code should be a `result` or an enum, to match the rest of error handling |
 | **`spawn`** | Whether it can take a closure |
-| **Bounded channels** | Whether channels are bounded |
-| **`async` and the rest** | How it meets `throws`, `nondet` and the rule that loops must end |
-| **Futures** | What runs them inside a thread |
+| **`channel()` with no capacity** | Whether it is allowed, as the first example writes, now that a channel states its capacity |
+| **Async descriptors** | The order of `wait` or `err`, `async`, `gc` or `ngc`, `throws(...)` and `nondet`; how `async` meets the rule that loops must end |
+| **Futures** | What runs them inside a thread; what happens to a future that is never awaited; with `await all`, which throw wins |
 
 ### 4. Types beyond microFahr
 

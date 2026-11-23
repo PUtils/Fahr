@@ -9,9 +9,9 @@ see [the design](../design.md).
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 50 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 19 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 85 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 89 |
 | **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 31 |
-| | Total | 202, of which 86 are microFahr's pages |
+| | Total | 206, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -155,13 +155,15 @@ A new page is written once its feature is designed.
 | `hash` | New, decided | Hashes any value, unkeyed and fixed for good, so its value can be stored. An algorithm can be named, as in `hash("ada", xxh3)`. Which are offered is open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | `decode`, `encode` | New, decided | Bytes in another encoding to a `str`, with a call-site fallback for invalid bytes, and back. Needs its page: [strings](../design.md#strings) |
 | Encodings | New, decided | Every encoding in the WHATWG Encoding Standard, named as identifiers: `utf8`, `utf16le`, `windows1252`, `shiftJis` and the rest. Needs its page: [strings](../design.md#strings) |
-| `file` | New, decided | A typed file handle, from `open(path, mode)`, with `write`, `readLine` and `close`. It closes itself at the end of its scope. The modes are open. Needs its page: [files](../design.md#files-networking-and-access) |
+| `file` | New, decided | A typed file handle, from `open(path, read)` or `open(path, "a")`, mode words or C's mode strings, with `write`, `readLine` and `close`. It closes itself at the end of its scope. The full set of words is open. Needs its page: [files](../design.md#files-networking-and-access) |
 | `readFile`, `writeFile` | New, decided | One-call helpers, giving a `result`, each with an async version such as `readFileAsync`. Needs its page: [files](../design.md#files-networking-and-access) |
-| Sockets and HTTP | New, decided | TCP and UDP sockets, an HTTP client with TLS from the host at first, and an HTTP server, whose API is open. Needs its page: [networking](../design.md#files-networking-and-access) |
+| Sockets and HTTP | New, decided | TCP and UDP sockets, an HTTP client with TLS from the host at first, and an HTTP server with one handler, `http.serve(8080, handle)`, as in Go. Needs its page: [networking](../design.md#files-networking-and-access) |
 | `pattern` | New, decided | A readable pattern instead of a regex, built from named pieces and `+`, checked at compile time, linear time: `pattern ip = num + "." + num ...`. Its pieces and captures are open. Needs its page: [strings](../design.md#strings) |
 | `matches`, `findAll` | New, decided | Testing and finding a pattern in a `str`. Needs its page: [strings](../design.md#strings) |
 | `upper`, `lower`, `trim`, `padStart` | New, decided | Confirmed string methods, from JavaScript. Positions count code points. Needs its page: [strings](../design.md#strings) |
-| `replace`, `replaceFirst`, `replaceLast`, `replaceIndex[n]` | New, decided | Every match, the first, the last, the `n`th. How `[n]` is written and counted is open. Needs its page: [strings](../design.md#strings) |
+| `replace`, `replaceFirst`, `replaceLast` | New, decided | Every match, the first, the last. Needs its page: [strings](../design.md#strings) |
+| `replaceIndex[n]` | New, decided | The `n`th match, written with brackets; `n` is positive only. Whether it counts from 0 or 1 is [open](../design.md#1-what-fahr-adds-to-microfahr). Needs its page: [strings](../design.md#strings) |
+| `keep` | New, decided | Copies a string out of its scope's arena under `ngc`, so it outlives the block. Which arena it copies into is open. Needs its page: [strings](../design.md#strings) |
 | Proposed string methods | New, open | `trimStart`, `trimEnd`, `padEnd`, `repeat`, `slice`, `at`, `split`, `join`, `indexOf`, `lastIndexOf`, `includes`, `startsWith`, `endsWith`, `toStr`. The final list is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `count()` on a `str` | New, decided | Its length in code points, beside `s.len` in bytes. Needs its page: [strings](../design.md#strings) |
 | `sort` | New, decided | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. Needs its page: [sort](../design.md#sort) |
@@ -227,9 +229,11 @@ A new page is written once its feature is designed.
 |---|---|---|
 | `spawn` | New, decided | Starts a thread, its own nanoFahr instance: `thread w = spawn worker(jobs, done);`. Whether it takes a closure is open. Needs its page: [threads](../design.md#threads-and-async) |
 | `thread` | New, decided | A running thread's handle. How it crosses `gc` and `ngc` is open. Needs its page: [threads](../design.md#threads-and-async) |
-| `chan` | New, decided | `chan<T>`, a channel between threads, made by `channel()`, with `send` and a blocking `recv`. What its shared region allows, and whether it is bounded, are [open](../design.md#3-threads). Needs its page: [threads](../design.md#threads-and-async) |
-| `join` | New, decided | Waits for a thread to end. What it gives back is open. Needs its page: [threads](../design.md#threads-and-async) |
-| `async` | New, decided | A function that gives a `future<T>`, for I/O inside a thread. How it meets `throws`, `nondet` and loops that must end is open. Needs its page: [async](../design.md#threads-and-async) |
+| `chan` | New, decided | `chan<T>` or `chan<Protocol>`, a channel between threads, made by `channel(16)` with its capacity reserved from the grant. `send` waits when it is full; `recv` blocks. What its shared region allows is [open](../design.md#3-threads). Needs its page: [threads](../design.md#threads-and-async) |
+| `protocol` | New, decided | A channel's session type, `protocol Job { send i64; recv i64; repeat; }`: who sends what, in which order. The compiler checks every thread follows it, so a program that compiles cannot deadlock on its channels. Needs its page: [threads](../design.md#threads-and-async) |
+| `join` | New, decided | Waits for a thread to end, and returns a code: 0 success, -1 an undefined failure, 2 and up documented failures. What 1 means, and how a result value is obtained, are [open](../design.md#3-threads). Needs its page: [threads](../design.md#threads-and-async) |
+| `async` | New, decided | A function that gives a `future<T>`, for I/O inside a thread. It must say `wait` or `err`. How it meets loops that must end is open. Needs its page: [async](../design.md#threads-and-async) |
+| `wait`, `err` on `async` | New, decided | `wait async` holds a throw until that future is awaited; `err async` brings it out at the next `await` of anything. A throw comes out only at an `await`. Needs its page: [async](../design.md#threads-and-async) |
 | `await` | New, decided | Waits for a future; `await all(...)` is deterministic. Needs its page: [async](../design.md#threads-and-async) |
 | `future` | New, decided | `future<T>`, what an `async` call gives. What runs futures in a thread is open. Needs its page: [async](../design.md#threads-and-async) |
 | `race`, `select` | New, decided | Waiting on whichever finishes first. A function using one is `nondet`. Needs its page: [async](../design.md#threads-and-async) |
