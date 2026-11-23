@@ -462,7 +462,7 @@ cbit exclude file {        // for every file except those listed
 
 - **`str`** is a built-in string type, always UTF-8 inside.
 - **Other encodings convert at the edges.** Every encoding in the WHATWG Encoding Standard is offered, named as identifiers: `utf8`,
-  `utf16le`, `utf16be`, `ascii`, `latin1`, `windows1252`, `shift_jis`, `euc_kr`, `gb18030`, `big5`, and the rest.
+  `utf16le`, `utf16be`, `ascii`, `latin1`, `windows1252`, `shiftJis`, `eucKr`, `gb18030`, `big5`, and the rest.
 - **`s.len`** is the length in bytes, and **`for (u32 c in s)`** walks the code points.
 - **A C string** is an array of `i8` ending in 0.
 
@@ -479,6 +479,50 @@ u8[] out = encode(s, utf16le);                // str to bytes
 | `u32 e = 'é';` | A code point, typed by its destination |
 | `c"hello"` | A C string: an `i8` array ending in 0 |
 | `\n`, `\t`, `\"`, `\\`, `\u{1F600}` | Escapes |
+| `` `${name} is ${age} years old` `` | A template: backticks, with values put in by `${}` |
+
+**Joining.** `+` joins two `str`, and only two `str`: `"a" + 1` is a compile error, not JavaScript's coercion. A value becomes a
+`str` with `toStr()`.
+
+```
+str a = "hello, " + name;
+str b = `${name} is ${age} years old`;
+str c = "n = " + n.toStr();
+```
+
+**Methods, from JavaScript, in camelCase,** borrowed for their ease of use. Confirmed: `upper()`, `lower()`, `trim()`,
+`padStart(n, s)` and the replace family. Proposed, with the final list open: `trimStart()`, `trimEnd()`, `padEnd(n, s)`,
+`repeat(n)`, `slice(a, b)`, `at(i)`, where a negative `i` counts from the end, `split(sep)`, `join(sep)` on arrays, `indexOf`,
+`lastIndexOf`, `includes`, `startsWith`, `endsWith`, and `toStr()` on values. JavaScript's duplicates, `substr`, `substring` and
+`charAt`, are left out.
+
+**The replace family.** `replace` changes every match, `replaceFirst` the first, `replaceLast` the last, and `replaceIndex[n]` the
+`n`th.
+
+**Positions count code points:** `slice`, `at`, `indexOf` and `padStart` do. `s.len` stays bytes, and `s.count()` gives code
+points.
+
+```
+"héllo".at(1)        // "é"
+"héllo".slice(0, 2)  // "hé"
+"héllo".len          // 6
+"héllo".count()      // 5
+```
+
+**No regular expressions.** Fahr takes JavaScript's ease of use, not its regex. Instead, **readable patterns** are built from named
+pieces and `+`. They are checked at compile time, run in linear time, and can be named and used inside others:
+
+```
+pattern num   = digits(1..3);
+pattern ip    = num + "." + num + "." + num + "." + num;
+pattern email = some(letter or digit or "._-") + "@" + some(letter or digit or ".-");
+bool ok = s.matches(ip);
+str[] found = s.findAll(email);
+str t = s.replace(spaces(1..), " ");
+```
+
+**camelCase for the whole standard library,** so the sort functions are `sortBy`, `sortStable`, `sortedStable`, `sortedBy` and
+`sortDesc`, and the encodings `shiftJis` and `eucKr`. This covers the library only.
 
 ### Methods and traits
 
@@ -538,10 +582,10 @@ differ.
 | `sort(xs);` | Sorts `xs` in place, by a method the compiler picks |
 | `sort(xs, quick);` | Sorts `xs` in place, by the method named |
 | `i64 a[n] = sorted(xs, merge);` | A sorted copy, leaving `xs` as it was |
-| `sort_stable(xs, quick);`, `sorted_stable(...)` | The stable version, or a compile error that says why |
-| `sort_by(people, age);` | By a field |
-| `sort_by(people, older_first);` | By a comparison function. `sorted_by` gives a copy |
-| `sort_desc(xs);` | Descending |
+| `sortStable(xs, quick);`, `sortedStable(...)` | The stable version, or a compile error that says why |
+| `sortBy(people, age);` | By a field |
+| `sortBy(people, older_first);` | By a comparison function. `sortedBy` gives a copy |
+| `sortDesc(xs);` | Descending |
 
 `xs` is an array or a `list<T>`. The method is always an optional second argument, one of eight:
 
@@ -562,6 +606,46 @@ differ.
 **A stable version** of `quick` or `select` costs memory or time, and each method's page says what.
 
 **It works under `ngc`,** with no hidden collected allocation.
+
+### Threads and async
+
+**Decided 2026-11-23.**
+
+**Each thread gets its own machine,** a nanoFahr instance, with a proved interface around them. What both sides need, and need
+fast, stays in the channel between them, and the channel's interface is where the safety of multithreaded code is built and proved.
+This sits between [3](#3-threads)'s level 1, messages, and level 3, handing blocks over.
+
+```
+chan<i64> jobs = channel();
+chan<i64> done = channel();
+thread w = spawn worker(jobs, done);
+jobs.send(42);
+i64 r = done.recv();
+join(w);
+```
+
+`recv` blocks.
+
+**Async, and threads, both.** `async` and `await` are for I/O inside a thread, and threads are for parallel work. An `async`
+function gives a `future<T>`, and `await all(...)` is deterministic:
+
+```
+async str fetchBoth(read str a, read str b) {
+    future<str> x = http.get(a);
+    future<str> y = http.get(b);
+    str[] r = await all(x, y);
+    ret r[0] + r[1];
+}
+```
+
+**Waiting on whichever finishes first is allowed, and marked.** `race`, `select` and anything else that depends on timing make a
+function `nondet`. The mark spreads to its callers and shows in the trust report. Everything unmarked stays deterministic.
+
+```
+nondet async void serve(...) {
+    match (await race(nextClient(), shutdown())) { ... }
+}
+```
 
 ### Modules and host calls
 
@@ -683,6 +767,40 @@ libs {
 **A public library can be fetched at compile time:** fetched, checked against the hash in the lock file, compiled, then deleted by
 default. A statement in `fahr.config` can keep a cache instead, or vendor the source into the project.
 
+### Files, networking and access
+
+**Decided 2026-11-23.**
+
+**Files have one-call helpers and a typed `file` handle.** Each gives a `result`, and each has an async version:
+
+```
+str text = readFile("notes.txt")?;
+writeFile("out.txt", text)?;
+file f = open("log.txt", append)?;
+f.write("started\n")?;
+str line = f.readLine()?;
+str t = await readFileAsync("big.txt")?;
+```
+
+**A file or socket closes itself at the end of its scope,** unwinding included, and `close()` closes it earlier. A handle not closed
+explicitly gets a warning, which may be ignored. Closing early matters because some systems, older ones especially, limit how many
+sockets can be open.
+
+**The standard library has TCP and UDP sockets, an HTTP client with TLS, and an HTTP server,** from the start. TLS comes from the
+host at first, so it is trusted code until a proved one exists.
+
+**Access, both ways.** By default the host decides which paths and addresses it grants, as now. A project can also state them in
+`fahr.config`, and the host then grants those, or fewer:
+
+```
+access {
+    files "./data" read;
+    files "./out" write;
+    net "api.example.com:443";
+    net listen 8080;
+}
+```
+
 ### Language
 
 | What | Decided | Where |
@@ -792,8 +910,15 @@ Each needs a design: its syntax and its meaning.
 | **`hash` algorithms** | Decided: `hash(x)` is unkeyed and fixed for good, and an algorithm can be named, as in `hash("ada", xxh3)` | Which algorithm `hash(x)` uses when none is named, which it must keep for good; and which others are offered |
 | **`'a'` and C strings** | Decided: `'a'` is a `u8`, and a C string is an array of `i8` | Whether `'a'` stored in a C string needs `as`, since the two types differ |
 | **`decode` and `encode`** | Decided: [strings](#strings) | Whether the fallback is required on `decode`, and what `encode` does with a character the encoding cannot hold |
+| **String methods** | Decided: [strings](#strings), JavaScript's methods in camelCase, `+` for two `str`, templates, positions in code points | The final list of methods, apart from the confirmed ones; where a new `str` from a method or `+` is allocated under `ngc` |
+| **`replaceIndex[n]`** | Decided: the `n`th match | Whether `[n]` is really written as brackets on the method's name; whether `n` counts from 0 or 1; what a negative or missing `n` does |
+| **Patterns** | Decided: [patterns](#strings), built from named pieces and `+`, checked at compile time, linear time | The full set of pieces, such as `digits`, `letter`, `some` and `spaces`, and how a pattern captures parts |
+| **camelCase beyond the library** | Decided for the standard library | Whether language keywords and user code follow it too. microFahr's host calls `window_open`, `poll_event` and `audio_play` are written with underscores |
+| **Files** | Decided: [files](#files-networking-and-access), helpers and a `file` handle | The modes `open` takes, such as `read` and `append` |
+| **The HTTP server** | Decided: in the standard library from the start | Its API |
+| **`access { }`** | Decided: [access](#files-networking-and-access), stated in `fahr.config` or left to the host | Its full syntax |
 | **Sort's default method** | Decided: `sort(xs)` lets the compiler pick | Which method it picks, and whether that is fixed or depends on the type and size |
-| **Sort's functions combined** | Decided: `sort`, `sorted`, `sort_stable`, `sort_by`, `sort_desc` | How they combine, such as stable with by, or desc with by: more names, such as `sorted_stable_by`, or another way |
+| **Sort's functions combined** | Decided: `sort`, `sorted`, `sortStable`, `sortBy`, `sortDesc` | How they combine, such as stable with by, or desc with by: more names, such as `sortedStableBy`, or another way |
 | **Sort's stable versions** | Decided: the stable version, or an error where none exists | Which methods, if any, have none. `bubble`, `insert`, `merge`, `count` and `radix` are stable as usually written, `bucket` is when its buckets are, and `quick` and `select` have stable versions that cost more |
 | **Sort under `ngc`** | Decided: no hidden collected allocation | Where `merge`'s, `radix`'s, `count`'s and a stable sort's scratch memory comes from; what size the copy `a` must be in `i64 a[n] = sorted(...)`; and how a `list<T>` sorts in place |
 
@@ -839,19 +964,30 @@ function (microFahr allows constants only, which is the simple start); pinning; 
 
 ### 3. Threads
 
-**Blocks:** whether memory has to be designed for them now. Nothing is decided; the proposal is
+**Blocks:** whether memory has to be designed for them now. The proposal is
 [simd-and-threads.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/simd-and-threads.md#threads).
 
-| Option | For | Against |
-|---|---|---|
-| None in the first Fahr | Nothing to prove | Engines need parallel work |
-| Level 1: each thread an instance, with messages; `recv` blocks, no `try_recv` | Deterministic by Kahn's rule. Each instance has its own nodes, so a collection stops only one | Messages copy, unless level 3 |
-| Up to level 3: hand blocks between instances | Cheap messages, parallel loops over split arrays | Memory that changes owner, in the model |
-| Level 4: shared memory, with fork and join and locks ordered by fuel | Most like other languages | A new semantics, and atomics outside CompCert's |
+**Decided:** [threads and async](#threads-and-async). Each thread is its own nanoFahr instance, with a proved interface around
+them, and what both sides need fast stays in the channel between them. That model sits between two of the levels the proposal
+lays out:
 
-**Recommendation:** the first Fahr is sequential within an instance. Threads are instances and messages, level 1,
-then level 3, with the hand-over of 2a. Level 4 waits for a real program. Then the memory design needs no thread awareness inside
-an instance.
+| Level | What | Where Fahr stands |
+|---|---|---|
+| 1 | Each thread an instance, with messages; `recv` blocks | Kept: `spawn`, `chan`, a blocking `recv`. Deterministic by Kahn's rule, and a collection stops only one instance |
+| 3 | Hand blocks between instances | The channel's shared region is a step towards it |
+| 4 | Shared memory, with fork and join and locks ordered by fuel | Not chosen: a new semantics, and atomics outside CompCert's |
+
+**Open:**
+
+| Question | Notes |
+|---|---|
+| **The channel's shared region** | What it allows: read-only, a hand-over, or writes under rules; and what the interface's theorem says |
+| **Handles across `gc` and `ngc`** | How a `thread` handle and a `chan` cross between the two |
+| **`join`** | What it gives back |
+| **`spawn`** | Whether it can take a closure |
+| **Bounded channels** | Whether channels are bounded |
+| **`async` and the rest** | How it meets `throws`, `nondet` and the rule that loops must end |
+| **Futures** | What runs them inside a thread |
 
 ### 4. Types beyond microFahr
 

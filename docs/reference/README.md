@@ -9,9 +9,9 @@ see [the design](../design.md).
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 50 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 19 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 65 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 85 |
 | **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 31 |
-| | Total | 182, of which 86 are microFahr's pages |
+| | Total | 202, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -154,12 +154,21 @@ A new page is written once its feature is designed.
 |---|---|---|
 | `hash` | New, decided | Hashes any value, unkeyed and fixed for good, so its value can be stored. An algorithm can be named, as in `hash("ada", xxh3)`. Which are offered is open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | `decode`, `encode` | New, decided | Bytes in another encoding to a `str`, with a call-site fallback for invalid bytes, and back. Needs its page: [strings](../design.md#strings) |
-| Encodings | New, decided | Every encoding in the WHATWG Encoding Standard, named as identifiers: `utf8`, `utf16le`, `windows1252`, `shift_jis` and the rest. Needs its page: [strings](../design.md#strings) |
+| Encodings | New, decided | Every encoding in the WHATWG Encoding Standard, named as identifiers: `utf8`, `utf16le`, `windows1252`, `shiftJis` and the rest. Needs its page: [strings](../design.md#strings) |
+| `file` | New, decided | A typed file handle, from `open(path, mode)`, with `write`, `readLine` and `close`. It closes itself at the end of its scope. The modes are open. Needs its page: [files](../design.md#files-networking-and-access) |
+| `readFile`, `writeFile` | New, decided | One-call helpers, giving a `result`, each with an async version such as `readFileAsync`. Needs its page: [files](../design.md#files-networking-and-access) |
+| Sockets and HTTP | New, decided | TCP and UDP sockets, an HTTP client with TLS from the host at first, and an HTTP server, whose API is open. Needs its page: [networking](../design.md#files-networking-and-access) |
+| `pattern` | New, decided | A readable pattern instead of a regex, built from named pieces and `+`, checked at compile time, linear time: `pattern ip = num + "." + num ...`. Its pieces and captures are open. Needs its page: [strings](../design.md#strings) |
+| `matches`, `findAll` | New, decided | Testing and finding a pattern in a `str`. Needs its page: [strings](../design.md#strings) |
+| `upper`, `lower`, `trim`, `padStart` | New, decided | Confirmed string methods, from JavaScript. Positions count code points. Needs its page: [strings](../design.md#strings) |
+| `replace`, `replaceFirst`, `replaceLast`, `replaceIndex[n]` | New, decided | Every match, the first, the last, the `n`th. How `[n]` is written and counted is open. Needs its page: [strings](../design.md#strings) |
+| Proposed string methods | New, open | `trimStart`, `trimEnd`, `padEnd`, `repeat`, `slice`, `at`, `split`, `join`, `indexOf`, `lastIndexOf`, `includes`, `startsWith`, `endsWith`, `toStr`. The final list is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `count()` on a `str` | New, decided | Its length in code points, beside `s.len` in bytes. Needs its page: [strings](../design.md#strings) |
 | `sort` | New, decided | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. Needs its page: [sort](../design.md#sort) |
 | `sorted` | New, decided | A sorted copy, leaving the input as it was. Needs its page: [sort](../design.md#sort) |
-| `sort_stable`, `sorted_stable` | New, decided | The stable version, or a compile error that says why. Needs its page: [sort](../design.md#sort) |
-| `sort_by`, `sorted_by` | New, decided | By a field or a comparison function. Needs its page: [sort](../design.md#sort) |
-| `sort_desc` | New, decided | Descending. Needs its page: [sort](../design.md#sort) |
+| `sortStable`, `sortedStable` | New, decided | The stable version, or a compile error that says why. Needs its page: [sort](../design.md#sort) |
+| `sortBy`, `sortedBy` | New, decided | By a field or a comparison function. Needs its page: [sort](../design.md#sort) |
+| `sortDesc` | New, decided | Descending. Needs its page: [sort](../design.md#sort) |
 | Sort methods | New, decided | `bubble`, `quick`, `merge`, `select`, `insert`, `bucket`, `radix`, `count`, with the keys each takes. Needs its page: [sort](../design.md#sort) |
 | [`alloc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/alloc.md) | Changed, open | Which node an allocation goes in, `gc` or `ngc`, and how it is written, are [open](../design.md#2-memory) |
 | [`free`](https://github.com/PUtils/microFahr/blob/main/docs/reference/free.md) | Changed, open | Only in `ngc` code. [Memory](../design.md#2-memory) |
@@ -192,6 +201,7 @@ A new page is written once its feature is designed.
 | Entry | Status | In Fahr |
 |---|---|---|
 | `fahr.config` | New, decided | Optional instructions for the compiler, at the project's root, listing only what differs from [the defaults](../default.md). Needs its page: [the project config](../design.md#the-project-config) |
+| `access` | New, decided | The block in `fahr.config` stating the paths and addresses a project needs; the host then grants those or fewer. Its full syntax is open. Needs its page: [access](../design.md#files-networking-and-access) |
 | `cbit` | New, decided | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
 | Memory and library options | New, open | Whether the project allows `gc`, `ngc` or both, and which libraries. Libraries go in [`libs { }`](../design.md#packages); the memory statements are [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `libs` | New, decided | The block in `fahr.config` that lists dependencies, from a folder or git first, with a lock file. Needs its page: [packages](../design.md#packages) |
@@ -215,8 +225,16 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| Instances and messages | New, open | Parallel work as instances that send messages. [Threads](../design.md#3-threads) |
-| Handing a block over | New, open | Moving memory between instances without a copy. [Threads](../design.md#3-threads) |
+| `spawn` | New, decided | Starts a thread, its own nanoFahr instance: `thread w = spawn worker(jobs, done);`. Whether it takes a closure is open. Needs its page: [threads](../design.md#threads-and-async) |
+| `thread` | New, decided | A running thread's handle. How it crosses `gc` and `ngc` is open. Needs its page: [threads](../design.md#threads-and-async) |
+| `chan` | New, decided | `chan<T>`, a channel between threads, made by `channel()`, with `send` and a blocking `recv`. What its shared region allows, and whether it is bounded, are [open](../design.md#3-threads). Needs its page: [threads](../design.md#threads-and-async) |
+| `join` | New, decided | Waits for a thread to end. What it gives back is open. Needs its page: [threads](../design.md#threads-and-async) |
+| `async` | New, decided | A function that gives a `future<T>`, for I/O inside a thread. How it meets `throws`, `nondet` and loops that must end is open. Needs its page: [async](../design.md#threads-and-async) |
+| `await` | New, decided | Waits for a future; `await all(...)` is deterministic. Needs its page: [async](../design.md#threads-and-async) |
+| `future` | New, decided | `future<T>`, what an `async` call gives. What runs futures in a thread is open. Needs its page: [async](../design.md#threads-and-async) |
+| `race`, `select` | New, decided | Waiting on whichever finishes first. A function using one is `nondet`. Needs its page: [async](../design.md#threads-and-async) |
+| `nondet` | New, decided | Marks a function whose result can depend on timing. It spreads to callers and shows in the trust report. Needs its page: [async](../design.md#threads-and-async) |
+| Handing a block over | New, open | Moving memory between instances without a copy, level 3, which the channel's shared region steps towards. [Threads](../design.md#3-threads) |
 
 ## FahrGPU
 
@@ -236,6 +254,8 @@ A new page is written once its feature is designed.
 | [Literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) | Changed, open | Character literals, `c"..."` and escapes are [decided](../design.md#strings); literals for the new number types are [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | [Comments](https://github.com/PUtils/microFahr/blob/main/docs/reference/comments.md) | From microFahr |  |
 | Character literals | New, decided | `'a'` is an ASCII character as a `u8`; a code point is written `u32 e = 'é';`. Needs its page: [strings](../design.md#strings) |
+| Templates | New, decided | Backticks, with values put in by `${}`: `` `${name} is ${age}` ``. Needs its page: [strings](../design.md#strings) |
+| `+` on `str` | New, decided | Joins two `str`, and only two `str`: `"a" + 1` is a compile error. Needs its page: [strings](../design.md#strings) |
 | Escapes | New, decided | `\n`, `\t`, `\"`, `\\`, `\u{1F600}`. Needs its page: [strings](../design.md#strings) |
 | Overflow modes | New, open | How a mode is chosen and how an expression follows it. [Language](../design.md#language) |
 | Hot reload | New, open | Replacing functions while a program runs. [Language](../design.md#language) |

@@ -11,5 +11,6 @@
 | Hot reload | Not decided | The roadmap says a config file can enable it for whole files, or forbid it. What happens with neither is not decided | [Language](design.md#language) |
 | Map seed | From the `entropy` host call, at start | Maps iterate in insertion order, so no program's output depends on the seed. Taking it at start keeps builds bit for bit reproducible, which a seed made up per build did not. `fahr.config` can state one | [Lists and maps](design.md#lists-and-maps) |
 | Fetched libraries | Deleted after they are compiled | A public library fetched at compile time is checked against the lock file's hash, compiled, then deleted. `fahr.config` can keep a cache or vendor the source instead | [Packages](design.md#packages) |
+| Access | Granted by the host | The host decides which paths and addresses a program reaches, as nanoFahr's capabilities do now. `access { }` in `fahr.config` states them, and the host then grants those or fewer | [Access](design.md#files-networking-and-access) |
 
 The statement syntax of every option but `cbit` is [not decided](design.md#1-what-fahr-adds-to-microfahr).
