@@ -200,6 +200,17 @@ outer: for (i64 i = 0; i < n; i++) {
 
 There is no count form, such as `break 2;`.
 
+### `goto`
+
+**Decided 2026-11-23.**
+
+- **Reach: forward and backward, within one function.** A backward `goto` counts as a loop, so the rule that loops must end applies
+  to it: it needs a `decreases` the prover checks, or `unbound`, or it is refused.
+- **Syntax:** a label is written `name:`, as a loop's name is, and `goto name;` jumps to it. A label cannot share its name with a
+  loop or a variable.
+- **Scopes: as `break`.** Jumping out of a scope closes the files and frees the arenas that scope holds. Jumping into a block, or
+  past a variable's declaration to code that uses it, is a compile error.
+
 ### Sum types, match and switch
 
 **Decided 2026-11-23.**
@@ -969,6 +980,7 @@ Each needs a design: its syntax and its meaning.
 | **`list<T>`: its names** | Decided: a built-in linked list | Its literal, as in `[3, 1, 2]`; its method names, such as `push`; and how it is allocated under `gc` and `ngc` |
 | **`for (T x in xs)`** | Decided for a `str`'s code points; the shape shown for a list | Its form for lists, arrays and maps, how it reads beside microFahr's `in`, which tests a range, as in `if (i in 0..W)`, and how it meets the rule that loops must end |
 | **Named loops** | Decided: [named loops](#named-loops), `outer: for (...)` with `break outer;` and `continue outer;` | Whether `break` can carry a value out of a loop; whether a loop's name may be the same as a variable's or an enclosing loop's; whether `while` and `for (x in xs)` loops take names the same way; how `name:` reads beside microFahr's `@NAME` labels and `?:`; how a named `break` meets the rule that loops must end |
+| **`goto`** | Decided: [`goto`](#goto), forward and backward in one function, `name:` and `goto name;`, leaving scopes as `break` does | Where `decreases` or `unbound` is written on a backward `goto`, on the `goto` or on the label; whether `goto` can enter or leave a switch case or a match arm; whether a label may be a loop's name, so that `goto outer;` reaches the loop's head, which the rule against sharing a loop's name would forbid; how it meets `try`, `catch` and `throws`; how it meets the theorem about threads and channels |
 | **`map<K,V>`** | Decided: built in, insertion order, keyed SipHash-1-3 | Its methods |
 | **The map seed** | Decided: from `entropy` at start by default, or stated in `fahr.config` | The statement for a stated seed. The fuel a run uses can differ between runs, since collisions differ: whether that matters for the sandbox's determinism, and whether there should be a fixed-seed mode for tests |
 | **`hash` algorithms** | Decided: `hash(x)` is unkeyed and fixed for good, and an algorithm can be named, as in `hash("ada", xxh3)` | Which algorithm `hash(x)` uses when none is named, which it must keep for good; and which others are offered |
