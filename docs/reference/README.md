@@ -9,9 +9,9 @@ see [the design](../design.md).
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 52 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 17 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 46 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 34 |
-| | Total | 166, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 53 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 33 |
+| | Total | 172, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -50,8 +50,8 @@ A new page is written once its feature is designed.
 | `f32` | New, decided | IEEE 754 binary32, computed in `f64` and rounded once, as nanoFahr does. Needs its page: [number widths](../design.md#number-widths) |
 | `f128` | New, decided | IEEE 754 binary128, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `f256` | New, decided | IEEE 754 binary256, several words. Needs its page: [number widths](../design.md#number-widths) |
-| `enum` | New, decided | A sum type: cases with payloads, `circle(f64 r)`, or plain, `enum Color { red, green, blue }`. The tag's layout is open. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
-| `result` | New, decided | `result<T, E>`, a standard enum with cases `ok` and `err`. How it meets `Undefined` and whether `err` can be passed up in short are open. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
+| `enum` | New, decided | A sum type: cases with payloads, `circle(f64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`; a plain case can have a number, given back by `as`. How case names are scoped is open. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
+| `result` | New, decided | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `option` | New, decided | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `str` | New, decided | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes. Needs its page: [strings](../design.md#strings) |
 | C strings | New, decided | An array of `i8` ending in 0, written `c"hello"`. Needs its page: [strings](../design.md#strings) |
@@ -83,7 +83,7 @@ A new page is written once its feature is designed.
 | [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
 | [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, open | `ret` or `return` is [open](../design.md#small-syntax-questions) |
 | `ret if` | New, decided | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
-| A call's fallback | New, decided | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`. With arguments, and whether the type is needed, are open. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
+| A call's fallback | New, decided | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`. With arguments, and whether the type is needed, are open. Needs its page: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
 | [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | Changed, decided | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
 | [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | Changed, decided | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
 | [`skip`](https://github.com/PUtils/microFahr/blob/main/docs/reference/skip.md) | From microFahr |  |
@@ -95,11 +95,14 @@ A new page is written once its feature is designed.
 | [`true`, `false`](https://github.com/PUtils/microFahr/blob/main/docs/reference/true-false.md) | From microFahr |  |
 | [`gc`, `ngc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/gc-ngc.md) | Changed, decided | Reserved in microFahr. Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
 | [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, open | Reserved in microFahr. Whether it returns is [open](../design.md#1-what-fahr-adds-to-microfahr) |
-| `switch` | New, decided | Chooses by a value. A case ends by itself; `else { ... }` may stand for `default:`. What `break` does inside it is open. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `switch` | New, decided | Chooses by a value of any standard type that is not a structure. A case ends by itself; a bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value, `case 200 => "ok"`. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
 | `case` | New, decided | One or more values, `case 0, 2, 4:`, or a range, `case 10..19:`. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `default` | New, decided | Optional; a value no case matches does nothing. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `fallthrough` | New, decided | At the end of a case, goes on into the next, as in Go. Into a range or the last case is open. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `match` | New, decided | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Whether it gives a value is open. Needs its page: [match](../design.md#sum-types-match-and-switch) |
+| `default` | New, decided | Optional, a case that can sit anywhere and that `fallthrough` can reach. `else { ... }`, last, runs only when no case matched. Which runs when both are written and nothing matches is open. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `fallthrough` | New, decided | At the end of a case, runs on into the next case's body, as in Go. Not in a switch used as a value. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `match` | New, decided | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Gives a value; nested patterns, `some(circle c)`; guards, `circle c if (c.r > 10.0)`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
+| `?`, passing an error up | New, decided | Postfix: passes an `err` or a `none` up, or to the `catch` inside `try`. Only before `;`, `)`, `,`, `]` or `.`. Needs its page: [errors](../design.md#errors) |
+| `try`, `catch` | New, decided | Inside `try`, a `?` goes to the matching `catch`, with the error as a typed value, as in Swift. Several `catch` blocks are open. Needs its page: [errors](../design.md#errors) |
+| `throw` | New, decided | An error that unwinds through callers to the nearest `catch`. What it can throw, signatures and proofs are open. Needs its page: [errors](../design.md#errors) |
 | `for (T x in xs)` | New, open | A loop over elements. Decided for a `str`'s code points, `for (u32 c in s)`; its form for lists, arrays and maps, and how it reads beside `in` as a range test, are [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `unbound` | New, open | Marks a loop meant to run forever, and lets `ret if` leave out its `else`. Decided as a marker; where it is written on a loop is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
@@ -138,7 +141,10 @@ A new page is written once its feature is designed.
 | `x##n` | New, decided | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles. Needs its page: [bit operations](../design.md#bit-operations) |
 | `with` | New, decided | `x with #n = v`, a copy of `x` with one bit set. Needs its page: [bit operations](../design.md#bit-operations) |
 | `?:` | New, decided | `c ? a : b`, as in C. Needs its page: [conditional values](../design.md#conditional-values-and-returns) |
-| `=>`, `<=>` | New, open | Implication and equivalence, which microFahr's design says Fahr adds. `=>` is already in `match` arms. [What Fahr adds](../design.md#1-what-fahr-adds-to-microfahr) |
+| `=>` | New, decided | Only in `match` and `switch` arms. Not implication, as `=>` sits too close to `>=`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
+| `<=>` | New, decided | Not used. Equivalence is `iff` or `<==>`, as `<=>` sits too close to `<=`: [implication](../design.md#implication-and-equivalence) |
+| `implies`, `==>` | New, decided | Implication, two spellings of the same operator. Where it sits in precedence is [open](../design.md#1-what-fahr-adds-to-microfahr). Needs its page: [implication](../design.md#implication-and-equivalence) |
+| `iff`, `<==>` | New, decided | Equivalence, two spellings of the same operator. Needs its page: [implication](../design.md#implication-and-equivalence) |
 
 ## Built in
 
@@ -213,7 +219,7 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, decided | Rust-like, so bit operations bind tighter than comparisons: [bit operations](../design.md#bit-operations). Where `with` and `=>` sit is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, decided | Rust-like, so bit operations bind tighter than comparisons: [bit operations](../design.md#bit-operations). Where `with`, `implies`, `iff` and the postfix `?` sit is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | [Proof](https://github.com/PUtils/microFahr/blob/main/docs/reference/proof.md) | From microFahr | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
 | [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
 | [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | Changed, open | Whether `-` may continue a name is [open](../design.md#small-syntax-questions) |

@@ -161,6 +161,15 @@ So `x && 1 == 0` is `(x && 1) == 0`, where C reads it as `x && (1 == 0)`.
 **A known trap.** `&&` and `||` mean bitwise here and logical in C, so a C programmer's `a && b` means something else in Fahr.
 This is noted, not a reason to change it, and the swap option is the answer for those who want C's meanings.
 
+### Implication and equivalence
+
+**Decided 2026-11-23.** Each has two spellings, both valid: the words `implies` and `iff`, and the long arrows `==>` and `<==>`.
+`=>` and `<=>` sit too close to `>=` and `<=`, so `=>` is used only in `match` and `switch` arms.
+
+```
+if (a implies b) { ... }   if (a ==> b) { ... }
+```
+
 ### Conditional values and returns
 
 **Decided 2026-11-22.**
@@ -208,6 +217,16 @@ enum Color { red, green, blue }
 Shape s = circle(2.0);
 ```
 
+- **A payload with no name of its own is `.value`,** as in `ok v => { use(v.value); }`.
+- **The tag is the smallest that fits,** picked by the compiler: a `u8` up to 256 cases. The payload follows the tag, sized for the
+  largest case, inline as a value. `enum Shape : u16` states the tag type.
+- **A plain enum can give each case a number,** and `as` gives it back:
+
+```
+enum Http : u16 { ok = 200, not_found = 404 }
+u16 c = not_found as u16;   // 404
+```
+
 **`match` takes an enum apart.** Each arm is a case and a name, as in graphics.md's
 [channel sketch](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel). `circle c` reads like a
 declaration, and the fields are `c.r`:
@@ -223,8 +242,42 @@ match (s) {
 - **A match names every case.** There is no catch-all and no `else` arm, so adding a case to an enum is a compile error at every
   match that does not handle it.
 - **A match never falls through.**
+- **A match gives a value.** An arm is a block, as above, or a single expression that is its value. Value arms are separated by
+  commas:
 
-**`switch` is for values,** and is separate from `match`:
+```
+f64 area = match (s) {
+    circle c => 3.14 * c.r * c.r,
+    rect q   => q.w * q.h,
+    empty    => 0.0,
+};
+```
+
+- **Nested patterns put the inner case in parentheses,** and every inner case must still be covered:
+
+```
+match (find(id)) {
+    some(circle c) => { draw_circle(c.r); }
+    some(rect q)   => { draw_rect(q.w, q.h); }
+    some(empty)    => { }
+    none           => { missing(); }
+}
+```
+
+- **A guard is `if (...)` after the name.** A guarded arm does not count as covering its case, so an arm without a guard is still
+  needed:
+
+```
+match (s) {
+    circle c if (c.r > 10.0) => { big(); }
+    circle c => { small(); }
+    rect q   => { ... }
+    empty    => { }
+}
+```
+
+**`switch` is for values,** and is separate from `match`. It takes any standard type that is not a structure: integers of every
+width, floats, `bool`, `str` and plain enums. An enum with payloads goes through `match`.
 
 ```
 switch (op) {
@@ -239,11 +292,47 @@ switch (c) {
 }
 ```
 
-- **A case ends by itself.** `fallthrough;` at the end of a case goes on into the next, as in Go.
+- **A case ends by itself.** `fallthrough;` at the end of a case runs on into the next case's body, whatever that case's values or
+  range, as in Go.
 - **A case takes several values,** separated by commas, and **ranges,** written with microFahr's `a..b`.
 - **`default` is optional,** as in C. A value no case matches does nothing.
-- **`else { ... }` may be written in place of `default:`.** It may confuse someone who expects `else` only after `if`, a small quirk
-  kept because it reads well.
+- **`default:` and `else { ... }` may both be written, and reach differently.** `default:` is a case: it can sit anywhere, and
+  `fallthrough` can reach it. `else` comes last and runs only when no case matched, never by fall-through. It may confuse someone
+  who expects `else` only after `if`, a small quirk kept because it reads well.
+
+```
+switch (op) {
+    case 0: { prepare(); fallthrough; }
+    default: { log(op); }
+    case 1: { run(); }
+    else { unknown(); }
+}
+```
+
+- **A bare `break;` in a switch leaves the loop around it.** `break switch;` leaves only the switch:
+
+```
+for (...) {
+    switch (op) {
+        case 0: {
+            if (done) break switch;  // leaves the switch
+            step();
+        }
+        case 9: { break; }           // leaves the for loop
+    }
+}
+```
+
+- **A switch gives a value** in the same form as a match. A switch used as a value must have `default` or `else`, and cannot use
+  `fallthrough`:
+
+```
+str name = switch (code) {
+    case 200 => "ok",
+    case 404 => "not found",
+    else     => "other",
+};
+```
 
 **`result<T, E>` and `option<T>`** are enums in the standard library. `result` has the cases `ok` and `err`, and `option` has `some`
 and `none`. `option<T>` is also how a pointer that may be absent is written.
@@ -255,6 +344,48 @@ match (parse(text)) {
     ok v  => { use(v.value); }
     err e => { print(e.value); }
 }
+```
+
+### Errors
+
+**Decided 2026-11-23.** Errors are values, `result` and `option`, with three ways to handle them besides `match`. `Undefined` stays
+for arithmetic.
+
+**A postfix `?` passes an `err` or a `none` up** to the caller:
+
+```
+result<i64, str> total(read str a, read str b) {
+    i64 x = parse(a)?;
+    i64 y = parse(b)?;
+    ret ok(x + y);
+}
+```
+
+It is the pass-up only when followed by `;`, `)`, `,`, `]` or `.`. Anything else is `?:`, so `(parse(t)?) + 1` needs its
+parentheses.
+
+**`try` and `catch`.** Inside `try`, a `?` jumps to the matching `catch` instead of returning, with the error as a typed value, as in
+Swift:
+
+```
+try {
+    i64 x = parse(a)?;
+    i64 y = parse(b)?;
+    print(x + y);
+} catch (str e) {
+    print(e);
+}
+```
+
+**`throw`** is for an error that should unwind through callers to the nearest `catch`.
+
+**The call's fallback works on `result` and `option` too.** It gives the fallback value on `err` or `none`, as it does on
+`Undefined`:
+
+```
+i64 n = parse(text){i64 0};
+i64 m = find(id){i64 -1};
+i64 k = risky(){i64 -1};
 ```
 
 ### The project config
@@ -471,17 +602,17 @@ Each needs a design: its syntax and its meaning.
 
 | Addition | What is known | Open |
 |---|---|---|
-| **`switch`** | Decided: [switch](#sum-types-match-and-switch), with `case`, commas, ranges, `fallthrough;`, an optional `default:` or `else` | Whether `break` inside a switch leaves the switch or the loop around it; whether `default:` and `else` may both appear in one switch; what `fallthrough` does into a case with several values or a range, and whether it is allowed in the last case; whether a switch takes plain enums, `str` or floats |
-| **`match`** | Decided: [match](#sum-types-match-and-switch), every case named, no fall-through | `=>` in its arms beside the proposed implication operator `=>`; whether a match is also an expression that gives a value; nested patterns and guards |
-| **`enum`** | Decided: [enum](#sum-types-match-and-switch), with payloads, or plain | What an unnamed payload's field is called, `.value` in the `result` example; whether a plain enum converts to an integer with `as`; the tag's size and layout, and how pointer maps read it |
-| **`result` and `option`** | Decided: [results](#sum-types-match-and-switch), enums in the standard library | How `result` meets `Undefined` and the call's fallback; whether there is a short way to pass an `err` up, like Rust's `?` |
+| **`switch`** | Decided: [switch](#sum-types-match-and-switch), with `case`, commas, ranges, `fallthrough;`, `default:` and `else`, `break switch;`, and as a value | Which runs when nothing matches and both `default:` and `else` are written, since `default:` is a case and `else` runs only on no match; whether a statement's `case 0: { }` and a value's `case 200 => "ok"` should be one form; whether `fallthrough` is allowed in the last case; floats as cases, with NaN, `0.0` against `-0.0` and exact comparison; `str` cases, and ranges of `str` |
+| **`match`** | Decided: [match](#sum-types-match-and-switch), every case named, no fall-through, a value, nested patterns and guards | Whether block arms and value arms can be mixed in one match |
+| **`enum`** | Decided: [enum](#sum-types-match-and-switch), with payloads, or plain; `.value`; the tag, and numbers given back by `as` | How case names are scoped: `Http`'s `ok` clashes with `result`'s, so are they global or qualified, as in `Http.ok`; whether a plain enum with no numbers stated gives its position under `as`; how pointer maps read the tag; the layout of `option<T *>`, and whether a pointer's `none` can use a spare value so it stays one word |
+| **`result` and `option`** | Decided: [results](#sum-types-match-and-switch), and [errors](#errors): `?`, the call's fallback | How `?` on a `none` works in a function that returns `result` |
+| **`try`, `catch` and `throw`** | Decided: [errors](#errors) | What `throw` can throw; whether a function's signature says it throws; what an uncaught throw does; how proofs account for a call that may unwind, and what is cleaned up under `ngc` on the way out; how `catch` picks between several error types, and whether there can be several `catch` blocks |
 | **Bit operations** | Decided: [bit operations](#bit-operations) | How they meet the overflow modes and `Undefined` on signed types; shifts and rotates by the width or more; `^` to confirm |
 | **Reading a file under `cbit`** | Decided: `cbit` in [the project config](#the-project-config) | How a reader of a file knows which meanings are in force, since the file does not say. fahr-memory.md's rule that a config never changes what code means was about memory, and `cbit` does change it |
-| **Precedence, what is left** | Decided: [precedence](#bit-operations) | Where `with`, `=` on `x#n`, and `=>` and `<=>` if they come, sit. How `\|>>` is told apart from `\|` followed by `>>`. Whether `?:` and the comparisons chain |
+| **Precedence, what is left** | Decided: [precedence](#bit-operations) | Where `with`, `=` on `x#n`, `implies`, `iff`, `==>`, `<==>` and the postfix `?` sit. How `\|>>` is told apart from `\|` followed by `>>`. Whether `?:` and the comparisons chain |
 | **`with` and the bit index** | Decided for `x#n` and `x##n`: [the bit index](#bit-operations) | Whether `x with ##n = v` exists, and whether `with` takes a `bool`, a bit as `0` or `1`, or both, as the examples use `x#3 = true` and `x with #3 = 1` |
-| **The call's fallback** | Decided: `foo(){i64 -1}` | How it is written with arguments, as in `foo(a, b){i64 -1}`; whether the type is needed; whether `is Undefined`, `else` and `skip` also count as handling it; whether the warning can be an error |
+| **The call's fallback** | Decided: `foo(){i64 -1}`, on `Undefined`, `err` and `none` | How it is written with arguments, as in `foo(a, b){i64 -1}`; whether the type is needed; whether `is Undefined`, `else` and `skip` also count as handling it; whether the warning can be an error |
 | **The config's other statements** | Decided: `fahr.config` says which of `gc` and `ngc` are allowed, and which libraries | Their statement syntax. How hot reload, which [the roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) says a config file can enable per file or forbid, is written there. Whether fahr-memory.md's per-file restriction to `ngc` or `gc` only is in `fahr.config` too |
-| **Implication and equivalence** | microFahr's design says Fahr adds `=>` and `<=>`. `=>` is already in `match` arms | Whether they come, and their form |
 | **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
 | **The overflow modes in full** | The five modes are decided, not designed | The mode when none is written, mixed modes, and which types each mode allows |
 | **`unbound`** | Decided as the marker for a loop meant to run forever, and on `ret if` to allow leaving out the `else` | Where it is written on a loop, and on which loops |
@@ -569,7 +700,7 @@ what has come up so far; others may be chosen.
 | **Structs** | microFahr's, inline, as values; with struct literals; with more | Keep microFahr's, which Fahr extends anyway |
 | **Methods** | Decided: [methods and traits](#methods-and-traits), minimal and optional | |
 | **Generics** | None, with labels for the rest; one copy per type, with constraints; one shared copy | One copy per type, so no pointer hides in a type the compiler cannot see, which pointer maps need. `alloc<T>`, `index<nodes>`, `list<T>` and `map<K,V>` already need something like it, as built-ins. Not first |
-| **Error handling** | Decided: [sum types](#sum-types-match-and-switch), `result<T, E>` and `option<T>`, taken apart with `match`. `Undefined` stays for arithmetic | |
+| **Error handling** | Decided: [errors](#errors), `result<T, E>` and `option<T>` with `match`, `?` and the call's fallback, and exceptions too, with `try`, `catch` and `throw`. `Undefined` stays for arithmetic | |
 | **Strings** | Decided: [strings](#strings), `str` in UTF-8, other encodings at the edges, and C strings as arrays of `i8` | |
 | **Lists and maps** | Decided: [lists and maps](#lists-and-maps), built in | |
 | **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256` | |
