@@ -220,11 +220,21 @@ Shape s = circle(2.0);
 - **A payload with no name of its own is `.value`,** as in `ok v => { use(v.value); }`.
 - **The tag is the smallest that fits,** picked by the compiler: a `u8` up to 256 cases. The payload follows the tag, sized for the
   largest case, inline as a value. `enum Shape : u16` states the tag type.
-- **A plain enum can give each case a number,** and `as` gives it back:
+- **A plain enum can give each case a number,** and `as` gives it back. A case with no number stated gives `Undefined` under `as`:
 
 ```
 enum Http : u16 { ok = 200, not_found = 404 }
 u16 c = not_found as u16;   // 404
+```
+
+- **A case's name is written with its enum's, `Shape.circle`, but short where the type is known:** a match arm, a switch case, or
+  any place with a known expected type, such as a declaration, a return or an argument. Only where no type is expected is the full
+  name needed.
+
+```
+Shape s = circle(2.0);        // type known: Shape
+ret ok(x + y);                // return type known
+match (s) { circle c => { ... } ... }
 ```
 
 **`match` takes an enum apart.** Each arm is a case and a name, as in graphics.md's
@@ -243,7 +253,7 @@ match (s) {
   match that does not handle it.
 - **A match never falls through.**
 - **A match gives a value.** An arm is a block, as above, or a single expression that is its value. Value arms are separated by
-  commas:
+  commas. One match cannot mix block arms and value arms; that is a compile error:
 
 ```
 f64 area = match (s) {
@@ -277,7 +287,8 @@ match (s) {
 ```
 
 **`switch` is for values,** and is separate from `match`. It takes any standard type that is not a structure: integers of every
-width, floats, `bool`, `str` and plain enums. An enum with payloads goes through `match`.
+width, floats, `bool`, `str` and plain enums. An enum with payloads goes through `match`. Among floats, NaN and `-0.0` are cases
+of their own: `case NaN` matches NaN, and `-0.0` is a different case from `0.0`.
 
 ```
 switch (op) {
@@ -296,19 +307,10 @@ switch (c) {
   range, as in Go.
 - **A case takes several values,** separated by commas, and **ranges,** written with microFahr's `a..b`.
 - **`default` is optional,** as in C. A value no case matches does nothing.
-- **`default:` and `else { ... }` may both be written, and reach differently.** `default:` is a case: it can sit anywhere, and
-  `fallthrough` can reach it. `else` comes last and runs only when no case matched, never by fall-through. It may confuse someone
-  who expects `else` only after `if`, a small quirk kept because it reads well.
-
-```
-switch (op) {
-    case 0: { prepare(); fallthrough; }
-    default: { log(op); }
-    case 1: { run(); }
-    else { unknown(); }
-}
-```
-
+- **`else { ... }` may be written in place of `default:`,** and each stands for the other. Both in one switch is a compile error.
+  `else` may confuse someone who expects it only after `if`, a small quirk kept because it reads well.
+- **A case is written `case 0: { ... }` or `case 200 => ...`,** and both forms are valid in either kind of switch. Mixing the two
+  in one switch is a warning.
 - **A bare `break;` in a switch leaves the loop around it.** `break switch;` leaves only the switch:
 
 ```
@@ -377,7 +379,30 @@ try {
 }
 ```
 
+**`?` on an `option` in a function that returns `result`** needs the call's fallback to give the error first, and `?` passes it up.
+A bare `?` on an `option` there is a compile error:
+
+```
+result<i64, str> price(i64 id) {
+    item it = find(id){err "no such item"}?;
+    ret ok(it.price);
+}
+```
+
 **`throw`** is for an error that should unwind through callers to the nearest `catch`.
+
+- **A function that throws says so,** with a descriptor beside `gc` or `ngc`:
+
+```
+ngc throws(str) i64 parse(read str s) { ... }
+```
+
+- **An uncaught throw is a compile error,** as with Java's checked exceptions. A call to a throwing function must be inside `try`,
+  or inside a function that itself `throws`. Nothing is left uncaught, so no `Undefined` comes from it.
+- **Proofs let a throwing call leave early,** and treat both outcomes: the normal return, and leaving to a `catch`. The signature
+  says which calls can.
+- **Under `ngc`, unwinding frees everything owned by the functions it leaves.** Values that are borrowed, returned or stored
+  elsewhere are not freed. Anything on the way out of `ngc` code should be ready to be freed.
 
 **The call's fallback works on `result` and `option` too.** It gives the fallback value on `err` or `none`, as it does on
 `Undefined`:
@@ -387,6 +412,23 @@ i64 n = parse(text){i64 0};
 i64 m = find(id){i64 -1};
 i64 k = risky(){i64 -1};
 ```
+
+### Any number of arguments
+
+**Decided 2026-11-23.** `many` before the type of the last parameter takes any number of arguments. Inside the function it is an
+array, with its length:
+
+```
+i64 sum(many i64 xs) {
+    i64 t = 0;
+    for (i64 x in xs) { t = t + x; }
+    ret t;
+}
+sum(1, 2, 3);
+sum();
+```
+
+The arguments may also be of any types. Each then carries its type at run time, and the function matches on it.
 
 ### The project config
 
@@ -602,11 +644,12 @@ Each needs a design: its syntax and its meaning.
 
 | Addition | What is known | Open |
 |---|---|---|
-| **`switch`** | Decided: [switch](#sum-types-match-and-switch), with `case`, commas, ranges, `fallthrough;`, `default:` and `else`, `break switch;`, and as a value | Which runs when nothing matches and both `default:` and `else` are written, since `default:` is a case and `else` runs only on no match; whether a statement's `case 0: { }` and a value's `case 200 => "ok"` should be one form; whether `fallthrough` is allowed in the last case; floats as cases, with NaN, `0.0` against `-0.0` and exact comparison; `str` cases, and ranges of `str` |
-| **`match`** | Decided: [match](#sum-types-match-and-switch), every case named, no fall-through, a value, nested patterns and guards | Whether block arms and value arms can be mixed in one match |
-| **`enum`** | Decided: [enum](#sum-types-match-and-switch), with payloads, or plain; `.value`; the tag, and numbers given back by `as` | How case names are scoped: `Http`'s `ok` clashes with `result`'s, so are they global or qualified, as in `Http.ok`; whether a plain enum with no numbers stated gives its position under `as`; how pointer maps read the tag; the layout of `option<T *>`, and whether a pointer's `none` can use a spare value so it stays one word |
-| **`result` and `option`** | Decided: [results](#sum-types-match-and-switch), and [errors](#errors): `?`, the call's fallback | How `?` on a `none` works in a function that returns `result` |
-| **`try`, `catch` and `throw`** | Decided: [errors](#errors) | What `throw` can throw; whether a function's signature says it throws; what an uncaught throw does; how proofs account for a call that may unwind, and what is cleaned up under `ngc` on the way out; how `catch` picks between several error types, and whether there can be several `catch` blocks |
+| **`switch`** | Decided: [switch](#sum-types-match-and-switch), with `case` in two forms, commas, ranges, `fallthrough;`, `default:` or `else`, `break switch;`, NaN and `-0.0` as cases, `str`, and as a value | Whether `fallthrough` is allowed in the last case, and whether it works in the `=>` form |
+| **`match`** | Decided: [match](#sum-types-match-and-switch), every case named, no fall-through, a value, nested patterns and guards, and no mixing of block and value arms | |
+| **`enum`** | Decided: [enum](#sum-types-match-and-switch), with payloads, or plain; `.value`; the tag; numbers given back by `as`, or `Undefined`; names short where the type is known | Which places have no expected type, and so need the full name, `Shape.circle`; whether a case with no number under `as` should be a compile error instead, since an unsigned type has no `Undefined` and the compiler knows the case; how pointer maps read the tag; the layout of `option<T *>`, and whether a pointer's `none` can use a spare value so it stays one word |
+| **`result` and `option`** | Decided: [results](#sum-types-match-and-switch), and [errors](#errors): `?`, the call's fallback, and `?` on an `option` in a `result` function | |
+| **`try`, `catch` and `throw`** | Decided: [errors](#errors), with `throws(...)` in the signature, no uncaught throws, both outcomes in proofs, and `ngc` freeing what it owns on the way out | What `throw` can throw; the `throws(...)` form for several types; how `catch` picks between several error types, and whether there can be several `catch` blocks; what "owned" means precisely under `ngc` while unwinding |
+| **`many`** | Decided: [any number of arguments](#any-number-of-arguments), an array with its length, of one type or of any | How a `many` of any types is written, such as `many any xs`, and how the function matches each argument's type, perhaps a match on the type, which needs its own syntax; what the run-time type tag is, and how pointer maps see it; how a `many` parameter sits with `read` and `edit`, and whether an existing array can be passed into it |
 | **Bit operations** | Decided: [bit operations](#bit-operations) | How they meet the overflow modes and `Undefined` on signed types; shifts and rotates by the width or more; `^` to confirm |
 | **Reading a file under `cbit`** | Decided: `cbit` in [the project config](#the-project-config) | How a reader of a file knows which meanings are in force, since the file does not say. fahr-memory.md's rule that a config never changes what code means was about memory, and `cbit` does change it |
 | **Precedence, what is left** | Decided: [precedence](#bit-operations) | Where `with`, `=` on `x#n`, `implies`, `iff`, `==>`, `<==>` and the postfix `?` sit. How `\|>>` is told apart from `\|` followed by `>>`. Whether `?:` and the comparisons chain |

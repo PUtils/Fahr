@@ -9,9 +9,9 @@ see [the design](../design.md).
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 52 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 17 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 53 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 55 |
 | **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 33 |
-| | Total | 172, of which 86 are microFahr's pages |
+| | Total | 174, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -50,7 +50,7 @@ A new page is written once its feature is designed.
 | `f32` | New, decided | IEEE 754 binary32, computed in `f64` and rounded once, as nanoFahr does. Needs its page: [number widths](../design.md#number-widths) |
 | `f128` | New, decided | IEEE 754 binary128, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `f256` | New, decided | IEEE 754 binary256, several words. Needs its page: [number widths](../design.md#number-widths) |
-| `enum` | New, decided | A sum type: cases with payloads, `circle(f64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`; a plain case can have a number, given back by `as`. How case names are scoped is open. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
+| `enum` | New, decided | A sum type: cases with payloads, `circle(f64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`; a plain case can have a number, given back by `as`, and one without gives `Undefined`. Case names are `Shape.circle`, short where the type is known. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `result` | New, decided | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `option` | New, decided | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `str` | New, decided | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes. Needs its page: [strings](../design.md#strings) |
@@ -95,14 +95,16 @@ A new page is written once its feature is designed.
 | [`true`, `false`](https://github.com/PUtils/microFahr/blob/main/docs/reference/true-false.md) | From microFahr |  |
 | [`gc`, `ngc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/gc-ngc.md) | Changed, decided | Reserved in microFahr. Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
 | [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, open | Reserved in microFahr. Whether it returns is [open](../design.md#1-what-fahr-adds-to-microfahr) |
-| `switch` | New, decided | Chooses by a value of any standard type that is not a structure. A case ends by itself; a bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value, `case 200 => "ok"`. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `switch` | New, decided | Chooses by a value of any standard type that is not a structure, `str` and floats included, with NaN and `-0.0` as cases of their own. Cases as `case 0: { ... }` or `case 200 => ...`, a warning if mixed. A bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
 | `case` | New, decided | One or more values, `case 0, 2, 4:`, or a range, `case 10..19:`. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `default` | New, decided | Optional, a case that can sit anywhere and that `fallthrough` can reach. `else { ... }`, last, runs only when no case matched. Which runs when both are written and nothing matches is open. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
+| `default`, `else` in a switch | New, decided | Optional, and either one: `else { ... }` stands for `default:`, and both in one switch is a compile error. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
 | `fallthrough` | New, decided | At the end of a case, runs on into the next case's body, as in Go. Not in a switch used as a value. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `match` | New, decided | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Gives a value; nested patterns, `some(circle c)`; guards, `circle c if (c.r > 10.0)`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
+| `match` | New, decided | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Gives a value, with no mixing of block and value arms; nested patterns, `some(circle c)`; guards, `circle c if (c.r > 10.0)`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
 | `?`, passing an error up | New, decided | Postfix: passes an `err` or a `none` up, or to the `catch` inside `try`. Only before `;`, `)`, `,`, `]` or `.`. Needs its page: [errors](../design.md#errors) |
 | `try`, `catch` | New, decided | Inside `try`, a `?` goes to the matching `catch`, with the error as a typed value, as in Swift. Several `catch` blocks are open. Needs its page: [errors](../design.md#errors) |
-| `throw` | New, decided | An error that unwinds through callers to the nearest `catch`. What it can throw, signatures and proofs are open. Needs its page: [errors](../design.md#errors) |
+| `throw` | New, decided | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed. What it can throw is open. Needs its page: [errors](../design.md#errors) |
+| `throws` | New, decided | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 parse(...)`. A call to one must be in `try` or in a function that `throws`. Its form for several types is open. Needs its page: [errors](../design.md#errors) |
+| `many` | New, decided | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Arguments of any types carry their type at run time; how that is written is open. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
 | `for (T x in xs)` | New, open | A loop over elements. Decided for a `str`'s code points, `for (u32 c in s)`; its form for lists, arrays and maps, and how it reads beside `in` as a range test, are [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `unbound` | New, open | Marks a loop meant to run forever, and lets `ret if` leave out its `else`. Decided as a marker; where it is written on a loop is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
