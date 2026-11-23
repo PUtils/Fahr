@@ -175,6 +175,22 @@ This is noted, not a reason to change it, and the swap option is the answer for 
 This costs a check that is less usual than a plain `ret`: a function with an `unbound ret if` can return `Undefined` from a line
 that does not say so.
 
+### Named loops
+
+**Decided 2026-11-23.** `break;` and `continue;` act on the innermost loop, as in microFahr. A loop can also be given a name, so a
+`break` or `continue` can leave or go on with an outer one:
+
+```
+outer: for (i64 i = 0; i < n; i++) {
+    for (i64 j = 0; j < m; j++) {
+        if (a[i][j] == 0) continue outer;
+        if (a[i][j] < 0) break outer;
+    }
+}
+```
+
+There is no count form, such as `break 2;`.
+
 ### The project config
 
 **Decided 2026-11-22.** A project can have a `fahr.config` at its root: instructions for the compiler, written in statements in
@@ -407,6 +423,7 @@ Each needs a design: its syntax and its meaning.
 | **Methods and traits: use as a type** | Decided: [methods and traits](#methods-and-traits), with `impl`, `trait` and `self` | How a trait is used as a type or a bound, if at all |
 | **`list<T>`: its names** | Decided: a built-in linked list | Its literal, as in `[3, 1, 2]`; its method names, such as `push`; and how it is allocated under `gc` and `ngc` |
 | **`for (T x in xs)`** | Decided for a `str`'s code points; the shape shown for a list | Its form for lists, arrays and maps, how it reads beside microFahr's `in`, which tests a range, as in `if (i in 0..W)`, and how it meets the rule that loops must end |
+| **Named loops** | Decided: [named loops](#named-loops), `outer: for (...)` with `break outer;` and `continue outer;` | Whether `break` can carry a value out of a loop; whether a loop's name may be the same as a variable's or an enclosing loop's; whether `while` and `for (x in xs)` loops take names the same way; how `name:` reads beside microFahr's `@NAME` labels and `?:`; how a named `break` meets the rule that loops must end |
 | **`map<K,V>`** | Decided: built in, insertion order, keyed SipHash-1-3 | Its methods |
 | **The seed in `fahr.config`** | Decided: made up per build by default, or stated, or taken from `entropy` at start | The statements for each. A build that makes up a seed is not bit-reproducible, which reverse.md avoids for its keys by generating them in a step of their own, `frc keygen` |
 | **`hash` algorithms** | Decided: `hash(x)` is unkeyed and fixed for good, and an algorithm can be named, as in `hash("ada", xxh3)` | Which algorithm `hash(x)` uses when none is named, which it must keep for good; and which others are offered |

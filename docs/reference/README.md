@@ -6,8 +6,8 @@ see [the design](../design.md).
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **From microFahr** | The page carries over unchanged, and links to microFahr's | 54 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 15 |
+| **From microFahr** | The page carries over unchanged, and links to microFahr's | 52 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 17 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
 | **New, decided** | Not in microFahr, and decided. Needs its page | 38 |
 | **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 37 |
@@ -82,8 +82,8 @@ A new page is written once its feature is designed.
 | [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, open | `ret` or `return` is [open](../design.md#small-syntax-questions) |
 | `ret if` | New, decided | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
 | A call's fallback | New, decided | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`. With arguments, and whether the type is needed, are open. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
-| [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | From microFahr | A reachable `break` alone does not prove a loop ends |
-| [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | From microFahr |  |
+| [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | Changed, decided | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
+| [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | Changed, decided | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
 | [`skip`](https://github.com/PUtils/microFahr/blob/main/docs/reference/skip.md) | From microFahr |  |
 | [`read`](https://github.com/PUtils/microFahr/blob/main/docs/reference/read.md) | From microFahr | Whether a borrow may outlive its call is [open](../design.md#2-memory), 2c |
 | [`edit`](https://github.com/PUtils/microFahr/blob/main/docs/reference/edit.md) | From microFahr | As `read` |
