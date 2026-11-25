@@ -9,9 +9,9 @@ see [the design](../design.md).
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 50 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 19 |
 | **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 93 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 94 |
 | **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 31 |
-| | Total | 210, of which 86 are microFahr's pages |
+| | Total | 211, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -38,7 +38,6 @@ A new page is written once its feature is designed.
 | [Arrays](https://github.com/PUtils/microFahr/blob/main/docs/reference/arrays.md) | From microFahr |  |
 | [`struct`](https://github.com/PUtils/microFahr/blob/main/docs/reference/struct.md) | From microFahr | Struct literals and methods are [open](../design.md#4-types-beyond-microfahr) |
 | [Pointers: `*`, `&`, `ptr`, `adr`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ptr.md) | Changed, open | Pointer syntax is [open](../design.md#2-memory), 2h. `&` also meets bitwise operators |
-| [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. An expression follows the mode of where it is written; microFahr also wraps if either operand is `modulo`, which is [open](../design.md#small-syntax-questions) |
 | [Range types, `T in from..to`](https://github.com/PUtils/microFahr/blob/main/docs/reference/range.md) | From microFahr | How ranges meet modes other than `modulo` is open |
 | `i128` | New, decided | Signed 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `i256` | New, decided | Signed 256-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
@@ -66,10 +65,12 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
+| [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. An expression follows the mode of where it is written; microFahr also wraps if either operand is `modulo`, which is [open](../design.md#small-syntax-questions) |
 | `clamp` | New, open | Stays at its limit. Decided as a mode, not designed: [Language](../design.md#language) |
 | `panic` | New, open | Gives `Undefined`, which needs proof before use. Decided as a mode, not designed: [Language](../design.md#language) |
 | `assertive` | New, open | Stops with an error. Decided as a mode, not designed: [Language](../design.md#language) |
 | `wassertive` | New, open | Warns and wraps. Decided as a mode, not designed: [Language](../design.md#language) |
+| `over` | New, decided | A keyword: `over(x, modulo);` changes a variable's or field's mode to the end of its scope, for the code written there only. How it meets mixed modes is open. Needs its page: [over](../design.md#changing-a-mode-over) |
 
 ## Keywords and statements
 

@@ -920,6 +920,42 @@ access {
 }
 ```
 
+### Changing a mode: `over`
+
+**Decided 2026-11-25.** `over(name, mode);` changes the [overflow mode](#language) of a variable or a field, to `modulo`, `clamp`,
+`panic`, `assertive` or `wassertive`. It is a statement with no value, and `over` is a keyword, so no function can be named `over`.
+
+- **It lasts to the end of its scope,** from its line to the end of the block it is written in. After the block, the variable has
+  its declared mode again. An `over` in an `if` branch or a match arm is allowed and ends with that branch, so the mode at every line
+  is known at compile time, and paths never disagree after an `if`.
+- **It takes any variable or field:** locals, globals, fields such as `over(p.x, modulo)`, and arrays, where `over(scores, clamp)`
+  applies to every element.
+- **Only the scope's own code changes.** The new mode applies to arithmetic written inside the scope. A function called from there
+  uses the declared mode, as its author wrote it.
+
+```
+clamp i16 x = 0;
+if (fast) {
+    over(x, modulo);
+    x = x + 1000;   // wraps
+}
+x = x + 1000;       // clamps: the declared mode
+
+over(p.x, modulo);
+p.x = p.x + 1000;   // wraps
+bump(p);            // inside bump, p.x clamps as declared
+```
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **How `over` meets the rule that an expression follows its destination's mode,** and mixed modes, which are [open](#1-what-fahr-adds-to-microfahr) | |
+| **A whole struct,** or only its integer fields | Only its integer fields, as a mode means nothing on the others |
+| **A second `over` on the same name in the same scope** | |
+| **`over` on a global, with threads** | |
+| **`over` before a declaration** | Only after, as any other use of a name |
+
 ### Language
 
 | What | Decided | Where |
@@ -1014,7 +1050,7 @@ Each needs a design: its syntax and its meaning.
 | **The call's fallback** | Decided: `foo(){i64 -1}`, on `Undefined`, `err` and `none` | How it is written with arguments, as in `foo(a, b){i64 -1}`; whether the type is needed; whether `is Undefined`, `else` and `skip` also count as handling it; whether the warning can be an error |
 | **The config's other statements** | Decided: `fahr.config` says which of `gc` and `ngc` are allowed, and which libraries, in [`libs { }`](#packages) | Their statement syntax. How hot reload, which [the roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) says a config file can enable per file or forbid, is written there. Whether fahr-memory.md's per-file restriction to `ngc` or `gc` only is in `fahr.config` too |
 | **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
-| **The overflow modes in full** | The five modes are decided, not designed | The mode when none is written, mixed modes, and which types each mode allows |
+| **The overflow modes in full** | The five modes are decided, not designed; a mode can be changed for a scope with [`over`](#changing-a-mode-over) | The mode when none is written, mixed modes, and which types each mode allows |
 | **`unbound`** | Decided as the marker for a loop meant to run forever, and on `ret if` to allow leaving out the `else` | Where it is written on a loop, and on which loops |
 | **Overflow modes on wide integers** | [Number widths](#number-widths) and the five modes are decided | What each mode means for `i128`, `i256`, `u128` and `u256`, which are several words: where `panic`'s `Undefined` lives, and what `clamp` and `assertive` cost |
 | **Conversions between widths** | No implicit conversions, from microFahr; `as` is written | What `as` does between every pair of the new widths, integer and float, and how it meets the overflow modes |
