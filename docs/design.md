@@ -351,9 +351,9 @@ str name = switch (code) {
 and `none`. `option<T>` is also how a pointer that may be absent is written.
 
 ```
-result<i64, str> parse(read str s) { ... }
+result<i64, str> toInt(read str s) { ... }
 
-match (parse(text)) {
+match (toInt(text)) {
     ok v  => { use(v.value); }
     err e => { print(e.value); }
 }
@@ -368,13 +368,13 @@ for arithmetic.
 
 ```
 result<i64, str> total(read str a, read str b) {
-    i64 x = parse(a)?;
-    i64 y = parse(b)?;
+    i64 x = toInt(a)?;
+    i64 y = toInt(b)?;
     ret ok(x + y);
 }
 ```
 
-It is the pass-up only when followed by `;`, `)`, `,`, `]` or `.`. Anything else is `?:`, so `(parse(t)?) + 1` needs its
+It is the pass-up only when followed by `;`, `)`, `,`, `]` or `.`. Anything else is `?:`, so `(toInt(t)?) + 1` needs its
 parentheses.
 
 **`try` and `catch`.** Inside `try`, a `?` jumps to the matching `catch` instead of returning, with the error as a typed value, as in
@@ -382,8 +382,8 @@ Swift:
 
 ```
 try {
-    i64 x = parse(a)?;
-    i64 y = parse(b)?;
+    i64 x = toInt(a)?;
+    i64 y = toInt(b)?;
     print(x + y);
 } catch (str e) {
     print(e);
@@ -405,7 +405,7 @@ result<i64, str> price(i64 id) {
 - **A function that throws says so,** with a descriptor beside `gc` or `ngc`:
 
 ```
-ngc throws(str) i64 parse(read str s) { ... }
+ngc throws(str) i64 toInt(read str s) { ... }
 ```
 
 - **An uncaught throw is a compile error,** as with Java's checked exceptions. A call to a throwing function must be inside `try`,
@@ -419,7 +419,7 @@ ngc throws(str) i64 parse(read str s) { ... }
 `Undefined`:
 
 ```
-i64 n = parse(text){i64 0};
+i64 n = toInt(text){i64 0};
 i64 m = find(id){i64 -1};
 i64 k = risky(){i64 -1};
 ```
@@ -544,6 +544,50 @@ ngc void f() {
 
 **camelCase for the whole standard library,** so the sort functions are `sortBy`, `sortStable`, `sortedStable`, `sortedBy` and
 `sortDesc`, and the encodings `shiftJis` and `eucKr`. This covers the library only.
+
+### Parse blocks
+
+**Decided 2026-11-25.** A parse block reads JSON, XML, CSV and similar text with no regular expression and no library call. Its
+template looks like the text itself, with the wanted parts marked.
+
+- **`lazy parse(s) { template }` or `strict parse(s) { template }`.** Exactly one of `strict` or `lazy` is required, written in
+  front as `gc` and `ngc` are. `strict` cares about whitespace, and `lazy` does not.
+- **`parse` is a keyword,** so no function can be named `parse`.
+- **A capture is written `${i64 age}`,** a type and a name as in a declaration, with the marks of a string template. Each capture is
+  a new variable after the block.
+- **A template shaped like JSON or XML is matched by structure.** Keys can come in any order, and extra keys are skipped. Any other
+  template is plain text, matched in order.
+- **`repeat(n, sep) { ... }` repeats a part.** `n` is the number of times, and an empty `n` or `-1` means no limit. `sep` is
+  optional, matched between items and never after the last; CSV rows use `"\n"`. Each capture inside a `repeat` becomes a
+  `list<T>` of its values, in order, and a `repeat` inside a `repeat` gives a list of lists.
+
+```
+lazy parse(body) {
+    { "name": ${str name}, "age": ${i64 age} }
+}?;
+
+lazy parse(body) {
+    [ repeat(-1, ",") { { "id": ${i64 id} } } ]
+}?;
+
+strict parse(text) {
+    name,age
+    repeat(-1, "\n") { ${str name},${i64 age} }
+}?;
+// gives list<str> name and list<i64> age
+```
+
+**Open:**
+
+| Question | Notes | Recommendation |
+|---|---|---|
+| **What a mismatch gives** | The examples use `?`. The call's fallback hardly fits, since the braces are the template | A `result`, whose error says where the match failed |
+| **Recognising JSON and XML** | How the compiler tells a template's shape. Whether CSV is a recognised format too, for its quoting | |
+| **`strict` in a recognised format** | What whitespace means when keys are matched by structure | |
+| **`repeat`'s counts** | Whether a `repeat` with no limit may match zero times; what an exact `n` does when the input has more items | |
+| **Capture types** | Which types a capture may have: numbers, `str`, `bool`; whether a [`pattern`](#strings) can be used inside a template | |
+| **`repeat`, three times** | `repeat` also names a string method, `s.repeat(n)`, and the last step of a [protocol](#threads-and-async), `repeat;` | |
+| **Its meaning in HOL** | How it is defined under [the rule](#the-rule) | Linear time, as a `pattern` is |
 
 ### Methods and traits
 
