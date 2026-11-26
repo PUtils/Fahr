@@ -155,6 +155,52 @@ two to a byte.
 | **A limit on growth,** so one value cannot take all memory | |
 | **How a reader sees the cost:** the compiler warns on `infi` and `inff` in a loop, or nothing | |
 
+### Sizes, bit casts and no unions
+
+**Decided 2026-11-26.**
+
+**No `union`.** A value that is one of several kinds is an [`enum`](#sum-types-match-and-switch) with payloads, whose tag says
+which case is live, so the compiler, `match` and the pointer maps always know. An `enum` may hold `infi`, `inff`, `str` and structs
+that contain them, and frees them by its tag. An untagged union could not, and pointers in unions were already ruled out under
+[memory](#memory).
+
+**A bit cast** reads a value's bits as another type: `x as bits u32`. Both types must have the same `bitSize` and be plain bits,
+meaning every bit pattern is a value: integers, floats, `i4`, `u4`, and arrays and structs made only of them. Not `bool`, `enum`,
+range types, pointers, `infi` or `inff`.
+
+```
+f32 x = 1.5;
+u32 b = x as bits u32;          // 0x3FC00000
+f32 y = (b + 1) as bits f32;    // the next f32 after 1.5
+```
+
+**Sizes.** A byte is 8 bits on every target.
+
+- **`bitSize(x)`** is the number of bits a value takes in memory, padding and an `enum`'s tag included. It takes a type or a
+  value: `bitSize(i64)` is 64, `bitSize(i4)` is 4, and `bitSize(i4[10])` is 40, as arrays pack them.
+- **`byteSize(x)`** is `bitSize(x)` divided by `byteBits()`, rounded up, so `byteSize(i4)` is 1.
+- **`byteBits()`** is 8, the bits in a byte. It never changes, and the compiler folds it to a constant; it is there so code says
+  why it divides.
+- **On `infi` and `inff`** the size counts the handle and the digits allocated now, so it is known only at runtime and changes as
+  the value grows.
+
+```
+i64 bytes = (bitSize(header) + byteBits() - 1) / byteBits();
+infi big = choose(1000, 500);
+i64 used = byteSize(big);       // the handle and its digits, now
+```
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **The layout rules,** since sizes make padding and field order visible to programs | Fields in the order written, each aligned to its own size, as C does, so a struct matches C's |
+| **`bitSize(infi)` on the type,** with no value | The handle alone, the space it takes in an array or struct |
+| **An array or struct holding `infi`:** its handles alone, or all their digits too | All their digits too, as on a single value |
+| **A bit cast's syntax,** `as bits` | |
+| **Bit casts and `Undefined`:** a cast into a `panic` type can make its reserved value | Allowed, so the result needs proof before use, as any `panic` value |
+| **The byte order** a bit cast between an array and a wider integer sees | Little-endian, fixed on every target, as the word size is |
+
 ### Bit operations
 
 **Decided 2026-11-22.** C-like, with changes.
@@ -1211,6 +1257,7 @@ what has come up so far; others may be chosen.
 | **Strings** | Decided: [strings](#strings), `str` in UTF-8, other encodings at the edges, and C strings as arrays of `i8` | |
 | **Lists and maps** | Decided: [lists and maps](#lists-and-maps), built in | |
 | **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256`; and [infinite numbers](#infinite-numbers-infi-and-inff), `infi`, `inff`, `i4` and `u4` | |
+| **Unions** | Decided: [none](#sizes-bit-casts-and-no-unions); `enum` for variants and `as bits` for raw bits | |
 | **Function values** | None; function pointers; closures | Function pointers first. Closures wait on memory, since they capture |
 
 ### 5. Modules and `.ifahr`
