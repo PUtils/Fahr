@@ -49,6 +49,9 @@ A new page is written once its feature is designed.
 | `f32` | New, decided | IEEE 754 binary32, computed in `f64` and rounded once, as nanoFahr does. Needs its page: [number widths](../design.md#number-widths) |
 | `f128` | New, decided | IEEE 754 binary128, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `f256` | New, decided | IEEE 754 binary256, several words. Needs its page: [number widths](../design.md#number-widths) |
+| `infi` | New, decided | An integer that grows as needed, in base 10^18 digits, freed at the end of its scope; no overflow modes. Needs its page: [infinite numbers](../design.md#infinite-numbers-infi-and-inff) |
+| `inff`, `inffN` | New, decided | A decimal number that grows as needed; `inff100` keeps 100 digits after the dot, plain `inff` is unlimited and a result that never ends is `Undefined`. Needs its page: [infinite numbers](../design.md#infinite-numbers-infi-and-inff) |
+| `i4`, `u4` | New, decided | 4-bit integers with the overflow modes, packed two to a byte in arrays. Needs its page: [infinite numbers](../design.md#infinite-numbers-infi-and-inff) |
 | `enum` | New, decided | A sum type: cases with payloads, `circle(f64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`; a plain case can have a number, given back by `as`, and one without gives `Undefined`. Case names are `Shape.circle`, short where the type is known. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `result` | New, decided | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `option` | New, decided | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |

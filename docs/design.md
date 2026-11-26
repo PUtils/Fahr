@@ -105,6 +105,56 @@ IEEE P3109 is still standardising 8-bit formats, so these follow OCP's, which ha
 
 What follows from this and is still open is under [What Fahr adds](#1-what-fahr-adds-to-microfahr).
 
+### Infinite numbers: `infi` and `inff`
+
+**Decided 2026-11-26.** `infi` is an integer and `inff` a decimal number, and both grow as their value needs more digits. They trade
+speed for convenience: every operation is a loop over digits, and every value lives in allocated memory. They have no overflow modes.
+
+- **Digits.** Both are a growing array of `u64`, each holding 18 decimal digits, base 10^18. Decimal, so `0.1` is exact in `inff`.
+  `inff` also keeps the position of its dot. Conceptually each digit is 4 bits, 0 to 9, and `1111` marks the dot.
+- **Precision is part of `inff`'s type.** `inff100` keeps 100 digits after the dot, and a division or root rounds to that.
+  Plain `inff` has no limit, with a compile warning. A result that never ends, such as `1 / 3` or the square root of 2, is then
+  `Undefined`.
+- **Memory.** In an array, a struct or a local, each value is a handle of fixed size, its length and a pointer to its digits, so an
+  array of `infi` keeps a fixed element size. The digits are freed when the value goes out of scope, under `gc` and `ngc` alike.
+  When memory runs out, the value is `Undefined`.
+- **`Undefined`** frees every digit and keeps one reserved digit, conceptually `1110` or any value no digit uses; in base 10^18,
+  a `u64` of 10^18 or more. An `Undefined` `inff` keeps two reserved digits, one for the dot; what the first carries is
+  left open. It spreads through arithmetic as on the other signed types.
+- **Casts** are written with `as`, both ways. A value that does not fit its target follows the target's overflow mode: an `infi`
+  of 300 digits stored in a `clamp i64` gives the largest `i64`.
+
+```
+infi big = 1;
+for (i64 i = 1; i <= 100; i = i + 1) {
+    big = big * (i as infi);      // 100!, 158 digits
+}
+
+inff20 third = (1 as inff20) / (3 as inff20);   // 0.33333333333333333333
+inff exact = (1 as inff) / (4 as inff);         // 0.25
+inff never = (1 as inff) / (3 as inff);         // Undefined: never ends
+
+clamp i64 n = big as i64;   // the largest i64, as n clamps
+```
+
+**`i4` and `u4`** are ordinary 4-bit integers with the overflow modes, `i4` from −8 to 7 and `u4` from 0 to 15. Arrays pack them
+two to a byte.
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **What the first reserved digit of an `Undefined` `inff` carries** | |
+| **How `inffN` rounds** | To nearest, ties to even, as IEEE 754 |
+| **How a result that never ends is found,** for plain `inff` | Division: the divisor, reduced, has a prime factor other than 2 and 5. Roots: the value is not a perfect power. Other functions, such as `exp`, are not defined on plain `inff` |
+| **Assignment and passing:** copy the digits, or move them | Copy on `=`, borrow with `read` and `edit`, so a value freed at the end of its scope has one owner |
+| **`inff` with different precisions,** as in `inff20 + inff100` | `as` is written, as for any two types |
+| **`inff` `as` a float** | Rounds to nearest; past the float's range, infinity, or the target's mode where it has one |
+| **The cast when the target's mode is not written** | Follows [the mode when none is written](#small-syntax-questions) |
+| **Literals** for `infi`, `inff`, `i4` and `u4` | |
+| **A limit on growth,** so one value cannot take all memory | |
+| **How a reader sees the cost:** the compiler warns on `infi` and `inff` in a loop, or nothing | |
+
 ### Bit operations
 
 **Decided 2026-11-22.** C-like, with changes.
@@ -1160,7 +1210,7 @@ what has come up so far; others may be chosen.
 | **Error handling** | Decided: [errors](#errors), `result<T, E>` and `option<T>` with `match`, `?` and the call's fallback, and exceptions too, with `try`, `catch` and `throw`. `Undefined` stays for arithmetic | |
 | **Strings** | Decided: [strings](#strings), `str` in UTF-8, other encodings at the edges, and C strings as arrays of `i8` | |
 | **Lists and maps** | Decided: [lists and maps](#lists-and-maps), built in | |
-| **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256` | |
+| **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256`; and [infinite numbers](#infinite-numbers-infi-and-inff), `infi`, `inff`, `i4` and `u4` | |
 | **Function values** | None; function pointers; closures | Function pointers first. Closures wait on memory, since they capture |
 
 ### 5. Modules and `.ifahr`
