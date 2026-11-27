@@ -563,6 +563,57 @@ cbit exclude file {        // for every file except those listed
 }
 ```
 
+### The entry point
+
+**Decided 2026-11-26.** A program starts at `main` in `main.fahr`, next to `fahr.config`. Functions named `main` in other files are
+ordinary functions. `fahr.config` can name another start:
+
+```
+entry("tools/my, app.fahr", start);
+```
+
+- **The file is a string literal,** so commas, parentheses and spaces in its name are ordinary characters, and a quote is escaped as
+  in any Fahr string. The path is relative to `fahr.config`. The function is a plain name.
+- **A missing entry is a warning, not an error:** a file that does not exist, or a function not in it. The build still makes a
+  program, which runs [`global { }`](#memory) and exits with code 0. That suits a library or code still being written.
+- **Any signature is allowed.** The parameters are the program's arguments, filled from the command line before the entry runs.
+
+**Arguments** are given by name or by position, as the caller prefers:
+
+```
+i64 main(str file, i64 count, bool verbose) { ... }
+```
+
+```
+prog --file a.txt --count 3 --verbose
+prog a.txt 3 true
+```
+
+Each is read as its parameter's type and checked before the entry starts. A `bool` given by name with no value is `true`. An
+argument missing, unknown, or not of its type stops the program before the entry, printing the expected arguments.
+
+**The return value** depends on its type:
+
+| Returns | The program |
+|---|---|
+| `i64` | Exits with it as the code |
+| `void` | Exits with 0 |
+| `result<T, E>` | Exits with 0 on `ok`; on `err` prints the error and exits with 1 |
+| Anything else | Prints it as text and exits with 0 |
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **Named and positional in one call,** as in `prog a.txt --count 3` | Allowed, positional first, as most tools do |
+| **Parameter types with no text form,** such as pointers, `enum`s with payloads, or structs | A compile error at the entry, naming the parameter |
+| **Arrays and lists,** such as `str[] files` | The flag repeated, `--files a --files b`, or the positional arguments left over |
+| **The exit code** when arguments are wrong | 2, as Unix tools use for a usage error |
+| **How a name with `-` is written,** since `my-value` is one name in microFahr | `--my-value`, as written |
+| **Reading the arguments elsewhere,** outside the entry | A host call giving them as text, for a library that needs them |
+| **How `Undefined` in a returned `i64` exits** | |
+| **The statement's form** among [the config's other statements](#1-what-fahr-adds-to-microfahr), whose syntax is open | |
+
 ### Strings
 
 **Decided 2026-11-22 and 2026-11-23.**
