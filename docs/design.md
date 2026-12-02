@@ -105,7 +105,47 @@ IEEE P3109 is still standardising 8-bit formats, so these follow OCP's, which ha
   two, so rounding twice gives the same answer as rounding once.
 - **`f128`, `f256`, `i128`, `i256`, `u128` and `u256`** are several machine words, with their operations as sequences over them.
 
-What follows from this and is still open is under [What Fahr adds](#1-what-fahr-adds-to-microfahr).
+**Wide integers** (decided 2026-12-02). `i128`, `i256`, `u128` and `u256` have the same five [overflow modes](#overflow-modes), with the same meaning. `panic`'s `Undefined` is the
+lowest value, as on every signed type. Each mode's page says what it costs on several words. `as` between any two integer types follows the target's
+mode when a value does not fit.
+
+**Literals** (decided 2026-12-02). A number is written the same for every type, and where it goes decides its type. One that does not fit is a compile error in every
+mode. A float literal is rounded once, straight to its type:
+
+```
+modulo u256 big = 340282366920938463463374607431768211456;
+f16 x = 1.5;
+modulo u8 y = 300;              // compile error
+```
+
+**Floats** (decided 2026-12-02):
+
+- **`round(x, how)` makes a float whole.** The ways are:
+
+| Way | Gives |
+|---|---|
+| `ceiling` | The next whole number up |
+| `floor` | The next whole number down |
+| `banker` | The nearest, and a half goes to the even one: 2.5 gives 2 |
+| `close` | The nearest, and a half goes away from 0, as learned in school: 2.5 gives 3 |
+
+- **NaN going into an integer** gives 0 in `clamp` and `modulo`, `Undefined` in `panic`, and stops in `assertive`.
+- **An integer that a float cannot hold exactly** is rounded to the nearest, ties to even.
+- **`f8p` may have an overflow mode written on it,** as an integer does, since it has no infinity to go to past ±448: `clamp f8p x`.
+- **`%` works on floats,** as C's `fmod`.
+- **`sin`, `cos`, `exp`, `log` and the rest** are in the standard library, written in Fahr, and correctly rounded for `f32` and `f64`, so every machine gives
+  the same bits.
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **`2.7 as i64`** with no `round` | Compile error: the way is always said |
+| **`round(x)` with no way named** | `close` |
+| **What `round` gives,** a float or an integer | The type it goes to, as a literal does |
+| **More ways:** towards 0, and away from 0 | `zero` and `away` |
+| **`f8p` with no mode written** | NaN, as its specification gives |
+| **What the other modes mean on `f8p`** | `clamp`: ±448. `panic`: NaN. `assertive`: stops. `modulo` and `wassertive`: not allowed |
 
 ### Infinite numbers: `infi` and `inff`
 
@@ -142,19 +182,36 @@ clamp i64 n = big as i64;   // the largest i64, as n clamps
 **`i4` and `u4`** are ordinary 4-bit integers with the overflow modes, `i4` from −8 to 7 and `u4` from 0 to 15. Arrays pack them
 two to a byte.
 
+**What was left** (decided 2026-12-02):
+
+- **`=` copies the digits,** so each value has one owner. `read` and `edit` avoid the copy.
+- **`inff20 + inff100`** has the larger precision, with no `as`.
+- **`inffN` rounds as [`round`](#number-widths) does.**
+- **`inff` as a float** is rounded to the nearest. Past the float's range it is infinity.
+- **A result that never ends** is found exactly, for division and roots only: a division whose reduced divisor has a prime factor other than 2 and 5, or a root of
+  a number that is not a perfect power. `exp` and the like are not defined on plain `inff`.
+- **An `Undefined` `infi` or `inff` records why,** where it can: the result never ends, the memory ran out, or the limit was passed. Where no reason is known it records
+  none.
+- **Literals** are written as any number, and are exact.
+- **A limit on digits** is set in `fahr.config`. 0 is no limit, and a value is then `Undefined` only when memory runs out:
+
+```
+default infi(1000000) all;
+default infi(0) file {
+    // files here
+}
+```
+
+- **`infi` and `inff` in a loop give a warning** about what they cost.
+
 **Open:**
 
 | Question | Recommendation |
 |---|---|
-| **What the first reserved digit of an `Undefined` `inff` carries** | |
-| **How `inffN` rounds** | To nearest, ties to even, as IEEE 754 |
-| **How a result that never ends is found,** for plain `inff` | Division: the divisor, reduced, has a prime factor other than 2 and 5. Roots: the value is not a perfect power. Other functions, such as `exp`, are not defined on plain `inff` |
-| **Assignment and passing:** copy the digits, or move them | Copy on `=`, borrow with `read` and `edit`, so a value freed at the end of its scope has one owner |
-| **`inff` with different precisions,** as in `inff20 + inff100` | `as` is written, as for any two types |
-| **`inff` `as` a float** | Rounds to nearest; past the float's range, infinity, or the target's mode where it has one |
-| **Literals** for `infi`, `inff`, `i4` and `u4` | |
-| **A limit on growth,** so one value cannot take all memory | |
-| **How a reader sees the cost:** the compiler warns on `infi` and `inff` in a loop, or nothing | |
+| **The limit when `fahr.config` says nothing** | 1,000,000 digits |
+| **Whether `default infi` covers `inff`** | Yes |
+| **Which way `inffN` rounds** when none is named | `banker`, the fairest over many steps. `default round(close) all;` changes it |
+| **Silencing the warning** on one loop, so that `--pedantic` can be used | `slow for (...)`, in front as `unbound` is |
 
 ### Sizes, bit casts and no unions
 
@@ -183,7 +240,7 @@ f32 y = (b + 1) as bits f32;    // the next f32 after 1.5
 - **`byteBits()`** is 8, the bits in a byte. It never changes, and the compiler folds it to a constant; it is there so code says
   why it divides.
 - **On `infi` and `inff`** the size counts the handle and the digits allocated now, so it is known only at runtime and changes as
-  the value grows.
+  the value grows. An array or a struct counts all its digits too. On the type alone, `bitSize(infi)` is the handle's size.
 
 ```
 i64 bytes = (bitSize(header) + byteBits() - 1) / byteBits();
@@ -191,16 +248,32 @@ infi big = choose(1000, 500);
 i64 used = byteSize(big);       // the handle and its digits, now
 ```
 
+**Layout** (decided 2026-12-02):
+
+- **The compiler may reorder a struct's fields to save space.**
+- **The bytes in the gaps are always 0,** so two equal values have equal bits.
+- **Two `i4` or `u4` in an array share a byte,** so lending one element with `edit` is a compile error, as it has no address.
+- **A bit cast into a `panic` type** can make its reserved value. The result needs proof before use, as any `panic` value.
+- **The byte order** that a bit cast between an array and a wider integer sees is the machine's, unless `fahr.config` says otherwise:
+
+```
+endian machine all;         // the default
+endian little all;
+endian big file {
+    // files here
+}
+```
+
+nanoFahr is little-endian on every processor it runs on, so `machine` and `little` are the same there, and a program gives the same bits everywhere. They would
+differ only for a target that is not nanoFahr.
+
 **Open:**
 
 | Question | Recommendation |
 |---|---|
-| **The layout rules,** since sizes make padding and field order visible to programs | Fields in the order written, each aligned to its own size, as C does, so a struct matches C's |
-| **`bitSize(infi)` on the type,** with no value | The handle alone, the space it takes in an array or struct |
-| **An array or struct holding `infi`:** its handles alone, or all their digits too | All their digits too, as on a single value |
-| **A bit cast's syntax,** `as bits` | |
-| **Bit casts and `Undefined`:** a cast into a `panic` type can make its reserved value | Allowed, so the result needs proof before use, as any `panic` value |
-| **The byte order** a bit cast between an array and a wider integer sees | Little-endian, fixed on every target, as the word size is |
+| **How the fields are reordered,** since `bitSize` makes it visible | One fixed rule: the widest first, and otherwise as written. So the same struct has the same layout everywhere |
+| **A bit cast of a struct** | It sees the fields in the order written, with no gaps |
+| **A struct that must keep its order,** for a file format or C code | `ordered struct Header { }` |
 
 ### Bit operations
 
@@ -330,7 +403,7 @@ switch (op) {
 }
 ```
 
-**Open:** jumping into other blocks, such as a loop's body or an `if`.
+A jump into any other block, such as a loop's body or an `if`, is allowed in the same way.
 
 ### Sum types, match and switch
 
@@ -573,7 +646,7 @@ try {
 - **What a function owns, when a throw leaves it under `ngc`,** is what it allocated itself and has not stored, returned or handed over.
 - **A fallback's type is optional,** since the function's is known: `parse(a, b){-1}` or `parse(a, b){i64 -1}`.
 - **What counts as handling a call:** a fallback, `is Undefined`, `else`, `skip`, `match`, `?` and `try`. A call with none of them gets a warning.
-- **Warnings can be errors,** with `frc`'s `--pedantic`, as in `frc both --pedantic`, or in `fahr.config`.
+- **Warnings can be errors,** with `frc`'s `--pedantic`, as in `frc both --pedantic`, or in `fahr.config`: `pedantic all;` or `pedantic file { }`.
 - **A postfix `?` binds tightest,** with calls and `[ ]`: `-toInt(a)? + 1` is `(-(toInt(a)?)) + 1`.
 
 ### Any number of arguments
@@ -602,6 +675,7 @@ ngc void show(many any xs) {
         match (x) {
             panic i64 v => { print(v.toStr()); }
             str s       => { print(s); }
+            else        => { }
         }
     }
 }
@@ -609,13 +683,10 @@ show(1, "two");
 sum(numbers...);
 ```
 
-**Open:**
+- **A match on a type needs an `else` arm,** since the types that may come are not listed.
+- **`many` works with `read` and `edit`:** `many read Point ps`, `many edit Point ps`.
 
-| Question | Recommendation |
-|---|---|
-| **A type no arm names,** since the types that may come are not listed | An `else` arm is required in a match on a type |
-| **What the type tag is,** and how pointer maps see it | A number per type in the program, whose map the compiler knows |
-| **`many` with `read` and `edit`** | `many read T xs`, and not `edit` |
+**Open:** what the type tag is, and how pointer maps see it. A number per type in the program, whose map the compiler knows, is recommended.
 
 ### The project config
 
@@ -805,22 +876,21 @@ template looks like the text itself, with the wanted parts marked.
 - **`parse` is a keyword,** so no function can be named `parse`.
 - **A capture is written `${i64 age}`,** a type and a name as in a declaration, with the marks of a string template. Each capture is
   a new variable after the block.
-- **A template shaped like JSON or XML is matched by structure.** Keys can come in any order, and extra keys are skipped. Any other
-  template is plain text, matched in order.
+- **A template in JSON or XML is matched by structure,** and any other is plain text, matched in order.
 - **`repeat(n, sep) { ... }` repeats a part.** `n` is the number of times, and an empty `n` or `-1` means no limit. `sep` is
   optional, matched between items and never after the last; CSV rows use `"\n"`. Each capture inside a `repeat` becomes a
   `list<T>` of its values, in order, and a `repeat` inside a `repeat` gives a list of lists.
 
 ```
-lazy parse(body) {
+lazy parse json (body) {
     { "name": ${str name}, "age": ${i64 age} }
 }?;
 
-lazy parse(body) {
+lazy parse json (body) {
     [ repeat(-1, ",") { { "id": ${i64 id} } } ]
 }?;
 
-strict parse(text) {
+strict parse csv (text) {
     name,age
     repeat(-1, "\n") { ${str name},${i64 age} }
 }?;
@@ -833,12 +903,13 @@ strict parse(text) {
 - **A capture can be** a number, a `str`, a `bool`, or anything a [`pattern`](#strings) matches.
 - **`repeat` with no limit may match zero times.** With a number, it needs exactly that many.
 
+- **A format is named:** `lazy parse json (s) { ... }`, `xml` or `csv`. With none named, the template is plain text, matched in order.
+- **`strict` in JSON and XML** needs the keys in the template's order, with none extra. `lazy` takes them in any order, and skips extra ones.
+
 **Open:**
 
 | Question | Recommendation |
 |---|---|
-| **Recognising JSON, XML and CSV** | By the template's first character, `{` or `[` for JSON and `<` for XML. CSV is named, `lazy parse csv (s) { ... }`, for its quoting |
-| **`strict` in JSON and XML** | Whitespace matters only inside strings and text, and keys come in the template's order |
 | **`repeat`, three times:** here, in a string's `repeat(n)`, and in a [protocol](#threads-and-async) | Keep all three, since each is only in its own place |
 | **Its meaning in HOL** | Linear time, as a `pattern` is |
 
@@ -874,7 +945,15 @@ panic i64 fn(panic i64) f = twice;
 panic i64 y = f(21);
 ```
 
-**Open:** a closure's syntax, and whether it copies what it uses from around it or refers to it.
+**A closure** is its parameters, `=>`, and an expression or a block. It keeps a copy of what it uses from around it, taken when it is made:
+
+```
+panic i64 n = 5;
+panic i64 fn(panic i64) add = (panic i64 x) => x + n;
+panic i64 fn(panic i64) twice = (panic i64 x) => { ret x * 2; };
+n = 100;
+panic i64 y = add(1);           // 6
+```
 
 ### Lists and maps
 
@@ -882,7 +961,7 @@ panic i64 y = f(21);
 
 - **`list<T>`** is a built-in linked list. The compiler knows it, so `sort` and loops work on it as on arrays.
 - **`map<K,V>`** is a built-in hash map.
-- **`hash(x)`** hashes any value.
+- **`hash(x, method)`** hashes any value.
 
 The shape of a list, with its names still to confirm:
 
@@ -899,8 +978,7 @@ reproducible and the seed still differs from run to run. `fahr.config` can state
 [default.md](default.md). This replaces an earlier default of a seed made up per build, which made two builds of the same source
 differ.
 
-**`hash(x)` is unkeyed and fixed for good,** so its value can be stored. An algorithm can be named, as a sort method is:
-`hash("ada", xxh3)`.
+**`hash(x, method)` is unkeyed,** so its value can be stored.
 
 **What was left** (decided 2026-12-02):
 
@@ -916,7 +994,8 @@ for (edit Point p in points) { p.x = 0; }
 ```
 
 - **The map seed in `fahr.config`** is `seed random all;`, the default, or `seed 42 all;`, so that a test can use a fixed one.
-- **`hash(x)` takes its method as an optional second argument,** as `sort` does: `xxh3`, `siphash`, `fnv1a`, `crc32`, `sha256` or `blake3`.
+- **`hash` always names its method:** `hash("ada", xxh3)`, with one of `xxh3`, `siphash`, `fnv1a`, `crc32`, `sha256` and `blake3`. So no method has to be kept for
+  good as a default.
 
 **The first index** (decided 2026-12-02). An array starts at 0. `fahr.config` can change that for a project or for the files listed:
 
@@ -928,14 +1007,8 @@ default array[1] file {         // the first element is xs[1]
 }
 ```
 
-It changes how a file writes its indexes, not how an array is stored, so an array can be passed between files that count differently.
-
-**Open:**
-
-| Question | Recommendation |
-|---|---|
-| **Which method `hash(x)` uses** when none is named, kept for good | `xxh3` |
-| **What else the first index changes:** lists, `replaceIndex[n]`, and positions in a `str` | Arrays, lists and `replaceIndex`, but not strings, where a negative position counts from the end |
+It changes how a file writes its indexes, not how an array is stored, so an array can be passed between files that count differently. It covers arrays, lists and
+`replaceIndex`. It does not cover strings, where `at(-1)` is the last character.
 
 ### Sort
 
@@ -1721,11 +1794,7 @@ Each needs a design: its syntax and its meaning.
 | Addition | What is known | Open |
 |---|---|---|
 | **`with` in the precedence table** | Decided: [precedence](#bit-operations), and the postfix `?` [binds tightest](#errors) | Where `with` sits |
-| **The config's other statements** | Decided: [`memory`](#memory), `proof`, `seed`, `order`, `recursion`, `express`, `default` and [`libs { }`](#packages) | The statement that makes warnings errors, as `--pedantic` does. Hot reload's |
-| **Overflow modes on wide integers** | [Number widths](#number-widths) and the five modes are decided | What each mode means for `i128`, `i256`, `u128` and `u256`, which are several words: where `panic`'s `Undefined` lives, and what `clamp` and `assertive` cost |
-| **Conversions between widths** | No implicit conversions, from microFahr; `as` is written | Decided: [a cast's mode](#overflow-modes) is optional. What `as` does between every pair of the new widths, integer and float |
-| **Literals for the new types** | microFahr's [literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) cover its own types | How a 256-bit integer, an `f16` or an `f8p` constant is written, and what a literal that does not fit does |
-| **`f8p` overflow** | `f8p` has no infinity | What a result past ±448 gives, saturate, NaN or something else, and how that meets the overflow modes, which so far are integer modes |
+| **The config's other statements** | Decided: [`memory`](#memory), `proof`, `seed`, `order`, `recursion`, `express`, `default`, `endian`, `pedantic` and [`libs { }`](#packages) | Hot reload's |
 | **Files** | Decided: [files](#files-networking-and-access), helpers, a `file` handle, and `open` with mode words or C's mode strings | Whether a mode string is checked at compile time; the full set of mode words |
 | **The HTTP server** | Decided: [one handler](#files-networking-and-access), as in Go's `net/http` | The `request` and `response` types in full; routing, as a library on top; TLS for the server |
 | **`access { }`** | Decided: [access](#files-networking-and-access), stated in `fahr.config` or left to the host | Its full syntax |

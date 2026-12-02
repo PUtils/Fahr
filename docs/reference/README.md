@@ -7,10 +7,10 @@ see [the design](../design.md). The core's rules are in [the grammar](../grammar
 | Status | Meaning | Entries |
 |---|---|---|
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 49 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 36 |
-| **Changed, open** | A microFahr page that may change, by a decision still open | 1 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 119 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 17 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 37 |
+| **Changed, open** | A microFahr page that may change, by a decision still open | 0 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 120 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 16 |
 | | Total | 222, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -63,7 +63,7 @@ A new page is written once its feature is designed.
 | C strings | New, decided | An array of `i8` ending in 0, written `c"hello"`. Needs its page: [strings](../design.md#strings) |
 | `list<T>` | New, decided | A built-in linked list, which `sort` and loops take as they take arrays. Its literal and method names are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | `map<K,V>` | New, decided | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Its methods are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
-| Function pointers and closures | New, open | A function's type is `i64 fn(i64)`, which is decided. A closure's syntax, and what it captures, are open: [Methods and traits](../design.md#methods-and-traits) |
+| Function pointers and closures | New, decided | `panic i64 fn(panic i64) f = (panic i64 x) => x + n;`. A closure keeps a copy of what it uses. [Methods and traits](../design.md#methods-and-traits) |
 | Generics | New, decided | `struct Pair<A, B>`, `T max<T>(T a, T b)`: types after the name, worked out at a call or written, with an optional trait as a bound. No numbers. Needs its page: [generics](../design.md#generics) |
 | Methods and traits | New, decided | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. Needs its page: [methods and traits](../design.md#methods-and-traits) |
 | `impl`, `trait`, `self` | New, decided | The keywords of methods and traits. Needs its page: [methods and traits](../design.md#methods-and-traits) |
@@ -162,7 +162,7 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `hash` | New, decided | Hashes any value, unkeyed and fixed for good, so its value can be stored. An algorithm can be named, as in `hash("ada", xxh3)`. Which are offered is open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
+| `hash` | New, decided | Hashes any value, unkeyed, so its value can be stored. The method is always named: `hash("ada", xxh3)`, or `siphash`, `fnv1a`, `crc32`, `sha256`, `blake3`. [Lists and maps](../design.md#lists-and-maps) |
 | `decode`, `encode` | New, decided | Bytes in another encoding to a `str`, with a call-site fallback for invalid bytes, and back. Needs its page: [strings](../design.md#strings) |
 | Encodings | New, decided | Every encoding in the WHATWG Encoding Standard, named as identifiers: `utf8`, `utf16le`, `windows1252`, `shiftJis` and the rest. Needs its page: [strings](../design.md#strings) |
 | `file` | New, decided | A typed file handle, from `open(path, read)` or `open(path, "a")`, mode words or C's mode strings, with `write`, `readLine` and `close`. It closes itself at the end of its scope. The full set of words is open. Needs its page: [files](../design.md#files-networking-and-access) |
@@ -272,7 +272,7 @@ A new page is written once its feature is designed.
 | [Proof](https://github.com/PUtils/microFahr/blob/main/docs/reference/proof.md) | From microFahr | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
 | [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
 | [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | From microFahr | `-` may continue a name, as there: [names and returns](../design.md#names-and-returns) |
-| [Literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) | Changed, open | Character literals, `c"..."` and escapes are [decided](../design.md#strings); literals for the new number types are [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [Literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) | Changed, decided | Character literals, `c"..."` and escapes: [strings](../design.md#strings). Numbers: [number widths](../design.md#number-widths) |
 | [Comments](https://github.com/PUtils/microFahr/blob/main/docs/reference/comments.md) | From microFahr |  |
 | Character literals | New, decided | `'a'` is an ASCII character as a `u8`; a code point is written `u32 e = 'é';`. Needs its page: [strings](../design.md#strings) |
 | Templates | New, decided | Backticks, with values put in by `${}`: `` `${name} is ${age}` ``. Needs its page: [strings](../design.md#strings) |

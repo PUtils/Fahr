@@ -16,9 +16,11 @@
 | Order of a function's words | Any | The order changes nothing. A project that wants its files to look alike restricts it | [The words in front of a function](design.md#the-words-in-front-of-a-function) |
 | Proving | `proof auto;`: a build proves what is missing or out of date | A build then never uses a proof about older code. `proof manual;` makes it fail instead, for a machine without HOL4 | [The compiler and the prover](design.md#the-compiler-and-the-prover) |
 | First index of an array | 0 | As in microFahr and C. `default array[1] all;` changes it | [Lists and maps](design.md#lists-and-maps) |
-| Warnings | Warnings, not errors | `--pedantic` makes them errors for one run | [Errors](design.md#errors) |
+| Warnings | Warnings, not errors | `--pedantic` makes them errors for one run, and `pedantic all;` for the project | [Errors](design.md#errors) |
+| Byte order of bit casts | The machine's: `endian machine all;` | On nanoFahr that is little-endian, whatever the processor. `endian big file { }` is for code that reads or writes another order | [Sizes](design.md#sizes-bit-casts-and-no-unions) |
+| Largest `infi` | Not decided | `default infi(1000000) all;` sets it, in digits, and 0 is no limit | [Infinite numbers](design.md#infinite-numbers-infi-and-inff) |
 | Entry point | `main` in `main.fahr`, next to `fahr.config` | A program starts where most readers look first. `entry("file", name);` names another. If neither exists, the build warns and the program only runs `global { }` | [The entry point](design.md#the-entry-point) |
 | Fetched libraries | Deleted after they are compiled | A public library fetched at compile time is checked against the lock file's hash, compiled, then deleted. `fahr.config` can keep a cache or vendor the source instead | [Packages](design.md#packages) |
 | Access | Granted by the host | The host decides which paths and addresses a program reaches, as nanoFahr's capabilities do now. `access { }` in `fahr.config` states them, and the host then grants those or fewer | [Access](design.md#files-networking-and-access) |
 
-The statements for hot reload, for warnings as errors and for `access { }` are [not decided](design.md#1-what-fahr-adds-to-microfahr).
+The statements for hot reload and for `access { }` are [not decided](design.md#1-what-fahr-adds-to-microfahr).
