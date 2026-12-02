@@ -1877,6 +1877,7 @@ The language was decided from 2026-11-22 to 2026-12-03. These are left, and none
 | Question | Where |
 |---|---|
 | **What the type tag of `many any` is,** and how pointer maps see it | [Any number of arguments](#any-number-of-arguments) |
+| **How `fahr.config` lists the folders** where modules are looked for | [Modules](#modules-and-host-calls) |
 | **A struct's literal,** such as `Point { x: 1, y: 2 }`. Until then a struct starts as `= 0` or a copy | |
 | **How a parse block is defined in HOL4** | [Parse blocks](#parse-blocks) |
 | **Bounds that take types,** as in `T : Into<str>` | [Generics](#generics) |
