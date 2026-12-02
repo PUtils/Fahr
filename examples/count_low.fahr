@@ -1,0 +1,27 @@
+// How many of 0 .. n - 1 are below 500: a loop whose body has an if, with its invariant.
+ngc panic i64 count_low(i64 in 0..1000 n) {
+    i64 in 0..1000 i = 0;
+    panic i64 c = 0;
+    while (i < n)
+        invariant 0 <= i and i <= n and n < 1000 and 0 <= c and c <= i
+        decreases n - i
+    {
+        if (i < 500) {
+            c = c + 1;
+        }
+        i = i + 1;
+    }
+    ret c;
+}
+
+// A call.
+ngc panic i64 count_low_plus(i64 in 0..1000 n) {
+    panic i64 c = count_low(n);
+    panic i64 d = c + 1;
+    ret d;
+}
+
+ngc panic i64 main() {
+    panic i64 c = count_low(600) else { ret -1; };
+    ret c;
+}

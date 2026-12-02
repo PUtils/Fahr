@@ -1,0 +1,22 @@
+// Summing 1 to n, with a loop invariant that says the total is i * (i + 1) / 2, and what makes the loop end.
+
+@LIMIT (1000000)
+
+ngc panic i64 sum_to(i64 in 0..LIMIT n) {
+    panic i64 total = 0;
+    i64 in 0..LIMIT i = 0;
+    while (i < n)
+        invariant 0 <= i and i <= n and n < LIMIT
+        invariant 0 <= total and total <= 1000000 * i and 2 * total == i * (i + 1)
+        decreases n - i
+    {
+        i = i + 1;
+        total = total + i;
+    }
+    ret total;
+}
+
+ngc panic i64 main() {
+    panic i64 s = sum_to(10) else { ret -1; };
+    ret s;
+}

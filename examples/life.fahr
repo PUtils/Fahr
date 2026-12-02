@@ -1,0 +1,91 @@
+// Conway's Game of Life, on a small board, printing each generation.
+
+@W (16)
+@H (8)
+@GENERATIONS (4)
+
+host void print(read panic u8[] text) = 1;   // capability 1
+
+global {
+    ngc panic u8[H][W] a;                    // two boards: read one, write the other
+    ngc panic u8[H][W] b;
+}
+
+// Borders stay dead, so every neighbour of a cell inside them exists. The compiler can see
+// that from the ranges, so these indices need no check.
+ngc void step(read panic u8[H][W] from, edit panic u8[H][W] to) {
+    for (panic i64 y = 1; y < H - 1; y++) {
+        for (panic i64 x = 1; x < W - 1; x++) {
+            // Counted in i64, so the compiler can see it never wraps: eight cells of at most 255 each.
+            panic i64 n = from[y - 1][x - 1] as i64 + from[y - 1][x] as i64 + from[y - 1][x + 1] as i64
+                  + from[y][x - 1] as i64                         + from[y][x + 1] as i64
+                  + from[y + 1][x - 1] as i64 + from[y + 1][x] as i64 + from[y + 1][x + 1] as i64;
+            bool alive = from[y][x] != 0;
+            if (n == 3 or (alive and n == 2)) {
+                to[y][x] = 1;
+            } else {
+                to[y][x] = 0;
+            }
+        }
+    }
+}
+
+ngc void show(read panic u8[H][W] board) {
+    panic u8[W + 1] line = 0;
+    line[W] = '\n';
+    for (panic i64 y = 0; y < H; y++) {
+        for (panic i64 x = 0; x < W; x++) {
+            if (board[y][x] != 0) {
+                line[x] = '#';
+            } else {
+                line[x] = '.';
+            }
+        }
+        print(line);
+    }
+}
+
+// live could become Undefined. Adding to it needs no check: it spreads, and is tested once, by the caller. The invariants say it
+// never is.
+ngc panic i64 count(read panic u8[H][W] board) {
+    panic i64 live = 0;
+    for (panic i64 y = 0; y < H; y++)
+        invariant is_grid(board) and height(board) == H and width(board) == W
+        invariant 0 <= y and y <= H and live == grid_nonzero(board, y, W)
+        invariant 0 <= live and live <= y * W
+        decreases H - y
+    {
+        for (panic i64 x = 0; x < W; x++)
+            invariant is_grid(board) and height(board) == H and width(board) == W
+            invariant 0 <= y and y < H and 0 <= x and x <= W
+            invariant live == grid_nonzero(board, y, W) + row_nonzero(board, y, x)
+            invariant 0 <= live and live <= y * W + x
+            decreases W - x
+        {
+            if (board[y][x] != 0) {
+                live++;
+            }
+        }
+    }
+    ret live;
+}
+
+ngc panic i64 main() {
+    // A glider.
+    a[1][2] = 1;
+    a[2][3] = 1;
+    a[3][1] = 1;
+    a[3][2] = 1;
+    a[3][3] = 1;
+    for (panic i64 g = 0; g < GENERATIONS; g++) {
+        if (g % 2 == 0) {
+            show(a);
+            step(a, b);
+        } else {
+            show(b);
+            step(b, a);
+        }
+    }
+    panic i64 live = count(a) else { ret -1; };
+    ret live;
+}

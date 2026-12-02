@@ -1,7 +1,8 @@
 <h1><img src="logo/fahr-mark.svg" alt="" height="32"> Fahr</h1>
 
-**Status: design, 2026-11-22. Nothing here is built.** This page gathers what is already decided about Fahr, which so far is spread
-over nanoFahr's and microFahr's pages, and lists what is still open, in the order it needs deciding. Nothing technical blocks
+**Status: design, 2026-12-02. Nothing here is built.** This page gathers what is already decided about Fahr, which so far is spread
+over nanoFahr's and microFahr's pages, and lists what is still open, in the order it needs deciding. The shape of a program in the core
+is in [the grammar](grammar.md). Nothing technical blocks
 starting. What is missing is a specification, and the decisions below.
 
 Links to nanoFahr go to its `main` branch. Links to microFahr's proof work go to its `pr1nted/prover-in-mfc` branch, where it is.
@@ -18,7 +19,7 @@ The language above [nanoFahr](https://github.com/PUtils/nanoFahr). It compiles t
 [microFahr](https://github.com/PUtils/microFahr) is its first thin slice, built to find out what real code needs, and Fahr extends it.
 
 **microFahr is minimal on purpose.** That is why it has no `switch` or `case`, no bitwise operators, no `const` and no generics. Fahr
-adds such things on top, along with what microFahr left for Fahr: `gc` and `ngc`, overflow modes, loops that must end, inline `lang`
+adds most such things on top, along with what microFahr left for Fahr: `gc` and `ngc`, overflow modes, loops that must end, inline `lang`
 blocks, hot reload, modules and, later, threads. How each addition looks and what it means is open. ENOUGH!, the
 planned engine, is to be written in Fahr.
 
@@ -60,21 +61,22 @@ the same definitions.
 | The checker's rules: ranges, `Undefined`, borrows | Kept, and stated in HOL as microFahr's plan step 4 |
 | 86 reference pages, checked by `tests/check_reference.py` | The base of Fahr's reference, with pages added |
 | Life, the fire, `sum_to`, `count` | Test programs from day one |
-| `mfc`, C built with CompCert | A base for Fahr's first compiler, or a second implementation to compare against, as [5](#5-the-compiler) decides |
+| `mfc`, C built with CompCert | A base for Fahr's first compiler, or a second implementation to compare against, as [6](#6-the-compiler) decides |
 
-**Where a `.mfahr` program is not yet Fahr.** Two decided rules make a valid `.mfahr` file invalid Fahr as it stands: every
-function needs `gc` or `ngc`, and a loop not proved to end is an error. The rest is open:
+**Where a `.mfahr` program is not yet Fahr.** Three decided rules make a valid `.mfahr` file invalid Fahr as it stands: every
+function needs `gc` or `ngc`, every integer type needs its overflow mode, and a loop not proved to end is an error. In full:
 
 | microFahr | In Fahr |
 |---|---|
 | Functions have no `gc` or `ngc` | Decided: every function must have one |
 | `while (go) { ... }` is allowed | Decided: a loop not proved to end is an error, unless `unbound` |
-| `-` continues a name, `my-value` | Open |
-| Recursion refused | Open: bounded recursion may return |
-| A plain signed type spreads `Undefined`, a plain unsigned one must be proved not to wrap | Open: which overflow mode a type has when none is written |
+| `-` continues a name, `my-value` | Decided: the same, [names](#names-and-returns) |
+| Recursion refused | Decided: refused unless enabled, [recursion](#recursion) |
+| A plain signed type spreads `Undefined`, a plain unsigned one must be proved not to wrap | Decided: every integer type has its [overflow mode](#overflow-modes) written. `panic` does both of these |
+| Arithmetic wraps if either operand is `modulo` | Decided: the [destination's mode](#overflow-modes) decides |
 
 Open: whether these breaks are the only ones allowed, and whether a tool applies them, such as one adding `ngc` to each
-function and a `decreases` or `unbound` to each loop the compiler cannot see ends.
+function, `panic` to each integer type without a mode, and a `decreases` or `unbound` to each loop the compiler cannot see ends.
 
 ### Number widths
 
@@ -150,7 +152,6 @@ two to a byte.
 | **Assignment and passing:** copy the digits, or move them | Copy on `=`, borrow with `read` and `edit`, so a value freed at the end of its scope has one owner |
 | **`inff` with different precisions,** as in `inff20 + inff100` | `as` is written, as for any two types |
 | **`inff` `as` a float** | Rounds to nearest; past the float's range, infinity, or the target's mode where it has one |
-| **The cast when the target's mode is not written** | Follows [the mode when none is written](#small-syntax-questions) |
 | **Literals** for `infi`, `inff`, `i4` and `u4` | |
 | **A limit on growth,** so one value cannot take all memory | |
 | **How a reader sees the cost:** the compiler warns on `infi` and `inff` in a loop, or nothing | |
@@ -240,17 +241,18 @@ u8 y = x with #3 = 1;    // a copy of x with bit 3 set
 | | Operators |
 |---|---|
 | 1 | `x#n`, `x##n`, postfix |
-| 2 | Unary `!`, `~`, `-` |
+| 2 | Unary `!`, `~`, `-`, then `as` |
 | 3 | `*`, `/`, `%` |
 | 4 | `+`, `-` |
 | 5 | `<<`, `>>`, `<<\|`, `\|>>` |
 | 6 | `&&`, bitwise and |
 | 7 | `^` |
 | 8 | `\|\|`, bitwise or |
-| 9 | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| 9 | `==`, `!=`, `<`, `<=`, `>`, `>=`, `is`, `in`, which do not chain; then `not` |
 | 10 | `&`, logical and |
 | 11 | `\|`, logical or |
-| 12 | `?:` |
+| 12 | `implies`, then `iff` |
+| 13 | `?:`, which chains to the right |
 
 So `x && 1 == 0` is `(x && 1) == 0`, where C reads it as `x && (1 == 0)`.
 
@@ -288,8 +290,8 @@ that does not say so.
 ```
 outer: for (i64 i = 0; i < n; i++) {
     for (i64 j = 0; j < m; j++) {
-        if (a[i][j] == 0) continue outer;
-        if (a[i][j] < 0) break outer;
+        if (a[i][j] == 0) { continue outer; }
+        if (a[i][j] < 0) { break outer; }
     }
 }
 ```
@@ -546,6 +548,7 @@ Fahr's style.
 - **It lists only what differs** from the defaults.
 - **Each option is stated once.** A second statement of an option is an error.
 - **Comments work** as in Fahr.
+- **An option that can differ between files** ends in `all;` for the whole project, or `file { ... }` for the files listed.
 - **It is where the project says** whether it allows `gc`, `ngc` or both, and which libraries it allows, such as whether an `ngc`
   library may be used in a `gc` project.
 
@@ -828,15 +831,15 @@ fast, stays in the channel between them, and the channel's interface is where th
 This sits between [3](#3-threads)'s level 1, messages, and level 3, handing blocks over.
 
 ```
-chan<i64> jobs = channel();
-chan<i64> done = channel();
-thread w = spawn worker(jobs, done);
+chan<i64> jobs = channel(16);
+chan<i64> done = channel(16);
+thread<void> w = spawn worker(jobs, done);
 jobs.send(42);
 i64 r = done.recv();
 join(w);
 ```
 
-`recv` blocks.
+`recv` blocks. **`spawn` starts a named function** (decided 2026-12-02), so everything a thread gets is in the call.
 
 **The thread theorem rules out the two most common problems, races and deadlocks.**
 
@@ -849,7 +852,7 @@ join(w);
 ```
 protocol Job { send i64; recv i64; repeat; }
 chan<Job> c = channel(16);
-thread w = spawn worker(c.other());
+thread<void> w = spawn worker(c.other());
 c.send(42);
 i64 r = c.recv();
 ```
@@ -857,7 +860,43 @@ i64 r = c.recv();
 **A channel states its capacity,** and its memory is reserved from the grant when it is made, so a channel can never exhaust memory.
 A full channel makes `send` wait, and the protocol check covers that wait.
 
-**`join` returns a code:** 0 is success, -1 an undefined failure, and 2 and up are documented failures.
+**`channel()` has capacity 0** (decided 2026-12-02): it holds nothing, and `send` waits until the other side receives. `fahr.config` can give it
+another default:
+
+```
+default channel(1) all;         // for the whole project
+
+default channel(1) file {       // for the files listed
+    // files here
+}
+```
+
+**A large block is handed over, or shared to read** (decided 2026-12-02). Nothing is copied either way, and each block has at most one writer:
+
+- **Sending a block gives it away.** Using it after that is a compile error in the sender.
+- **`share()` makes a block read-only for good,** after which it can be sent to several threads and all of them can read it.
+
+```
+frames.send(frame);     // given away
+frame[0] = 1;           // compile error
+
+table.share();          // nobody can write to it now
+a.send(table);
+b.send(table);          // both can read it
+```
+
+Small values are copied.
+
+**`join` gives a result** (decided 2026-12-02, replacing a plain code). A thread's type says what its function returns, and `join` gives
+`result<T, i64>`: the value in `ok`, or a code in `err`, where -1 is an undefined failure and 2 and up are documented failures.
+
+```
+thread<panic i64> w = spawn sum(data);
+match (join(w)) {
+    ok(v) => print(v),
+    err(code) => print(code),
+}
+```
 
 **Async, and threads, both.** `async` and `await` are for I/O inside a thread, and threads are for parallel work. An `async`
 function gives a `future<T>`, and `await all(...)` is deterministic:
@@ -1050,7 +1089,7 @@ host at first, so it is trusted code until a proved one exists.
 ```
 http.serve(8080, handle)?;
 async response handle(read request r) {
-    if (r.path == "/") ret response.text("hi");
+    if (r.path == "/") { ret response.text("hi"); }
     ret response.status(404);
 }
 ```
@@ -1066,6 +1105,27 @@ access {
     net listen 8080;
 }
 ```
+
+### Windows, drawing and sound
+
+**Decided 2026-12-02.** Windows, drawing and sound are packages, added in [`libs { }`](#packages), and written in Fahr. The host does only what a
+program in a sandbox cannot do: open a window, show a frame, give the next input event, and take a block of sound samples.
+
+| Part | Where |
+|---|---|
+| Drawing | [fahrdraw](https://github.com/PUtils/fahrdraw) as a package: its encoder in Fahr, and its raster kernel, run through the `gpu` capability, or by FahrGPU's interpreter where there is no GPU |
+| Mixing, effects and synthesis | A package, in Fahr |
+| The window, its frames and its events | A package over the host's calls |
+
+So a picture and a sound are worked out the same on every platform, and a new platform has a few calls to provide.
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **The packages' names and functions** | |
+| **The sound format** the host takes, and how a program keeps ahead of it | Blocks of `i16` samples, two channels at 48000 a second, with a call that says how many are still waiting |
+| **More than one window,** and resizing | One to start with, as microFahr's host has |
 
 ### Changing a mode: `over`
 
@@ -1097,18 +1157,208 @@ bump(p);            // inside bump, p.x clamps as declared
 
 | Question | Recommendation |
 |---|---|
-| **How `over` meets the rule that an expression follows its destination's mode,** and mixed modes, which are [open](#1-what-fahr-adds-to-microfahr) | |
+| **`over` and the destination's mode:** the [destination decides](#overflow-modes), so an `over` on an operand matters only where there is no destination | As that rule says |
 | **A whole struct,** or only its integer fields | Only its integer fields, as a mode means nothing on the others |
 | **A second `over` on the same name in the same scope** | |
 | **`over` on a global, with threads** | |
 | **`over` before a declaration** | Only after, as any other use of a name |
 
+### Overflow modes
+
+**Decided 2026-12-02.** Every integer type has its overflow mode written: `modulo`, `clamp`, `panic`, `assertive` or `wassertive`.
+There is no default, and a type without a mode is a compile error.
+
+- **Everywhere:** variables, fields, parameters and return types, as the mode is part of the type.
+- **The destination decides.** An expression follows the mode of where it is written, whatever its operands' modes are. With no
+  destination, as in a comparison, the operands must share a mode, or it is a compile error.
+- **`panic` on an unsigned type** means its arithmetic is proved not to wrap, or it is a compile error, as microFahr's plain unsigned
+  types do now. On a signed type, overflow gives `Undefined`.
+- **A range type's mode is optional.** Without one, every write is proved to be in range. With one, the mode handles a value outside
+  the range, at the range's ends: `clamp` stops there, `modulo` wraps around the range, `assertive` stops the program, `wassertive` warns and wraps,
+  and `panic` is the same as no mode.
+- **After each operation.** Each `+`, `-`, `*`, `/` and `%` fits its own result, so with `clamp i16`, `30000 + 30000 - 30000` is 2767.
+  [`fahr.config`](#the-project-config) can apply the mode once instead, to the exact value of the whole expression, which makes it 30000:
+
+```
+express each;           // after each operation, the default
+express end all;        // once at the end, for the whole project
+
+express end file {      // once at the end, for the files listed
+    // files here
+}
+```
+
+  `modulo` gives the same either way for `+`, `-` and `*`.
+
+```
+clamp i16 add(clamp i16 a, modulo i16 b) {
+    ret a + b;                  // clamps: the return type's mode
+}
+
+if (a + b > 0) { }              // compile error: clamp and modulo, with no destination
+
+panic u8 sum = x + y;           // compile error unless proved to be at most 255
+
+i64 in 0..100 n = 50;           // every write proved
+clamp i64 in 0..100 hp = 50;
+hp = hp + 80;                   // 99, the last value in the range
+modulo i64 in 10..20 k = 19;
+k = k + 1;                      // 10
+```
+
+**A cast's mode is optional.** Without one, a value that does not fit follows the mode of where the result goes. With nowhere to take a mode from, as
+in a comparison, it is written:
+
+```
+clamp u8 a = big as u8;             // 255: a clamps
+clamp u8 b = big as modulo u8;      // wraps
+if (big as clamp u8 > 9) { }        // without clamp, a compile error
+```
+
+`infi`, `inff`, floats and `bool` have no mode. Other examples on this page leave the mode out to stay short; in a program it is written.
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **Steps inside an expression that goes to a range,** as in `n = n * 3 / 10` | With no mode, or `panic`, only the write has to be in range, and the steps have the type's own numbers, as in microFahr. With another mode, each step is fitted to the range. |
+| **A type argument's mode,** as in `list<i64>` | Written, as anywhere else: `list<clamp i16>` |
+| **The mode of an index, a shift's amount and a host call's argument,** which have no declared variable as destination | |
+
+### Loops and contracts
+
+**Decided 2026-12-02.**
+
+- **`unbound` is written in front of a loop,** as it is in front of `ret if`: `unbound while (running) { ... }`.
+- **The compiler, then the prover, shows that a loop ends.** The compiler accepts the shapes it recognises, such as a counting `for`.
+  Any other loop needs a `decreases`, which the prover checks, or `unbound`.
+- **Contracts are part of the grammar:** `requires`, `ensures`, `invariant` and `decreases`. The compiler reads them and checks their
+  types, as it does other code.
+
+```
+for (panic i64 i = 0; i < n; i = i + 1) { }     // the compiler sees that it ends
+
+while (lo < hi)
+    decreases hi - lo                           // the prover checks
+{ ... }
+
+unbound while (running) { frame(); }
+```
+
+**In `ensures`, `ret` is the function's result,** and so is `return`: `ensures ret * 2 <= n`.
+
+What else may be written inside a contract, such as `forall` and `exists`, is open.
+
+### Recursion
+
+**Decided 2026-12-02.** Recursion is off by default. A project enables it in [`fahr.config`](#the-project-config), for every function or only for
+those marked `recursive`:
+
+```
+recursion enable all all;           // every function, without `recursive`
+recursion enable all function;      // only functions marked `recursive`
+
+recursion enable file all {         // as the first, for the files listed
+    // files here
+}
+
+recursion enable file function {    // as the second, for the files listed
+    // files here
+}
+
+recursion disable;                  // none at all, the default
+```
+
+**A recursive function is treated as a loop.** It is bounded, with a `decreases` that shows it ends, or marked `unbound`.
+
+```
+recursive ngc panic i64 fact(i64 in 0..21 n)
+    decreases n
+{
+    ret if (n == 0) 1 else n * fact(n - 1);
+}
+```
+
+- **The compiler turns recursion into a loop** where that does not change what the program does.
+- **Bounded recursion that cannot become a loop needs a largest depth** that the compiler can work out, as a range type gives:
+  `fact(i64 in 0..21 n)` is at most 21 levels. Without one it is a compile error, since the stack is sized when the program is built.
+- **`unbound` recursion that cannot become a loop with fixed memory is a compile error,** as `ret 1 + walk(next);` is when it needs a
+  growing stack. So the stack still cannot run out.
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **Functions that call each other** | Every function in the cycle follows the same rules |
+| **Several `recursion` statements in one config,** such as both `file` forms, since each option is stated once | Both `file` forms allowed together, with no file in both |
+
+### The words in front of a function
+
+**Decided 2026-12-02.** `recursive`, `unbound`, `gc` or `ngc`, and the others come in any order, before the return type. `fahr.config` can
+restrict a project, or the files listed, to one order or a few.
+
+The statement's form is open. This one follows `cbit`, `recursion` and `default`, with `gc` standing for `gc` or `ngc`:
+
+```
+order (recursive unbound gc) all;                           // one order, for the whole project
+order (recursive unbound gc) (gc recursive unbound) all;    // either of two
+
+order (gc recursive unbound) file {                         // for the files listed
+    // files here
+}
+```
+
+### Generics
+
+**Decided 2026-12-02.**
+
+- **Type parameters come after the name,** in a definition as in a use: `struct Pair<A, B>`, `T max<T>(T a, T b)`.
+- **A call's types are worked out from its arguments,** or written: `max(a, b)` or `max<clamp i16>(a, b)`. They are written where the arguments do
+  not settle them.
+- **A bound is optional.** Without one, the body is checked for each type it is used with. With a trait as a bound, it is checked once, and a type that
+  does not implement the trait is refused at the call.
+- **Types only.** A generic takes no numbers, so an array's length comes from a label, or its memory from `alloc`.
+
+```
+struct Pair<A, B> {
+    A first;
+    B second;
+}
+
+ngc T max<T>(T a, T b) {                        // checked for each T used
+    ret if (a > b) a else b;
+}
+
+ngc f64 total<T : Shape>(read T[] xs) { ... }   // T implements Shape
+
+clamp i16 m = max(a, b);
+```
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **How a generic is compiled** | One copy per type, so no pointer hides in a type the compiler cannot see, which pointer maps need |
+| **Several bounds** on one type, and bounds that take types | `T : Shape + Named` |
+| **Proofs about a generic:** once for every type, or once per copy | Once where a trait bounds it and the trait has contracts, else once per copy |
+
+### Names and returns
+
+**Decided 2026-12-02.**
+
+- **`ret` and `return` are the same keyword in two spellings,** and both are valid wherever either is, in `spec` functions and
+  conditional returns too.
+- **`!` binds tightly and the word `not` loosely:** `!a == b` is `(!a) == b`, and `not a == b` is `not (a == b)`. In microFahr both are loose.
+- **`-` may continue a name,** as in microFahr: `my-value` is one name, and subtraction needs its spaces, `a - b`.
+- **There is no `const`.** [Labels](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) name constants, and
+  `const` is not reserved.
+
 ### Language
 
 | What | Decided | Where |
 |---|---|---|
-| **Overflow per variable** | Part of the type: `clamp i16 x` stays at its limit, `modulo i16 x` wraps, `panic i16 x` gives `Undefined`, `assertive i16 x` stops with an error, `wassertive i16 x` warns and wraps. An expression follows the mode of where it is written, so `a + b` going into a `clamp` clamps. Only `panic` reserves its lowest value and needs proof before use. Decided, not designed | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
-| **Loops must end** | A loop not proved to end is a compile error, unless marked `unbound`. A reachable `break` alone is not a reason; a counter moving towards a bound is. Some loops that end will be refused | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
+| **Overflow per variable** | Part of the type: `clamp i16 x` stays at its limit, `modulo i16 x` wraps, `panic i16 x` gives `Undefined`, `assertive i16 x` stops with an error, `wassertive i16 x` warns and wraps. An expression follows the mode of where it is written, so `a + b` going into a `clamp` clamps. Only `panic` on a signed type reserves its lowest value and needs proof before use. In detail: [overflow modes](#overflow-modes) | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
+| **Loops must end** | A loop not proved to end is a compile error, unless marked `unbound`. A reachable `break` alone is not a reason; a counter moving towards a bound is. Some loops that end will be refused. In detail: [loops and contracts](#loops-and-contracts) | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang nano { ... }`** | Inline nanoFahr, as C's `asm volatile`. No optimiser moves or removes it. It declares its registers and the variables it reads and writes. What comes out counts as unproved. No C blocks | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang fahrgpu { ... }`** | The second `lang`, for FahrGPU. Proposed, not decided: the block declares named kernels that the program loads and dispatches through the `gpu` capability, the channel's meaning is sequential, and what comes out is unproved unless Fahr proves the kernel race-free. The kernel text and channel calls are sketched in graphics.md | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
 | **Hot reload per function** | A function descriptor marks a function that can be replaced while the program runs. A config file, now [`fahr.config`](#the-project-config), can enable it for whole files, or forbid it. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT. The descriptor's name is open | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
@@ -1144,14 +1394,14 @@ Where Fahr changes one of them is open.
 | **`Undefined`** | A reserved value, the lowest of each signed type. Signed arithmetic spreads it with `cadd`, `csub` and `cmul`. A value must be proved before a condition, an index, a divisor or a host call: `is Undefined`, `else`, or `skip` |
 | **Range types** | `i64 in 0..100`: never `Undefined`, always in range. How a proof crosses a call or goes into memory. Every write is proved |
 | **Proof by the compiler** | An index not proved in range, a divisor not proved non-zero, and unsigned arithmetic not proved not to wrap are compile errors. Ranges learnt from C-style `for` and from conditions |
-| **`modulo`** | The first overflow mode, on unsigned types |
-| **Labels** | `@NAME (value)`, C's `#define` without its trap. No `const`, which may return |
+| **`modulo`** | The first overflow mode, on unsigned types. Changed in Fahr: [overflow modes](#overflow-modes) |
+| **Labels** | `@NAME (value)`, C's `#define` without its trap. No `const`, and none in [Fahr](#names-and-returns) |
 | **Loop invariants** | `invariant` and `decreases` between a loop's condition and its body, checked by HOL4 through `mfc --proofs` |
 | **Borrows** | `read` and `edit`, for the call only. Nothing is freed while borrowed |
 | **Manual allocation** | `alloc<T>(n)` gives `T[] *` or `Undefined`. A 15-bit generation; a block that reaches the top is retired, not wrapped |
 | **No implicit conversions** | `as` is always written. `and`, `or`, `not`; conditions are `bool` |
 | **Initial values** | Reading a variable with no value is a compile error |
-| **A stack that cannot run out** | Sized from the whole program, as recursion is refused |
+| **A stack that cannot run out** | Sized from the whole program, as recursion is refused. In Fahr, see [recursion](#recursion) |
 | **Hosts** | `host` declarations naming a capability. In Fahr they are declared in an `.ifahr`, and custom ones have dotted names: [host calls](#modules-and-host-calls) |
 
 ### Proofs in the program: in use, not decided
@@ -1159,7 +1409,8 @@ Where Fahr changes one of them is open.
 The prover's syntax is built in nanoFahr's prover and used by
 [`mfc --proofs`](https://github.com/PUtils/microFahr/blob/pr1nted/prover-in-mfc/docs/prover.md), but
 [prover.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/prover.md) says nothing in it is decided, and its surface syntax
-waits on Fahr's. So this is what exists, to be kept or changed when Fahr's syntax is designed:
+waits on Fahr's. `requires`, `ensures`, `invariant` and `decreases` are now [part of Fahr's grammar](#loops-and-contracts). The
+rest is what exists, to be kept or changed when Fahr's syntax is designed:
 
 | Written as | Meaning |
 |---|---|
@@ -1192,15 +1443,14 @@ Each needs a design: its syntax and its meaning.
 | **`many`** | Decided: [any number of arguments](#any-number-of-arguments), an array with its length, of one type or of any | How a `many` of any types is written, such as `many any xs`, and how the function matches each argument's type, perhaps a match on the type, which needs its own syntax; what the run-time type tag is, and how pointer maps see it; how a `many` parameter sits with `read` and `edit`, and whether an existing array can be passed into it |
 | **Bit operations** | Decided: [bit operations](#bit-operations) | How they meet the overflow modes and `Undefined` on signed types; shifts and rotates by the width or more; `^` to confirm |
 | **Reading a file under `cbit`** | Decided: `cbit` in [the project config](#the-project-config) | How a reader of a file knows which meanings are in force, since the file does not say. fahr-memory.md's rule that a config never changes what code means was about memory, and `cbit` does change it |
-| **Precedence, what is left** | Decided: [precedence](#bit-operations) | Where `with`, `=` on `x#n`, `implies`, `iff`, `==>`, `<==>` and the postfix `?` sit. How `\|>>` is told apart from `\|` followed by `>>`. Whether `?:` and the comparisons chain |
+| **Precedence, what is left** | Decided: [precedence](#bit-operations), and [`!` and `not`](#names-and-returns). The rest of the core's is in [the grammar](grammar.md#settled-by-writing-this-down) | Where `with` and the postfix `?` sit |
 | **`with` and the bit index** | Decided for `x#n` and `x##n`: [the bit index](#bit-operations) | Whether `x with ##n = v` exists, and whether `with` takes a `bool`, a bit as `0` or `1`, or both, as the examples use `x#3 = true` and `x with #3 = 1` |
 | **The call's fallback** | Decided: `foo(){i64 -1}`, on `Undefined`, `err` and `none` | How it is written with arguments, as in `foo(a, b){i64 -1}`; whether the type is needed; whether `is Undefined`, `else` and `skip` also count as handling it; whether the warning can be an error |
 | **The config's other statements** | Decided: `fahr.config` says which of `gc` and `ngc` are allowed, and which libraries, in [`libs { }`](#packages) | Their statement syntax. How hot reload, which [the roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) says a config file can enable per file or forbid, is written there. Whether fahr-memory.md's per-file restriction to `ngc` or `gc` only is in `fahr.config` too |
-| **`const`** | microFahr reserves it and says it may return | Whether it returns, typed, and what stays a label |
-| **The overflow modes in full** | The five modes are decided, not designed; a mode can be changed for a scope with [`over`](#changing-a-mode-over) | The mode when none is written, mixed modes, and which types each mode allows |
-| **`unbound`** | Decided as the marker for a loop meant to run forever, and on `ret if` to allow leaving out the `else` | Where it is written on a loop, and on which loops |
+| **The overflow modes, what is left** | Decided: [overflow modes](#overflow-modes), always written, and the destination decides; a mode can be changed for a scope with [`over`](#changing-a-mode-over) | On range types, type arguments, and places with no declared destination |
+| **Recursion, what is left** | Decided: [recursion](#recursion), off by default, enabled in `fahr.config`, bounded or `unbound`, with a known largest depth | Functions that call each other; several statements in one config |
 | **Overflow modes on wide integers** | [Number widths](#number-widths) and the five modes are decided | What each mode means for `i128`, `i256`, `u128` and `u256`, which are several words: where `panic`'s `Undefined` lives, and what `clamp` and `assertive` cost |
-| **Conversions between widths** | No implicit conversions, from microFahr; `as` is written | What `as` does between every pair of the new widths, integer and float, and how it meets the overflow modes |
+| **Conversions between widths** | No implicit conversions, from microFahr; `as` is written | Decided: [a cast's mode](#overflow-modes) is optional. What `as` does between every pair of the new widths, integer and float |
 | **Literals for the new types** | microFahr's [literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) cover its own types | How a 256-bit integer, an `f16` or an `f8p` constant is written, and what a literal that does not fit does |
 | **`f8p` overflow** | `f8p` has no infinity | What a result past ±448 gives, saturate, NaN or something else, and how that meets the overflow modes, which so far are integer modes |
 | **Methods and traits: use as a type** | Decided: [methods and traits](#methods-and-traits), with `impl`, `trait` and `self` | How a trait is used as a type or a bound, if at all |
@@ -1286,24 +1536,23 @@ lays out:
 
 | Question | Notes |
 |---|---|
-| **The channel's shared region** | What it allows: read-only, a hand-over, or writes under rules, within the theorem's one writer at a time |
+| **Shared blocks, what is left** | Decided: [handed over, or read-only](#threads-and-async). When a shared block is freed, under `ngc` and between threads |
 | **Handles across `gc` and `ngc`** | How a `thread` handle and a `chan` cross between the two |
-| **`join`'s code** | What 1 means; how a thread's result value is obtained, since `join` gives a code; whether the code should be a `result` or an enum, to match the rest of error handling |
-| **`spawn`** | Whether it can take a closure |
-| **`channel()` with no capacity** | Whether it is allowed, as the first example writes, now that a channel states its capacity |
-| **Async descriptors** | The order of `wait` or `err`, `async`, `gc` or `ngc`, `throws(...)` and `nondet`; how `async` meets the rule that loops must end |
+| **`join`'s code** | Decided: [a `result`](#threads-and-async). What the code 1 means, if anything |
+| **`spawn` with a block** | Not now, as [closures](#4-types-beyond-microfahr) are not designed |
+| **Async descriptors** | Decided: [any order](#the-words-in-front-of-a-function). Whether `throws(...)` is one of those words or comes after the parameters; how `async` meets the rule that loops must end |
 | **Futures** | What runs them inside a thread; what happens to a future that is never awaited; with `await all`, which throw wins |
 
 ### 4. Types beyond microFahr
 
-**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!. **Apart from number types, methods, strings, lists, maps and error handling, none of these is decided.** The options are
+**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!. **Apart from number types, generics, methods, strings, lists, maps and error handling, none of these is decided.** The options are
 what has come up so far; others may be chosen.
 
 | Feature | Options | Recommendation |
 |---|---|---|
 | **Structs** | microFahr's, inline, as values; with struct literals; with more | Keep microFahr's, which Fahr extends anyway |
 | **Methods** | Decided: [methods and traits](#methods-and-traits), minimal and optional | |
-| **Generics** | None, with labels for the rest; one copy per type, with constraints; one shared copy | One copy per type, so no pointer hides in a type the compiler cannot see, which pointer maps need. `alloc<T>`, `index<nodes>`, `list<T>` and `map<K,V>` already need something like it, as built-ins. Not first |
+| **Generics** | Decided: [generics](#generics), after the name, worked out or written, with optional bounds, and types only | |
 | **Error handling** | Decided: [errors](#errors), `result<T, E>` and `option<T>` with `match`, `?` and the call's fallback, and exceptions too, with `try`, `catch` and `throw`. `Undefined` stays for arithmetic | |
 | **Strings** | Decided: [strings](#strings), `str` in UTF-8, other encodings at the edges, and C strings as arrays of `i8` | |
 | **Lists and maps** | Decided: [lists and maps](#lists-and-maps), built in | |
@@ -1353,8 +1602,7 @@ from `mfc` since Fahr extends microFahr, and tested against an interpreter deriv
 
 | Question | Options | Recommendation |
 |---|---|---|
-| Are contracts syntax? | Items beside the code, as `mfc` takes them out before lexing; or part of Fahr's grammar | Part of the grammar, in a form still to be designed |
-| Who proves a loop ends? | The compiler only, for shapes it knows; the prover for the rest | Both. The compiler proves C-style `for` and what it recognises; anything else needs a `decreases`, checked by the prover, or `unbound` |
+| What a contract can say | Decided: contracts are [part of the grammar](#loops-and-contracts). The expressions allowed in one, and the name of a function's result | |
 | Does building need HOL4? | Always; only when a proof changed, with a stored certificate; never, proofs as a separate step | Only when a proof changed. Otherwise a programmer without HOL4 cannot build a program whose loops need the prover |
 | Do proved facts drop checks? | No; yes, as prover.md's `count` drops its `Undefined` check | Yes, and the build says which checks were dropped on what |
 
@@ -1364,22 +1612,18 @@ All are open, and must be answered before the grammar is written down. None bloc
 
 | Question | Why it comes up |
 |---|---|
-| `ret` or `return` | microFahr uses `ret`. The prover's `spec` functions use `return` |
 | `&` taking an address | `&` is logical and, as decided under [bit operations](#bit-operations), and microFahr also uses it to take a global's address. Whether both stay depends on pointer syntax, [2h](#2-memory) |
-| `-` inside names | In microFahr `my-value` is one name, so `a - b` needs its spaces |
-| The overflow mode when none is written | microFahr's plain signed type acts as `panic`, and its plain unsigned type must be proved not to wrap, which is none of the five modes |
-| Mixed modes | The roadmap says an expression follows its destination. microFahr's `modulo` also wraps if either operand is `modulo` |
 | Hot reload's descriptor | Its name is not chosen |
 | The compiler's name | Not chosen |
 
 ## Order
 
 1. **Fahr extends microFahr.** Decided 2026-11-22.
-2. **Design the core:** the [small syntax questions](#small-syntax-questions), the additions in [1](#1-what-fahr-adds-to-microfahr)
-   (`const`, the overflow modes in detail, and what follows from the number widths, bit operations and sum types),
-   and contracts as syntax.
-3. **Write down the grammar of the core** from those decisions: microFahr plus `gc` and `ngc`, the overflow modes, loops that
-   must end, and what step 2 adds.
+2. **Design the core.** Decided 2026-12-02: [overflow modes](#overflow-modes), [loops and contracts](#loops-and-contracts),
+   [recursion](#recursion), and [names and returns](#names-and-returns). What those sections leave open, and what follows from
+   the number widths, bit operations and sum types, is settled as the grammar is written.
+3. **Write down the grammar of the core.** Done, first version: [the grammar](grammar.md), checked against its examples and against Life, the fire,
+   `sum_to` and `count_low` written in Fahr.
 4. **Define that core in HOL4,** starting from `slice`, with an interpreter for tests, and the reference pages as statements about
    it. microFahr's proof plan step 3, for Fahr.
 5. **Memory:** decide 2a and pointer syntax, then the measurements fahr-memory.md lists first are made, with `mfc`

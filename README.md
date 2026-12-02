@@ -1,6 +1,6 @@
 <h1><img src="docs/logo/fahr.svg" alt="Fahr" height="64"></h1>
 
-**Status: design only. There is no compiler and no specification yet.**
+**Status: design only. There is a first version of the core's grammar, and no compiler yet.**
 
 Fahr is the language planned above [nanoFahr](https://github.com/PUtils/nanoFahr), a sandboxed VM proved in HOL4, and above
 [microFahr](https://github.com/PUtils/microFahr), its first thin slice. A Fahr program runs inside nanoFahr's sandbox, so a bug in
@@ -10,6 +10,7 @@ to its code.
 Fahr source files end in `.fahr`, and what a file imports in `.ifahr`.
 
 - [The design](docs/design.md): what is decided, and what is still open.
+- [The core's grammar](docs/grammar.md), checked against its examples and [four programs](examples).
 - [The reference map](docs/reference/README.md): the pages Fahr's reference will have.
 - [Defaults](docs/default.md): every option of `fahr.config`, and its default.
 - [nanoFahr's roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), where most of it was decided.

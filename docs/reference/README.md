@@ -2,16 +2,16 @@
 
 **Status: a map, 2026-11-22. No page is written yet.** It lists the pages Fahr's reference will have, and where each stands. Fahr
 [extends microFahr](../design.md#fahr-extends-microfahr), so most pages start as microFahr's. For what is decided and what is open,
-see [the design](../design.md).
+see [the design](../design.md). The core's rules are in [the grammar](../grammar.md).
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **From microFahr** | The page carries over unchanged, and links to microFahr's | 50 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 19 |
-| **Changed, open** | A microFahr page that may change, by a decision still open | 17 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 94 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 31 |
-| | Total | 211, of which 86 are microFahr's pages |
+| **From microFahr** | The page carries over unchanged, and links to microFahr's | 49 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 33 |
+| **Changed, open** | A microFahr page that may change, by a decision still open | 4 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 108 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 28 |
+| | Total | 222, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -24,21 +24,21 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [`i8`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i8.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
-| [`i16`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i16.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
-| [`i32`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i32.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
-| [`i64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i64.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
-| [`u8`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u8.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
-| [`u16`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u16.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
-| [`u32`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u32.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
-| [`u64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u64.md) | Changed, open | The overflow mode a plain type has when none is written is [open](../design.md#small-syntax-questions). microFahr's plain signed type acts as `panic`, its plain unsigned type must be proved not to wrap |
+| [`i8`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i8.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
+| [`i16`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i16.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
+| [`i32`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i32.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
+| [`i64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/i64.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
+| [`u8`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u8.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
+| [`u16`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u16.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
+| [`u32`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u32.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
+| [`u64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u64.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
 | [`f64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/f64.md) | From microFahr |  |
 | [`bool`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bool.md) | From microFahr |  |
 | [`void`](https://github.com/PUtils/microFahr/blob/main/docs/reference/void.md) | From microFahr |  |
 | [Arrays](https://github.com/PUtils/microFahr/blob/main/docs/reference/arrays.md) | From microFahr |  |
 | [`struct`](https://github.com/PUtils/microFahr/blob/main/docs/reference/struct.md) | From microFahr | Struct literals and methods are [open](../design.md#4-types-beyond-microfahr) |
 | [Pointers: `*`, `&`, `ptr`, `adr`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ptr.md) | Changed, open | Pointer syntax is [open](../design.md#2-memory), 2h. `&` also meets bitwise operators |
-| [Range types, `T in from..to`](https://github.com/PUtils/microFahr/blob/main/docs/reference/range.md) | From microFahr | How ranges meet modes other than `modulo` is open |
+| [Range types, `T in from..to`](https://github.com/PUtils/microFahr/blob/main/docs/reference/range.md) | Changed, decided | An [overflow mode](../design.md#overflow-modes) is optional: without one every write is proved in range, with one it handles a value outside, at the range's ends |
 | `i128` | New, decided | Signed 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `i256` | New, decided | Signed 256-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `u128` | New, decided | Unsigned 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
@@ -64,7 +64,7 @@ A new page is written once its feature is designed.
 | `list<T>` | New, decided | A built-in linked list, which `sort` and loops take as they take arrays. Its literal and method names are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | `map<K,V>` | New, decided | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Its methods are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | Function pointers | New, open | Calling a function chosen at runtime. [Types](../design.md#4-types-beyond-microfahr) |
-| Generics | New, open | One definition for many types, as `alloc<T>` already is. [Types](../design.md#4-types-beyond-microfahr) |
+| Generics | New, decided | `struct Pair<A, B>`, `T max<T>(T a, T b)`: types after the name, worked out at a call or written, with an optional trait as a bound. No numbers. Needs its page: [generics](../design.md#generics) |
 | Methods and traits | New, decided | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. Needs its page: [methods and traits](../design.md#methods-and-traits) |
 | `impl`, `trait`, `self` | New, decided | The keywords of methods and traits. Needs its page: [methods and traits](../design.md#methods-and-traits) |
 
@@ -72,7 +72,7 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. An expression follows the mode of where it is written; microFahr also wraps if either operand is `modulo`, which is [open](../design.md#small-syntax-questions) |
+| [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. The destination's mode decides, and microFahr's rule that one `modulo` operand wraps is gone: [overflow modes](../design.md#overflow-modes) |
 | `clamp` | New, open | Stays at its limit. Decided as a mode, not designed: [Language](../design.md#language) |
 | `panic` | New, open | Gives `Undefined`, which needs proof before use. Decided as a mode, not designed: [Language](../design.md#language) |
 | `assertive` | New, open | Stops with an error. Decided as a mode, not designed: [Language](../design.md#language) |
@@ -85,11 +85,11 @@ A new page is written once its feature is designed.
 |---|---|---|
 | [`host`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host.md) | Changed, decided | Declared in an `.ifahr` and imported like any module. A custom call has a dotted name, `= "acme.db.query"`, native or sandboxed; built-in ones keep their numbers. Only copied values cross. Needs its page: [host calls](../design.md#modules-and-host-calls) |
 | [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). Whether an initial value may call a function is [open](../design.md#2-memory) |
-| [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | Changed, decided | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls). How it is written where used, and what stays a label if `const` returns, are open |
+| [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | Changed, decided | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls). How it is written where used is open |
 | [`if`, `else`](https://github.com/PUtils/microFahr/blob/main/docs/reference/if.md) | From microFahr |  |
 | [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
 | [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
-| [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, open | `ret` or `return` is [open](../design.md#small-syntax-questions) |
+| [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, decided | `return` is a second spelling, valid wherever `ret` is: [names and returns](../design.md#names-and-returns) |
 | `ret if` | New, decided | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
 | A call's fallback | New, decided | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`. With arguments, and whether the type is needed, are open. Needs its page: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
 | [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | Changed, decided | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
@@ -103,7 +103,7 @@ A new page is written once its feature is designed.
 | [`Undefined`](https://github.com/PUtils/microFahr/blob/main/docs/reference/undefined.md) | From microFahr |  |
 | [`true`, `false`](https://github.com/PUtils/microFahr/blob/main/docs/reference/true-false.md) | From microFahr |  |
 | [`gc`, `ngc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/gc-ngc.md) | Changed, decided | Reserved in microFahr. Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
-| [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, open | Reserved in microFahr. Whether it returns is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, decided | Not in Fahr, and not reserved: [labels](../design.md#names-and-returns) name constants |
 | `switch` | New, decided | Chooses by a value of any standard type that is not a structure, `str` and floats included, with NaN and `-0.0` as cases of their own. Cases as `case 0: { ... }` or `case 200 => ...`, a warning if mixed. A bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
 | `case` | New, decided | One or more values, `case 0, 2, 4:`, or a range, `case 10..19:`. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
 | `default`, `else` in a switch | New, decided | Optional, and either one: `else { ... }` stands for `default:`, and both in one switch is a compile error. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
@@ -115,7 +115,8 @@ A new page is written once its feature is designed.
 | `throws` | New, decided | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`. Its form for several types is open. Needs its page: [errors](../design.md#errors) |
 | `many` | New, decided | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Arguments of any types carry their type at run time; how that is written is open. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
 | `for (T x in xs)` | New, open | A loop over elements. Decided for a `str`'s code points, `for (u32 c in s)`; its form for lists, arrays and maps, and how it reads beside `in` as a range test, are [open](../design.md#1-what-fahr-adds-to-microfahr) |
-| `unbound` | New, open | Marks a loop meant to run forever, and lets `ret if` leave out its `else`. Decided as a marker; where it is written on a loop is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `unbound` | New, decided | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`. Needs its page: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
+| `recursive` | New, decided | Marks a function that may call itself, where `fahr.config` asks for the mark. Needs its page: [recursion](../design.md#recursion) |
 | `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
 | `lang fahrgpu` | New, open | Kernels for FahrGPU, loaded and dispatched by the program. Proposed: [Language](../design.md#language) |
 | The hot-reload descriptor | New, open | Marks a function that can be replaced while the program runs. Decided in outline, name open: [Language](../design.md#language) |
@@ -124,7 +125,7 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [`as`, and casts](https://github.com/PUtils/microFahr/blob/main/docs/reference/as.md) | Changed, open | To a signed type it gives `Undefined` if the value does not fit; how that meets the overflow modes is open |
+| [`as`, and casts](https://github.com/PUtils/microFahr/blob/main/docs/reference/as.md) | Changed, decided | A value that does not fit follows the mode written in the cast, or else the mode of where the result goes: [overflow modes](../design.md#overflow-modes) |
 | [`+` addition](https://github.com/PUtils/microFahr/blob/main/docs/reference/add.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
 | [`-` subtraction](https://github.com/PUtils/microFahr/blob/main/docs/reference/subtract.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
 | [`*` multiplication](https://github.com/PUtils/microFahr/blob/main/docs/reference/multiply.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
@@ -140,10 +141,10 @@ A new page is written once its feature is designed.
 | [`++`, `--`](https://github.com/PUtils/microFahr/blob/main/docs/reference/increment.md) | Changed, decided | As `+` and `-`: [Language](../design.md#language) |
 | [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, decided | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). How the option is given is open, and so is `&` taking an address, [2h](../design.md#2-memory) |
 | [`or`, `\|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, decided | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations). How the option is given is open |
-| [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | From microFahr | Stays logical not. Bitwise not is `~`: [bit operations](../design.md#bit-operations) |
+| [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | Changed, decided | `!` binds tightly and `not` loosely: [names and returns](../design.md#names-and-returns). Bitwise not is `~` |
 | [`.` field and `.len`](https://github.com/PUtils/microFahr/blob/main/docs/reference/member.md) | From microFahr |  |
 | [`[]` index](https://github.com/PUtils/microFahr/blob/main/docs/reference/index-operator.md) | From microFahr |  |
-| [`()` call and grouping](https://github.com/PUtils/microFahr/blob/main/docs/reference/call.md) | Changed, open | microFahr refuses recursion; bounded recursion may return, [open](../design.md#fahr-extends-microfahr) |
+| [`()` call and grouping](https://github.com/PUtils/microFahr/blob/main/docs/reference/call.md) | Changed, decided | Recursion is refused unless `fahr.config` enables it, and is then bounded or `unbound`: [recursion](../design.md#recursion) |
 | [`^`, `<<`, `>>`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bitwise.md) | Changed, decided | Not in microFahr, which is minimal on purpose. In Fahr, `<<` and `>>` shift as in C, and `^` is xor as in C, to confirm: [bit operations](../design.md#bit-operations) |
 | `&&`, `\|\|` | New, decided | Bitwise and and or, the reverse of C. Needs its page: [bit operations](../design.md#bit-operations) |
 | `<<\|`, `\|>>` | New, decided | Rotate left and right. Needs its page: [bit operations](../design.md#bit-operations) |
@@ -203,8 +204,8 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `requires`, `ensures` | New, open | A function's contract. In use through `mfc --proofs`, not decided: [Proofs](../design.md#proofs-in-the-program-in-use-not-decided), [the prover's place](../design.md#7-the-provers-place-in-the-language) |
-| `invariant`, `decreases` | New, open | What a loop keeps, and what makes it end. In use through `mfc --proofs`, not decided: [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
+| `requires`, `ensures` | New, decided | A function's contract, part of the grammar. Needs its page: [loops and contracts](../design.md#loops-and-contracts) |
+| `invariant`, `decreases` | New, decided | What a loop keeps, and what makes a loop or a recursive function end. Part of the grammar. Needs its page: [loops and contracts](../design.md#loops-and-contracts) |
 | `spec` | New, open | A definition, a pure function that runs. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
 | `theorem` | New, open | A claim and its proof. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
 | `example` | New, open | A checked example. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
@@ -215,6 +216,10 @@ A new page is written once its feature is designed.
 | Entry | Status | In Fahr |
 |---|---|---|
 | `fahr.config` | New, decided | Optional instructions for the compiler, at the project's root, listing only what differs from [the defaults](../default.md). Needs its page: [the project config](../design.md#the-project-config) |
+| `recursion` | New, decided | The statement in `fahr.config` that enables recursion, for every function or those marked `recursive`, in the project or the files listed. Off by default. Needs its page: [recursion](../design.md#recursion) |
+| `default` in `fahr.config` | New, decided | `default channel(1) all;` sets the capacity of `channel()`. Needs its page: [threads](../design.md#threads-and-async) |
+| `express` | New, decided | The statement in `fahr.config` that says whether an overflow mode applies after each operation, the default, or once at the end. Needs its page: [overflow modes](../design.md#overflow-modes) |
+| The order of a function's words | New, open | Any order, unless `fahr.config` restricts it, which is decided. The statement's form is [open](../design.md#the-words-in-front-of-a-function) |
 | `access` | New, decided | The block in `fahr.config` stating the paths and addresses a project needs; the host then grants those or fewer. Its full syntax is open. Needs its page: [access](../design.md#files-networking-and-access) |
 | `cbit` | New, decided | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
 | Memory and library options | New, open | Whether the project allows `gc`, `ngc` or both, and which libraries. Libraries go in [`libs { }`](../design.md#packages); the memory statements are [open](../design.md#1-what-fahr-adds-to-microfahr) |
@@ -239,11 +244,11 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `spawn` | New, decided | Starts a thread, its own nanoFahr instance: `thread w = spawn worker(jobs, done);`. Whether it takes a closure is open. Needs its page: [threads](../design.md#threads-and-async) |
-| `thread` | New, decided | A running thread's handle. How it crosses `gc` and `ngc` is open. Needs its page: [threads](../design.md#threads-and-async) |
-| `chan` | New, decided | `chan<T>` or `chan<Protocol>`, a channel between threads, made by `channel(16)` with its capacity reserved from the grant. `send` waits when it is full; `recv` blocks. What its shared region allows is [open](../design.md#3-threads). Needs its page: [threads](../design.md#threads-and-async) |
+| `spawn` | New, decided | Starts a thread, its own nanoFahr instance: `thread<void> w = spawn worker(jobs, done);`. It takes a named function. Needs its page: [threads](../design.md#threads-and-async) |
+| `thread` | New, decided | `thread<T>`, the handle of a running thread whose function returns `T`. How it crosses `gc` and `ngc` is open. Needs its page: [threads](../design.md#threads-and-async) |
+| `chan` | New, decided | `chan<T>` or `chan<Protocol>`, a channel between threads, made by `channel(16)` with its capacity reserved from the grant, or `channel()`, which holds nothing. `send` waits when it is full; `recv` blocks. A large block is handed over, or shared to read with `share()`. Needs its page: [threads](../design.md#threads-and-async) |
 | `protocol` | New, decided | A channel's session type, `protocol Job { send i64; recv i64; repeat; }`: who sends what, in which order. The compiler checks every thread follows it, so a program that compiles cannot deadlock on its channels. Needs its page: [threads](../design.md#threads-and-async) |
-| `join` | New, decided | Waits for a thread to end, and returns a code: 0 success, -1 an undefined failure, 2 and up documented failures. What 1 means, and how a result value is obtained, are [open](../design.md#3-threads). Needs its page: [threads](../design.md#threads-and-async) |
+| `join` | New, decided | Waits for a thread to end, and gives `result<T, i64>`: what its function returned, or a code, -1 for an undefined failure and 2 and up for documented ones. Needs its page: [threads](../design.md#threads-and-async) |
 | `async` | New, decided | A function that gives a `future<T>`, for I/O inside a thread. It must say `wait` or `err`. How it meets loops that must end is open. Needs its page: [async](../design.md#threads-and-async) |
 | `wait`, `err` on `async` | New, decided | `wait async` holds a throw until that future is awaited; `err async` brings it out at the next `await` of anything. A throw comes out only at an `await`. Needs its page: [async](../design.md#threads-and-async) |
 | `await` | New, decided | Waits for a future; `await all(...)` is deterministic. Needs its page: [async](../design.md#threads-and-async) |
@@ -266,7 +271,7 @@ A new page is written once its feature is designed.
 | [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, decided | Rust-like, so bit operations bind tighter than comparisons: [bit operations](../design.md#bit-operations). Where `with`, `implies`, `iff` and the postfix `?` sit is [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | [Proof](https://github.com/PUtils/microFahr/blob/main/docs/reference/proof.md) | From microFahr | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
 | [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
-| [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | Changed, open | Whether `-` may continue a name is [open](../design.md#small-syntax-questions) |
+| [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | From microFahr | `-` may continue a name, as there: [names and returns](../design.md#names-and-returns) |
 | [Literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) | Changed, open | Character literals, `c"..."` and escapes are [decided](../design.md#strings); literals for the new number types are [open](../design.md#1-what-fahr-adds-to-microfahr) |
 | [Comments](https://github.com/PUtils/microFahr/blob/main/docs/reference/comments.md) | From microFahr |  |
 | Character literals | New, decided | `'a'` is an ASCII character as a `u8`; a code point is written `u32 e = 'é';`. Needs its page: [strings](../design.md#strings) |
