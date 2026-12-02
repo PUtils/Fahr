@@ -44,7 +44,7 @@ end and `/* ... */` separate tokens and mean nothing else.
 
 **`>>` in types.** Where a type's arguments end, `>>` closes two of them, so `chan<Pair<A, B>>` needs no space.
 
-**Keywords:** `adr alloc and as assertive bool break clamp continue decreases edit else ensures f64 false for free gc global host if iff
+**Keywords:** `adr alloc and arena as assertive bool break clamp continue decreases edit else ensures exists f64 false for forall free gc global host if iff
 implies in invariant is modulo ngc not or over panic protocol ptr read recursive requires ret return skip spawn struct true unbound
 Undefined void wassertive while`, and the integer types. `free` is called like a function, and cannot be another name. `const` is not a keyword.
 
@@ -63,7 +63,8 @@ struct = "struct" TYPENAME [ type-params ] "{" { type NAME ";" } "}" ;
 global = "global" "{" { ( "gc" | "ngc" ) type NAME [ "=" expr ] ";" } "}" ;
 host = "host" type NAME "(" [ params ] ")" "=" INT ";" ;
 
-function = words type NAME [ type-params ] "(" [ params ] ")" { contract } block ;
+function = words type NAME [ type-params ] "(" ( [ params ] ")" | old-params ) { contract } block ;
+old-params = NAME { "," NAME } ")" param ";" { param ";" } ;
 words = word { word } ;
 word = "recursive" | "unbound" | "gc" | "ngc" ;
 params = param { "," param } ;
@@ -71,7 +72,7 @@ param = [ "read" | "edit" ] type NAME ;
 contract = ( "requires" | "ensures" | "decreases" ) expr ;
 
 type-params = "<" type-param { "," type-param } ">" ;
-type-param = TYPENAME [ ":" TYPENAME ] ;
+type-param = TYPENAME [ ":" TYPENAME { "+" TYPENAME } ] ;
 ```
 
 **The words in front of a function** come in any order. Each is written at most once, with exactly one of `gc` and `ngc`.
@@ -106,6 +107,28 @@ ngc unbound recursive void serve(panic i64 n) {
 }
 ```
 
+**`old-params`** are K&R parameters: the names in the parentheses, and then each one's declaration.
+
+```fahr
+ngc panic i64 clampTo(value, limit)
+    panic i64 value;
+    panic i64 limit;
+    requires limit >= 0
+{
+    ret if (value > limit) limit else value;
+}
+
+ngc f64 total<T : Shape + Named>(read T[] xs) {
+    ret sum(xs);
+}
+```
+
+```fahr-refused
+ngc panic i64 noDeclarations(value, limit) {
+    ret value;
+}
+```
+
 ```fahr-refused
 void noMemoryWord() { }
 ```
@@ -126,7 +149,8 @@ global {
 type = base-type { "[" [ expr ] "]" } { "*" | "ptr" } ;
 base-type = mode INTTYPE
           | [ mode ] INTTYPE "in" bound ".." bound
-          | "f64" | "bool" | "void"
+          | "f64" | "bool" | "void" | "arena"
+          | "ptr" "<" type ">"
           | TYPENAME [ type-args ] ;
 mode = "modulo" | "clamp" | "panic" | "assertive" | "wassertive" ;
 bound = "-" bound | INT | CHAR | "(" expr ")" ;
@@ -138,7 +162,29 @@ cast-type = [ mode ] INTTYPE | "f64" | TYPENAME ;
 An integer type has its mode, unless it is a range. A range's ends are only numbers or in parentheses, so that `i8 in 0..100[64]` is a range and
 then an array's length. An array's length is left out, `[]`, only in a `read` or `edit` parameter and behind a pointer.
 
-Pointers are written as in microFahr until [pointer syntax](design.md#2-memory) is decided.
+A [pointer](design.md#memory) is `T *` or `ptr<T>`, and `T ptr` is `T *` in words. An address is `&p`, `adr p`, or `pointer_to(p)`, which is an
+ordinary call. An `arena` is declared like any variable, given to `alloc` after the count, and emptied with `level.reset()`.
+
+```fahr
+struct Point {
+    panic i64 x;
+    ptr<Point> next;
+}
+
+global {
+    ngc arena level;
+    ngc Point origin;
+}
+
+ngc void pointers() {
+    Point * a = &origin;
+    ptr<Point> b = pointer_to(origin);
+    ptr<ptr<Point>> c = pointer_to(b);
+    ptr<Point[]> many = alloc<Point>(100, level) else { ret; };
+    many[0].x = a.x + b.x + (*c).x;
+    level.reset();
+}
+```
 
 ```fahr
 ngc void types(read panic u8[] text, clamp i64 in 0..100 hp, i8 in -100..101[64] samples) {
@@ -256,7 +302,8 @@ ngc void wrongPlace() {
 Loosest first. Each rule holds the next, tighter one.
 
 ```ebnf
-expr = equivalence [ "?" expr ":" expr ] ;
+expr = ( "forall" | "exists" ) "(" NAME "in" bit-or ".." bit-or ")" expr
+     | equivalence [ "?" expr ":" expr ] ;
 equivalence = implication [ ( "iff" | "<==>" ) implication ] ;
 implication = or [ ( "implies" | "==>" ) implication ] ;
 or = and { ( "or" | "|" ) and } ;
@@ -277,7 +324,7 @@ unary = ( "-" | "!" | "~" | "*" | "ptr" | "&" | "adr" ) unary
 postfix = primary { suffix } ;
 primary = INT | FLOAT | CHAR | STRING | "true" | "false" | "Undefined"
         | NAME [ call-args ]
-        | "alloc" "<" type ">" "(" expr ")"
+        | "alloc" "<" type ">" "(" expr [ "," NAME ] ")"
         | "spawn" NAME call-args
         | "(" expr ")"
         | return-word ;
@@ -294,6 +341,8 @@ call-args = [ type-args ] "(" [ expr { "," expr } ] ")" ;
 - **`as` binds tighter than arithmetic:** `a as clamp u16 + b` casts only `a`.
 - **`ret` as a value** is the function's result, and only in `ensures`.
 - **`f<T>(x)` is never a comparison,** since `T` is a type's name and cannot be compared.
+- **`forall` and `exists`** reach as far right as they can, and are only in [contracts](design.md#loops-and-contracts). After an operator they are in
+  parentheses. `old(x)` is written as a call.
 - **A bit index** is a number, a name, or in parentheses, so `x#i + 1` is `(x#i) + 1`.
 
 ```fahr
@@ -308,6 +357,17 @@ ngc bool expressions(modulo u8 x, modulo u8 y, bool a, bool b, panic i64 i) {
 
 ngc T max<T>(T a, T b) {
     ret if (a > b) a else b;
+}
+```
+
+```fahr
+ngc void clear(edit panic i64[] xs, panic i64 n)
+    requires 0 <= n and n <= xs.len
+    ensures forall (i in 0..n) xs[i] == 0
+    ensures n == 0 or (exists (i in 0..n) xs[i] == 0)
+    ensures forall (i in n..xs.len) forall (j in i..i + 1) xs[j] == old(xs[j])
+{
+    for (panic i64 i = 0; i < n; i++) { xs[i] = 0; }
 }
 ```
 

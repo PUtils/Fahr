@@ -7,10 +7,10 @@ see [the design](../design.md). The core's rules are in [the grammar](../grammar
 | Status | Meaning | Entries |
 |---|---|---|
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 49 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 33 |
-| **Changed, open** | A microFahr page that may change, by a decision still open | 4 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 108 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 28 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 34 |
+| **Changed, open** | A microFahr page that may change, by a decision still open | 3 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 110 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 26 |
 | | Total | 222, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -37,7 +37,7 @@ A new page is written once its feature is designed.
 | [`void`](https://github.com/PUtils/microFahr/blob/main/docs/reference/void.md) | From microFahr |  |
 | [Arrays](https://github.com/PUtils/microFahr/blob/main/docs/reference/arrays.md) | From microFahr |  |
 | [`struct`](https://github.com/PUtils/microFahr/blob/main/docs/reference/struct.md) | From microFahr | Struct literals and methods are [open](../design.md#4-types-beyond-microfahr) |
-| [Pointers: `*`, `&`, `ptr`, `adr`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ptr.md) | Changed, open | Pointer syntax is [open](../design.md#2-memory), 2h. `&` also meets bitwise operators |
+| [Pointers: `*`, `&`, `ptr`, `adr`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ptr.md) | Changed, decided | Both `T *` with `&` and `ptr<T>` with `pointer_to`: [memory](../design.md#memory) |
 | [Range types, `T in from..to`](https://github.com/PUtils/microFahr/blob/main/docs/reference/range.md) | Changed, decided | An [overflow mode](../design.md#overflow-modes) is optional: without one every write is proved in range, with one it handles a value outside, at the range's ends |
 | `i128` | New, decided | Signed 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `i256` | New, decided | Signed 256-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
@@ -84,7 +84,7 @@ A new page is written once its feature is designed.
 | Entry | Status | In Fahr |
 |---|---|---|
 | [`host`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host.md) | Changed, decided | Declared in an `.ifahr` and imported like any module. A custom call has a dotted name, `= "acme.db.query"`, native or sandboxed; built-in ones keep their numbers. Only copied values cross. Needs its page: [host calls](../design.md#modules-and-host-calls) |
-| [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). Whether an initial value may call a function is [open](../design.md#2-memory) |
+| [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). An initial value is a constant, as in microFahr. Its own name is restricted while it is [lent](../design.md#a-lent-global) |
 | [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | Changed, decided | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls). How it is written where used is open |
 | [`if`, `else`](https://github.com/PUtils/microFahr/blob/main/docs/reference/if.md) | From microFahr |  |
 | [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
@@ -96,7 +96,7 @@ A new page is written once its feature is designed.
 | [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | Changed, decided | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
 | `goto` | New, decided | `goto name;` to a label `name:`, forward or backward within one function. A backward `goto` is a loop and must end. Leaving a scope closes and frees as `break` does; jumping into a block is a compile error. Needs its page: [goto](../design.md#goto) |
 | [`skip`](https://github.com/PUtils/microFahr/blob/main/docs/reference/skip.md) | From microFahr |  |
-| [`read`](https://github.com/PUtils/microFahr/blob/main/docs/reference/read.md) | From microFahr | Whether a borrow may outlive its call is [open](../design.md#2-memory), 2c |
+| [`read`](https://github.com/PUtils/microFahr/blob/main/docs/reference/read.md) | From microFahr | A borrow never outlives its call: [memory](../design.md#memory) |
 | [`edit`](https://github.com/PUtils/microFahr/blob/main/docs/reference/edit.md) | From microFahr | As `read` |
 | [`in`, `..`](https://github.com/PUtils/microFahr/blob/main/docs/reference/in.md) | From microFahr |  |
 | [`is Undefined`](https://github.com/PUtils/microFahr/blob/main/docs/reference/is.md) | From microFahr |  |
@@ -139,7 +139,7 @@ A new page is written once its feature is designed.
 | [`>=` at least](https://github.com/PUtils/microFahr/blob/main/docs/reference/greater-equal.md) | From microFahr |  |
 | [`=` assignment](https://github.com/PUtils/microFahr/blob/main/docs/reference/assign.md) | From microFahr |  |
 | [`++`, `--`](https://github.com/PUtils/microFahr/blob/main/docs/reference/increment.md) | Changed, decided | As `+` and `-`: [Language](../design.md#language) |
-| [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, decided | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). How the option is given is open, and so is `&` taking an address, [2h](../design.md#2-memory) |
+| [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, decided | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). `&` in front of a value still takes its address: [memory](../design.md#memory) |
 | [`or`, `\|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, decided | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations). How the option is given is open |
 | [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | Changed, decided | `!` binds tightly and `not` loosely: [names and returns](../design.md#names-and-returns). Bitwise not is `~` |
 | [`.` field and `.len`](https://github.com/PUtils/microFahr/blob/main/docs/reference/member.md) | From microFahr |  |
@@ -196,9 +196,9 @@ A new page is written once its feature is designed.
 | `defrag()` | New, open | The programmer's call to compact memory, updating pointers. Recorded in [Memory](../design.md#memory); its form is open |
 | The fragmentation metric | New, open | How scattered free memory is, per node, for a program to read. Recorded in fahr-memory.md; its form is open |
 | `slreturn` | New, open | A return that places a value on the border between nodes. Recorded in [Memory](../design.md#memory); its form is open |
-| Arenas | New, open | Many values in one block, freed at once. [Memory](../design.md#2-memory) |
+| Arenas | New, decided | `arena level;`, `alloc<T>(n, level)` and `level.reset()`. [Memory](../design.md#memory) |
 | Index types | New, open | An index per array that carries a generation. [Memory](../design.md#2-memory) |
-| Pinning | New, open | Keeping a value from moving. [Memory](../design.md#2-memory) |
+| Pinning | New, decided | `pin(p)` and `unpin(p)`. [Memory](../design.md#memory) |
 
 ## Proofs
 

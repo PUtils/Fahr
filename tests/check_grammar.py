@@ -127,7 +127,7 @@ def mark_types(toks):
         # Type parameters follow a name being declared, which at the top level is every name with a < after it but a type's use.
         if depth == 0 and i + 1 < len(toks) and toks[i + 1][1] == "<":
             j = i + 2
-            while toks[j][0] == "NAME" and toks[j + 1][1] in (",", ":", ">"):
+            while toks[j][0] == "NAME" and toks[j + 1][1] in (",", ":", "+", ">"):
                 types.add(toks[j][1])
                 j += 2
     return [("TYPENAME" if k == "NAME" and t in types else k, t, n, j) for k, t, n, j in toks]
