@@ -1,6 +1,6 @@
 <h1><img src="../logo/fahr-mark.svg" alt="" height="32"> Fahr reference: the map</h1>
 
-**Status: a map, 2026-11-22. No page is written yet.** It lists the pages Fahr's reference will have, and where each stands. Fahr
+**Status: a map, 2026-12-03. No page is written yet.** It lists the pages Fahr's reference will have, and where each stands. Fahr
 [extends microFahr](../design.md#fahr-extends-microfahr), so most pages start as microFahr's. For what is decided and what is open,
 see [the design](../design.md). The core's rules are in [the grammar](../grammar.md).
 
@@ -8,10 +8,8 @@ see [the design](../design.md). The core's rules are in [the grammar](../grammar
 |---|---|---|
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 49 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 37 |
-| **Changed, open** | A microFahr page that may change, by a decision still open | 0 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 120 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 16 |
-| | Total | 222, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 135 |
+| | Total | 221, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -36,7 +34,7 @@ A new page is written once its feature is designed.
 | [`bool`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bool.md) | From microFahr |  |
 | [`void`](https://github.com/PUtils/microFahr/blob/main/docs/reference/void.md) | From microFahr |  |
 | [Arrays](https://github.com/PUtils/microFahr/blob/main/docs/reference/arrays.md) | From microFahr |  |
-| [`struct`](https://github.com/PUtils/microFahr/blob/main/docs/reference/struct.md) | From microFahr | Struct literals and methods are [open](../design.md#4-types-beyond-microfahr) |
+| [`struct`](https://github.com/PUtils/microFahr/blob/main/docs/reference/struct.md) | From microFahr | `ordered` keeps its order, and `lazy` allows `over` on all of it: [sizes](../design.md#sizes-bit-casts-and-no-unions). A literal is [still open](../design.md#what-is-still-open) |
 | [Pointers: `*`, `&`, `ptr`, `adr`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ptr.md) | Changed, decided | Both `T *` with `&` and `ptr<T>` with `pointer_to`: [memory](../design.md#memory) |
 | [Range types, `T in from..to`](https://github.com/PUtils/microFahr/blob/main/docs/reference/range.md) | Changed, decided | An [overflow mode](../design.md#overflow-modes) is optional: without one every write is proved in range, with one it handles a value outside, at the range's ends |
 | `i128` | New, decided | Signed 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
@@ -61,8 +59,8 @@ A new page is written once its feature is designed.
 | `option` | New, decided | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `str` | New, decided | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes. Needs its page: [strings](../design.md#strings) |
 | C strings | New, decided | An array of `i8` ending in 0, written `c"hello"`. Needs its page: [strings](../design.md#strings) |
-| `list<T>` | New, decided | A built-in linked list, which `sort` and loops take as they take arrays. Its literal and method names are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
-| `map<K,V>` | New, decided | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Its methods are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
+| `list<T>` | New, decided | A built-in linked list, which `sort` and loops take as they take arrays. Needs its page: [lists and maps](../design.md#lists-and-maps) |
+| `map<K,V>` | New, decided | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | Function pointers and closures | New, decided | `panic i64 fn(panic i64) f = (panic i64 x) => x + n;`. A closure keeps a copy of what it uses. [Methods and traits](../design.md#methods-and-traits) |
 | Generics | New, decided | `struct Pair<A, B>`, `T max<T>(T a, T b)`: types after the name, worked out at a call or written, with an optional trait as a bound. No numbers. Needs its page: [generics](../design.md#generics) |
 | Methods and traits | New, decided | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. Needs its page: [methods and traits](../design.md#methods-and-traits) |
@@ -77,7 +75,7 @@ A new page is written once its feature is designed.
 | `panic` | New, decided | Gives `Undefined` on a signed type, and is proved not to wrap on an unsigned one. [Overflow modes](../design.md#overflow-modes) |
 | `assertive` | New, decided | Stops with an error. [Overflow modes](../design.md#overflow-modes) |
 | `wassertive` | New, decided | Warns and wraps. [Overflow modes](../design.md#overflow-modes) |
-| `over` | New, decided | A keyword: `over(x, modulo);` changes a variable's or field's mode to the end of its scope, for the code written there only. How it meets mixed modes is open. Needs its page: [over](../design.md#changing-a-mode-over) |
+| `over` | New, decided | A keyword: `over(x, modulo);` changes a variable's or field's mode to the end of its scope, for the code written there only. Needs its page: [over](../design.md#changing-a-mode-over) |
 
 ## Keywords and statements
 
@@ -85,13 +83,13 @@ A new page is written once its feature is designed.
 |---|---|---|
 | [`host`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host.md) | Changed, decided | Declared in an `.ifahr` and imported like any module. A custom call has a dotted name, `= "acme.db.query"`, native or sandboxed; built-in ones keep their numbers. Only copied values cross. Needs its page: [host calls](../design.md#modules-and-host-calls) |
 | [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). An initial value is a constant, as in microFahr. Its own name is restricted while it is [lent](../design.md#a-lent-global) |
-| [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | Changed, decided | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls). How it is written where used is open |
+| [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | Changed, decided | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls) |
 | [`if`, `else`](https://github.com/PUtils/microFahr/blob/main/docs/reference/if.md) | From microFahr |  |
 | [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
 | [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
 | [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, decided | `return` is a second spelling, valid wherever `ret` is: [names and returns](../design.md#names-and-returns) |
 | `ret if` | New, decided | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
-| A call's fallback | New, decided | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`. With arguments, and whether the type is needed, are open. Needs its page: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
+| A call's fallback | New, decided | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
 | [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | Changed, decided | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
 | [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | Changed, decided | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
 | `goto` | New, decided | `goto name;` to a label `name:`, forward or backward within one function. A backward `goto` is a loop and must end. Leaving a scope closes and frees as `break` does; jumping into a block is a compile error. Needs its page: [goto](../design.md#goto) |
@@ -110,16 +108,16 @@ A new page is written once its feature is designed.
 | `fallthrough` | New, decided | At the end of a case, runs on into the next case's body, as in Go. Not in a switch used as a value. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
 | `match` | New, decided | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Gives a value, with no mixing of block and value arms; nested patterns, `some(circle c)`; guards, `circle c if (c.r > 10.0)`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
 | `?`, passing an error up | New, decided | Postfix: passes an `err` or a `none` up, or to the `catch` inside `try`. Only before `;`, `)`, `,`, `]` or `.`. Needs its page: [errors](../design.md#errors) |
-| `try`, `catch` | New, decided | Inside `try`, a `?` goes to the matching `catch`, with the error as a typed value, as in Swift. Several `catch` blocks are open. Needs its page: [errors](../design.md#errors) |
-| `throw` | New, decided | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed. What it can throw is open. Needs its page: [errors](../design.md#errors) |
-| `throws` | New, decided | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`. Its form for several types is open. Needs its page: [errors](../design.md#errors) |
-| `many` | New, decided | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Arguments of any types carry their type at run time; how that is written is open. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
+| `try`, `catch` | New, decided | Inside `try`, a `?` goes to the matching `catch`, with the error as a typed value, as in Swift. Needs its page: [errors](../design.md#errors) |
+| `throw` | New, decided | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed. Needs its page: [errors](../design.md#errors) |
+| `throws` | New, decided | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`. Needs its page: [errors](../design.md#errors) |
+| `many` | New, decided | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
 | `for (T x in xs)` | New, decided | A loop over the elements of a list, an array or a map, or the code points of a `str`. [Lists and maps](../design.md#lists-and-maps) |
 | `unbound` | New, decided | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`. Needs its page: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
 | `recursive` | New, decided | Marks a function that may call itself, where `fahr.config` asks for the mark. Needs its page: [recursion](../design.md#recursion) |
-| `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
-| `lang fahrgpu` | New, open | Kernels for FahrGPU, loaded and dispatched by the program. Proposed: [Language](../design.md#language) |
-| The hot-reload descriptor | New, open | Marks a function that can be replaced while the program runs. Decided in outline, name open: [Language](../design.md#language) |
+| `lang nano` | New, decided | Inline nanoFahr, as C's `asm volatile`, with what it reads and writes named in front. [Language](../design.md#language) |
+| `lang fahrgpu` | New, decided | Named kernels for FahrGPU, started by the program. [Language](../design.md#language) |
+| `hot` | New, decided | Marks a function that can be replaced while the program runs. [Language](../design.md#language) |
 
 ## Operators
 
@@ -140,7 +138,7 @@ A new page is written once its feature is designed.
 | [`=` assignment](https://github.com/PUtils/microFahr/blob/main/docs/reference/assign.md) | From microFahr |  |
 | [`++`, `--`](https://github.com/PUtils/microFahr/blob/main/docs/reference/increment.md) | Changed, decided | As `+` and `-`: [Language](../design.md#language) |
 | [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, decided | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). `&` in front of a value still takes its address: [memory](../design.md#memory) |
-| [`or`, `\|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, decided | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations). How the option is given is open |
+| [`or`, `\|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, decided | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations) |
 | [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | Changed, decided | `!` binds tightly and `not` loosely: [names and returns](../design.md#names-and-returns). Bitwise not is `~` |
 | [`.` field and `.len`](https://github.com/PUtils/microFahr/blob/main/docs/reference/member.md) | From microFahr |  |
 | [`[]` index](https://github.com/PUtils/microFahr/blob/main/docs/reference/index-operator.md) | From microFahr |  |
@@ -155,7 +153,7 @@ A new page is written once its feature is designed.
 | `?:` | New, decided | `c ? a : b`, as in C. Needs its page: [conditional values](../design.md#conditional-values-and-returns) |
 | `=>` | New, decided | Only in `match` and `switch` arms. Not implication, as `=>` sits too close to `>=`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
 | `<=>` | New, decided | Not used. Equivalence is `iff` or `<==>`, as `<=>` sits too close to `<=`: [implication](../design.md#implication-and-equivalence) |
-| `implies`, `==>` | New, decided | Implication, two spellings of the same operator. Where it sits in precedence is [open](../design.md#1-what-fahr-adds-to-microfahr). Needs its page: [implication](../design.md#implication-and-equivalence) |
+| `implies`, `==>` | New, decided | Implication, two spellings of the same operator. Needs its page: [implication](../design.md#implication-and-equivalence) |
 | `iff`, `<==>` | New, decided | Equivalence, two spellings of the same operator. Needs its page: [implication](../design.md#implication-and-equivalence) |
 
 ## Built in
@@ -165,18 +163,18 @@ A new page is written once its feature is designed.
 | `hash` | New, decided | Hashes any value, unkeyed, so its value can be stored. The method is always named: `hash("ada", xxh3)`, or `siphash`, `fnv1a`, `crc32`, `sha256`, `blake3`. [Lists and maps](../design.md#lists-and-maps) |
 | `decode`, `encode` | New, decided | Bytes in another encoding to a `str`, with a call-site fallback for invalid bytes, and back. Needs its page: [strings](../design.md#strings) |
 | Encodings | New, decided | Every encoding in the WHATWG Encoding Standard, named as identifiers: `utf8`, `utf16le`, `windows1252`, `shiftJis` and the rest. Needs its page: [strings](../design.md#strings) |
-| `file` | New, decided | A typed file handle, from `open(path, read)` or `open(path, "a")`, mode words or C's mode strings, with `write`, `readLine` and `close`. It closes itself at the end of its scope. The full set of words is open. Needs its page: [files](../design.md#files-networking-and-access) |
+| `file` | New, decided | A typed file handle, from `open(path, read)` or `open(path, "a")`, mode words or C's mode strings, with `write`, `readLine` and `close`. It closes itself at the end of its scope. Needs its page: [files](../design.md#files-networking-and-access) |
 | `readFile`, `writeFile` | New, decided | One-call helpers, giving a `result`, each with an async version such as `readFileAsync`. Needs its page: [files](../design.md#files-networking-and-access) |
 | Sockets and HTTP | New, decided | TCP and UDP sockets, an HTTP client with TLS from the host at first, and an HTTP server with one handler, `http.serve(8080, handle)`, as in Go. Needs its page: [networking](../design.md#files-networking-and-access) |
-| `pattern` | New, decided | A readable pattern instead of a regex, built from named pieces and `+`, checked at compile time, linear time: `pattern ip = num + "." + num ...`. Its pieces and captures are open. Needs its page: [strings](../design.md#strings) |
+| `pattern` | New, decided | A readable pattern instead of a regex, built from named pieces and `+`, checked at compile time, linear time: `pattern ip = num + "." + num ...`. Needs its page: [strings](../design.md#strings) |
 | `matches`, `findAll` | New, decided | Testing and finding a pattern in a `str`. Needs its page: [strings](../design.md#strings) |
-| `parse` | New, decided | A keyword: `lazy parse(s) { template }` reads text by a template that looks like it, with captures `${i64 age}`. JSON and XML templates match by structure. What a mismatch gives is open. Needs its page: [parse blocks](../design.md#parse-blocks) |
+| `parse` | New, decided | A keyword: `lazy parse(s) { template }` reads text by a template that looks like it, with captures `${i64 age}`. JSON and XML templates match by structure. Needs its page: [parse blocks](../design.md#parse-blocks) |
 | `strict`, `lazy` | New, decided | One of them, required in front of `parse`: whether whitespace counts. Needs its page: [parse blocks](../design.md#parse-blocks) |
 | `repeat` in a parse block | New, decided | `repeat(n, sep) { ... }`, `-1` for no limit; captures inside become lists. Needs its page: [parse blocks](../design.md#parse-blocks) |
 | `upper`, `lower`, `trim`, `padStart` | New, decided | Confirmed string methods, from JavaScript. Positions count code points. Needs its page: [strings](../design.md#strings) |
 | `replace`, `replaceFirst`, `replaceLast` | New, decided | Every match, the first, the last. Needs its page: [strings](../design.md#strings) |
-| `replaceIndex[n]` | New, decided | The `n`th match, written with brackets; `n` is positive only. Whether it counts from 0 or 1 is [open](../design.md#1-what-fahr-adds-to-microfahr). Needs its page: [strings](../design.md#strings) |
-| `keep` | New, decided | Copies a string out of its scope's arena under `ngc`, so it outlives the block. Which arena it copies into is open. Needs its page: [strings](../design.md#strings) |
+| `replaceIndex[n]` | New, decided | The `n`th match, written with brackets; `n` is positive only. Needs its page: [strings](../design.md#strings) |
+| `keep` | New, decided | Copies a string out of its scope's arena under `ngc`, so it outlives the block. Needs its page: [strings](../design.md#strings) |
 | More string methods | New, decided | `trimStart`, `trimEnd`, `padEnd`, `repeat`, `slice`, `at`, `split`, `join`, `indexOf`, `lastIndexOf`, `includes`, `startsWith`, `endsWith`, `toStr`. [Strings](../design.md#strings) |
 | `count()` on a `str` | New, decided | Its length in code points, beside `s.len` in bytes. Needs its page: [strings](../design.md#strings) |
 | `sort` | New, decided | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. Needs its page: [sort](../design.md#sort) |
@@ -193,11 +191,10 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `defrag()` | New, open | The programmer's call to compact memory, updating pointers. Recorded in [Memory](../design.md#memory); its form is open |
-| The fragmentation metric | New, open | How scattered free memory is, per node, for a program to read. Recorded in fahr-memory.md; its form is open |
-| `slreturn` | New, open | A return that places a value on the border between nodes. Recorded in [Memory](../design.md#memory); its form is open |
+| `defrag()` | New, decided | Packs all memory, or one arena. [Memory](../design.md#memory) |
+| `scatter()` | New, decided | How scattered the free memory is, from 0 to 1. [Memory](../design.md#memory) |
 | Arenas | New, decided | `arena level;`, `alloc<T>(n, level)` and `level.reset()`. [Memory](../design.md#memory) |
-| Index types | New, open | An index per array that carries a generation. [Memory](../design.md#2-memory) |
+| `index<xs>` | New, decided | An index that knows its array, and gives `Undefined` once its slot is freed. [Memory](../design.md#memory) |
 | Pinning | New, decided | `pin(p)` and `unpin(p)`. [Memory](../design.md#memory) |
 
 ## Proofs
@@ -206,10 +203,10 @@ A new page is written once its feature is designed.
 |---|---|---|
 | `requires`, `ensures` | New, decided | A function's contract, part of the grammar. Needs its page: [loops and contracts](../design.md#loops-and-contracts) |
 | `invariant`, `decreases` | New, decided | What a loop keeps, and what makes a loop or a recursive function end. Part of the grammar. Needs its page: [loops and contracts](../design.md#loops-and-contracts) |
-| `spec` | New, open | A definition, a pure function that runs. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
-| `theorem` | New, open | A claim and its proof. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
-| `example` | New, open | A checked example. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
-| `have`, `by` | New, open | One proof step and what it uses. [Proofs](../design.md#proofs-in-the-program-in-use-not-decided) |
+| `spec` | New, decided | A definition, a pure function that runs. [Proofs](../design.md#proofs-in-the-program) |
+| `theorem` | New, decided | A claim and its proof. [Proofs](../design.md#proofs-in-the-program) |
+| `example`, `assert` | New, decided | A checked example, and a claim in ordinary code. [Proofs](../design.md#proofs-in-the-program) |
+| `have`, `by` | New, decided | One proof step and what it uses. [Proofs](../design.md#proofs-in-the-program) |
 
 ## Project config
 
@@ -220,55 +217,55 @@ A new page is written once its feature is designed.
 | `default` in `fahr.config` | New, decided | `default channel(1) all;` sets the capacity of `channel()`. Needs its page: [threads](../design.md#threads-and-async) |
 | `express` | New, decided | The statement in `fahr.config` that says whether an overflow mode applies after each operation, the default, or once at the end. Needs its page: [overflow modes](../design.md#overflow-modes) |
 | The order of a function's words | New, decided | `order (recursive unbound gc) all;`. [The words in front of a function](../design.md#the-words-in-front-of-a-function) |
-| `access` | New, decided | The block in `fahr.config` stating the paths and addresses a project needs; the host then grants those or fewer. Its full syntax is open. Needs its page: [access](../design.md#files-networking-and-access) |
+| `access` | New, decided | The block in `fahr.config` stating the paths and addresses a project needs; the host then grants those or fewer. Needs its page: [access](../design.md#files-networking-and-access) |
 | `cbit` | New, decided | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
 | Memory and library options | New, decided | `memory ngc strict all;` and [`libs { }`](../design.md#packages). [Memory](../design.md#memory) |
 | `libs` | New, decided | The block in `fahr.config` that lists dependencies, from a folder or git first, with a lock file. Needs its page: [packages](../design.md#packages) |
-| `version` | New, decided | `geometry version "1.4.2";`, an exact version. Whether ranges such as `^1.2` are allowed is open. Needs its page: [packages](../design.md#packages) |
+| `version` | New, decided | `geometry version "1.4.2";`, an exact version. Needs its page: [packages](../design.md#packages) |
 | `latest` | New, decided | The newest version, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
 | `first` | New, decided | The earliest available version, for compatibility, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
 | `lock` | New, decided | Resolve `latest` or `first` at `frc update`, and pin it in the lock file. Needs its page: [packages](../design.md#packages) |
 | `build` in `libs` | New, decided | Resolve `latest` or `first` at every compile, which is not reproducible. Needs its page: [packages](../design.md#packages) |
-| Hot reload option | New, open | Enabling hot reload for files, or forbidding it. Its statement is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| Hot reload option | New, decided | `hot all;` or `hot file { }`. [Language](../design.md#language) |
 
 ## Modules
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `.ifahr` files | New, decided | The interface of a module, written by hand and checked against its `.fahr`. A name is public exactly when its `.ifahr` declares it. Whether one can cover several files is [open](../design.md#5-modules-and-ifahr). Needs its page: [modules](../design.md#modules-and-host-calls) |
-| `import` | New, decided | `import geometry;`, found along the paths in `fahr.config`, with dotted names for folders. Names stay qualified, or a list in braces brings some in; no `import *`. Cycles are [open](../design.md#5-modules-and-ifahr). Needs its page: [modules](../design.md#modules-and-host-calls) |
+| `.ifahr` files | New, decided | The interface of a module, written by hand and checked against its `.fahr`. A name is public exactly when its `.ifahr` declares it. Needs its page: [modules](../design.md#modules-and-host-calls) |
+| `import` | New, decided | `import geometry;`, found along the paths in `fahr.config`, with dotted names for folders. Names stay qualified, or a list in braces brings some in; no `import *`. Needs its page: [modules](../design.md#modules-and-host-calls) |
 | `as` in an import | New, decided | `import net.http as http;` renames a module. Needs its page: [modules](../design.md#modules-and-host-calls) |
-| Host call names | New, decided | Custom host calls are named with dots, `"acme.db.query"`, and built-in ones keep their small numbers. Where a name is mapped to its number is [open](../design.md#5-modules-and-ifahr). Needs its page: [host calls](../design.md#modules-and-host-calls) |
+| Host call names | New, decided | Custom host calls are named with dots, `"acme.db.query"`, and built-in ones keep their small numbers. Needs its page: [host calls](../design.md#modules-and-host-calls) |
 
 ## Threads
 
 | Entry | Status | In Fahr |
 |---|---|---|
 | `spawn` | New, decided | Starts a thread, its own nanoFahr instance: `thread<void> w = spawn worker(jobs, done);`. It takes a named function. Needs its page: [threads](../design.md#threads-and-async) |
-| `thread` | New, decided | `thread<T>`, the handle of a running thread whose function returns `T`. How it crosses `gc` and `ngc` is open. Needs its page: [threads](../design.md#threads-and-async) |
+| `thread` | New, decided | `thread<T>`, the handle of a running thread whose function returns `T`. Needs its page: [threads](../design.md#threads-and-async) |
 | `chan` | New, decided | `chan<T>` or `chan<Protocol>`, a channel between threads, made by `channel(16)` with its capacity reserved from the grant, or `channel()`, which holds nothing. `send` waits when it is full; `recv` blocks. A large block is handed over, or shared to read with `share()`. Needs its page: [threads](../design.md#threads-and-async) |
 | `protocol` | New, decided | A channel's session type, `protocol Job { send i64; recv i64; repeat; }`: who sends what, in which order. The compiler checks every thread follows it, so a program that compiles cannot deadlock on its channels. Needs its page: [threads](../design.md#threads-and-async) |
 | `join` | New, decided | Waits for a thread to end, and gives `result<T, i64>`: what its function returned, or a code, -1 for an undefined failure and 2 and up for documented ones. Needs its page: [threads](../design.md#threads-and-async) |
-| `async` | New, decided | A function that gives a `future<T>`, for I/O inside a thread. It must say `wait` or `err`. How it meets loops that must end is open. Needs its page: [async](../design.md#threads-and-async) |
+| `async` | New, decided | A function that gives a `future<T>`, for I/O inside a thread. It must say `wait` or `err`. Needs its page: [async](../design.md#threads-and-async) |
 | `wait`, `err` on `async` | New, decided | `wait async` holds a throw until that future is awaited; `err async` brings it out at the next `await` of anything. A throw comes out only at an `await`. Needs its page: [async](../design.md#threads-and-async) |
 | `await` | New, decided | Waits for a future; `await all(...)` is deterministic. Needs its page: [async](../design.md#threads-and-async) |
-| `future` | New, decided | `future<T>`, what an `async` call gives. What runs futures in a thread is open. Needs its page: [async](../design.md#threads-and-async) |
+| `future` | New, decided | `future<T>`, what an `async` call gives. Needs its page: [async](../design.md#threads-and-async) |
 | `race`, `select` | New, decided | Waiting on whichever finishes first. A function using one is `nondet`. Needs its page: [async](../design.md#threads-and-async) |
 | `nondet` | New, decided | Marks a function whose result can depend on timing. It spreads to callers and shows in the trust report. Needs its page: [async](../design.md#threads-and-async) |
-| Handing a block over | New, open | Moving memory between instances without a copy, level 3, which the channel's shared region steps towards. [Threads](../design.md#3-threads) |
+| Handing a block over | New, decided | Sending a block gives it away, with no copy. [Threads](../design.md#threads-and-async) |
 
 ## FahrGPU
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| The `gpu` capability | New, open | Creating buffers, uploading, loading and dispatching kernels, downloading and presenting. Sketched in graphics.md, not decided: [Language](../design.md#language) |
-| `kernel` | New, open | A kernel inside a `lang fahrgpu` block. Sketched in graphics.md, not decided |
+| `gpu` | New, decided | Creating buffers, starting kernels and getting results back. [Language](../design.md#language) |
+| `kernel` | New, decided | A kernel inside a `lang fahrgpu` block. [Language](../design.md#language) |
 
 ## Concepts
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, decided | Rust-like, so bit operations bind tighter than comparisons: [bit operations](../design.md#bit-operations). Where `with`, `implies`, `iff` and the postfix `?` sit is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| [Operator precedence](https://github.com/PUtils/microFahr/blob/main/docs/reference/operators.md) | Changed, decided | Rust-like, so bit operations bind tighter than comparisons: [bit operations](../design.md#bit-operations) |
 | [Proof](https://github.com/PUtils/microFahr/blob/main/docs/reference/proof.md) | From microFahr | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
 | [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
 | [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | From microFahr | `-` may continue a name, as there: [names and returns](../design.md#names-and-returns) |
@@ -279,7 +276,7 @@ A new page is written once its feature is designed.
 | `+` on `str` | New, decided | Joins two `str`, and only two `str`: `"a" + 1` is a compile error. Needs its page: [strings](../design.md#strings) |
 | Escapes | New, decided | `\n`, `\t`, `\"`, `\\`, `\u{1F600}`. Needs its page: [strings](../design.md#strings) |
 | Overflow modes | New, decided | How a mode is chosen and how an expression follows it. [Overflow modes](../design.md#overflow-modes) |
-| Hot reload | New, open | Replacing functions while a program runs. [Language](../design.md#language) |
+| Hot reload | New, decided | Replacing functions while a program runs. [Language](../design.md#language) |
 
 ## Host calls
 

@@ -1,6 +1,6 @@
 <h1><img src="docs/logo/fahr.svg" alt="Fahr" height="64"></h1>
 
-**Status: design. There is a first version of the core's grammar, the start of its meaning in HOL4, and no compiler yet.**
+**Status: designed. The language is decided but for a few questions, its meaning in HOL4 is begun, and there is no compiler yet.**
 
 Fahr is the language planned above [nanoFahr](https://github.com/PUtils/nanoFahr), a sandboxed VM proved in HOL4, and above
 [microFahr](https://github.com/PUtils/microFahr), its first thin slice. A Fahr program runs inside nanoFahr's sandbox, so a bug in

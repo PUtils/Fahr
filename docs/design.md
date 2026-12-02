@@ -1,9 +1,7 @@
 <h1><img src="logo/fahr-mark.svg" alt="" height="32"> Fahr</h1>
 
-**Status: design, 2026-12-02. Nothing here is built.** This page gathers what is already decided about Fahr, which so far is spread
-over nanoFahr's and microFahr's pages, and lists what is still open, in the order it needs deciding. The shape of a program in the core
-is in [the grammar](grammar.md). Nothing technical blocks
-starting. What is missing is a specification, and the decisions below.
+**Status: designed, 2026-12-03. The compiler is not built yet.** This page is what is decided about Fahr: its syntax, what it means, its library and its tools. The shape of a
+program is in [the grammar](grammar.md), and [the core's meaning](../hol) is being defined in HOL4. A few questions are [still open](#what-is-still-open).
 
 Links to nanoFahr go to its `main` branch. Links to microFahr's proof work go to its `pr1nted/prover-in-mfc` branch, where it is.
 
@@ -11,7 +9,7 @@ Links to nanoFahr go to its `main` branch. Links to microFahr's proof work go to
 
 **Fahr's syntax and semantics are designed, not derived.** This page lays out options, their costs and a recommendation, and a
 recommendation is input to a decision, not the decision. An item is under [Decided](#decided) only if it has been decided, here or
-on a page that records decisions. Every other syntax or semantics item is open.
+on a page that records decisions. Anything else is open.
 
 ## What Fahr is
 
@@ -20,7 +18,7 @@ The language above [nanoFahr](https://github.com/PUtils/nanoFahr). It compiles t
 
 **microFahr is minimal on purpose.** That is why it has no `switch` or `case`, no bitwise operators, no `const` and no generics. Fahr
 adds most such things on top, along with what microFahr left for Fahr: `gc` and `ngc`, overflow modes, loops that must end, inline `lang`
-blocks, hot reload, modules and, later, threads. How each addition looks and what it means is open. ENOUGH!, the
+blocks, hot reload, modules and threads. ENOUGH!, the
 planned engine, is to be written in Fahr.
 
 ## The rule
@@ -40,8 +38,7 @@ For Fahr this means two things:
 
 ## Decided
 
-Each row links to where it was decided. "Decided, not designed" means the rule is fixed and its details are not; the details are
-open.
+Each section says when it was decided.
 
 ### Fahr extends microFahr
 
@@ -128,6 +125,8 @@ modulo u8 y = 300;              // compile error
 | `floor` | The next whole number down |
 | `banker` | The nearest, and a half goes to the even one: 2.5 gives 2 |
 | `close` | The nearest, and a half goes away from 0, as learned in school: 2.5 gives 3 |
+| `zero` | The next whole number towards 0 |
+| `away` | The next whole number away from 0 |
 
 - **NaN going into an integer** gives 0 in `clamp` and `modulo`, `Undefined` in `panic`, and stops in `assertive`.
 - **An integer that a float cannot hold exactly** is rounded to the nearest, ties to even.
@@ -136,16 +135,13 @@ modulo u8 y = 300;              // compile error
 - **`sin`, `cos`, `exp`, `log` and the rest** are in the standard library, written in Fahr, and correctly rounded for `f32` and `f64`, so every machine gives
   the same bits.
 
-**Open:**
+**Said each time** (decided 2026-12-03):
 
-| Question | Recommendation |
-|---|---|
-| **`2.7 as i64`** with no `round` | Compile error: the way is always said |
-| **`round(x)` with no way named** | `close` |
-| **What `round` gives,** a float or an integer | The type it goes to, as a literal does |
-| **More ways:** towards 0, and away from 0 | `zero` and `away` |
-| **`f8p` with no mode written** | NaN, as its specification gives |
-| **What the other modes mean on `f8p`** | `clamp`: ±448. `panic`: NaN. `assertive`: stops. `modulo` and `wassertive`: not allowed |
+- **`round` always names its way.** `round(x)` is a compile error.
+- **It gives what it goes to,** an integer or a float: `panic i64 a = round(2.5, banker);` and `f64 b = round(2.5, banker);`.
+- **A float never becomes an integer with `as`.** `2.7 as i64` is a compile error, since it does not say how to round.
+- **On `f8p`,** `clamp` stays at ±448, `panic` gives NaN and `assertive` stops. `modulo` and `wassertive` are not allowed. With no mode written, the result is NaN, as its
+  specification gives.
 
 ### Infinite numbers: `infi` and `inff`
 
@@ -161,8 +157,7 @@ speed for convenience: every operation is a loop over digits, and every value li
   array of `infi` keeps a fixed element size. The digits are freed when the value goes out of scope, under `gc` and `ngc` alike.
   When memory runs out, the value is `Undefined`.
 - **`Undefined`** frees every digit and keeps one reserved digit, conceptually `1110` or any value no digit uses; in base 10^18,
-  a `u64` of 10^18 or more. An `Undefined` `inff` keeps two reserved digits, one for the dot; what the first carries is
-  left open. It spreads through arithmetic as on the other signed types.
+  a `u64` of 10^18 or more. An `Undefined` `inff` keeps two reserved digits, one for the dot and one for the reason, where there is one. It spreads through arithmetic as on the other signed types.
 - **Casts** are written with `as`, both ways. A value that does not fit its target follows the target's overflow mode: an `infi`
   of 300 digits stored in a `clamp i64` gives the largest `i64`.
 
@@ -204,14 +199,12 @@ default infi(0) file {
 
 - **`infi` and `inff` in a loop give a warning** about what they cost.
 
-**Open:**
+**Said each time** (decided 2026-12-03):
 
-| Question | Recommendation |
-|---|---|
-| **The limit when `fahr.config` says nothing** | 1,000,000 digits |
-| **Whether `default infi` covers `inff`** | Yes |
-| **Which way `inffN` rounds** when none is named | `banker`, the fairest over many steps. `default round(close) all;` changes it |
-| **Silencing the warning** on one loop, so that `--pedantic` can be used | `slow for (...)`, in front as `unbound` is |
+- **There is no limit on digits** unless `fahr.config` sets one. `default infi(1000000) all;` covers `inff` too.
+- **How `inffN` rounds is always stated,** or it is a compile error: around the operation, as in `round(a / b, banker)`, or for a project or a file in `fahr.config`, with
+  `default round(banker) all;`.
+- **`slow` in front of a loop** accepts what `infi` and `inff` cost in it, and gives no warning: `slow for (...) { }`.
 
 ### Sizes, bit casts and no unions
 
@@ -267,13 +260,19 @@ endian big file {
 nanoFahr is little-endian on every processor it runs on, so `machine` and `little` are the same there, and a program gives the same bits everywhere. They would
 differ only for a target that is not nanoFahr.
 
-**Open:**
+**A struct's order** (decided 2026-12-03):
 
-| Question | Recommendation |
-|---|---|
-| **How the fields are reordered,** since `bitSize` makes it visible | One fixed rule: the widest first, and otherwise as written. So the same struct has the same layout everywhere |
-| **A bit cast of a struct** | It sees the fields in the order written, with no gaps |
-| **A struct that must keep its order,** for a file format or C code | `ordered struct Header { }` |
+- **How the compiler reorders fields is its own choice,** and may change between its versions. So `bitSize` of a struct may change too, and no program should store it.
+- **`ordered struct` keeps the order written,** laid out as C does, for a file format or C code:
+
+```
+ordered struct Header {
+    modulo u8 kind;
+    modulo u32 size;        // 3 bytes of 0 in front
+}
+```
+
+- **A bit cast of a struct** sees its fields in the order written, with no gaps, whatever the order in memory.
 
 ### Bit operations
 
@@ -326,6 +325,7 @@ u8 y = x with #3 = true;    // a copy of x with bit 3 set
 | 11 | `\|`, logical or |
 | 12 | `implies`, then `iff` |
 | 13 | `?:`, which chains to the right |
+| 14 | `with`, whose value reaches to the end: `x with #3 = a \| b` |
 
 So `x && 1 == 0` is `(x && 1) == 0`, where C reads it as `x && (1 == 0)`.
 
@@ -753,18 +753,19 @@ argument missing, unknown, or not of its type stops the program before the entry
 | `result<T, E>` | Exits with 0 on `ok`; on `err` prints the error and exits with 1 |
 | Anything else | Prints it as text and exits with 0 |
 
-**Open:**
+**What was left** (decided 2026-12-03):
 
-| Question | Recommendation |
-|---|---|
-| **Named and positional in one call,** as in `prog a.txt --count 3` | Allowed, positional first, as most tools do |
-| **Parameter types with no text form,** such as pointers, `enum`s with payloads, or structs | A compile error at the entry, naming the parameter |
-| **Arrays and lists,** such as `str[] files` | The flag repeated, `--files a --files b`, or the positional arguments left over |
-| **The exit code** when arguments are wrong | 2, as Unix tools use for a usage error |
-| **How a name with `-` is written,** since `my-value` is one name in microFahr | `--my-value`, as written |
-| **Reading the arguments elsewhere,** outside the entry | A host call giving them as text, for a library that needs them |
-| **How `Undefined` in a returned `i64` exits** | |
-| **The statement's form** among [the config's other statements](#1-what-fahr-adds-to-microfahr), whose syntax is open | |
+- **By name or by position, not both** in one call.
+- **A parameter with no text form,** such as a struct or a pointer, is a compile error that names it.
+- **A list** takes both forms: `prog a.txt b.txt` and `prog --files a.txt --files b.txt`.
+- **Wrong arguments** exit with 2. A name is written as it is, `--my-value`.
+- **`args()`** in the standard library gives the arguments as text, anywhere.
+- **`Undefined` returned from the entry** is a compile error unless it is proved not to happen. `fahr.config` can print it instead, and say with which code to exit:
+
+```
+underentry error;           // the default
+underentry print 70;        // prints that the result is Undefined, and exits with 70
+```
 
 ### Strings
 
@@ -800,8 +801,8 @@ str b = `${name} is ${age} years old`;
 str c = "n = " + n.toStr();
 ```
 
-**Methods, from JavaScript, in camelCase,** borrowed for their ease of use. Confirmed: `upper()`, `lower()`, `trim()`,
-`padStart(n, s)` and the replace family. Proposed, with the final list open: `trimStart()`, `trimEnd()`, `padEnd(n, s)`,
+**Methods, from JavaScript, in camelCase,** borrowed for their ease of use. They are `upper()`, `lower()`, `trim()`,
+`padStart(n, s)` and the replace family, and `trimStart()`, `trimEnd()`, `padEnd(n, s)`,
 `repeat(n)`, `slice(a, b)`, `at(i)`, where a negative `i` counts from the end, `split(sep)`, `join(sep)` on arrays, `indexOf`,
 `lastIndexOf`, `includes`, `startsWith`, `endsWith`, and `toStr()` on values. JavaScript's duplicates, `substr`, `substring` and
 `charAt`, are left out.
@@ -851,7 +852,6 @@ ngc void f() {
 - **`return` keeps a string by itself,** in the caller's arena. `keep` is for storing one elsewhere.
 - **Each turn of a loop has its own arena,** freed when the turn ends, so a long loop does not grow.
 - **`replaceIndex[n]` counts from 0,** as arrays do. An `n` past the last match changes nothing.
-- **The methods proposed above are confirmed,** all of them.
 - **The pieces of a pattern** are `digits`, `letter`, `letters`, `space`, `spaces`, `any`, `some(x)`, `maybe(x)`, `many(x)` and text in quotes.
 - **A name after a piece captures it,** and is read as a field:
 
@@ -1059,7 +1059,7 @@ It changes how a file writes its indexes, not how an array is stored, so an arra
 
 **Each thread gets its own machine,** a nanoFahr instance, with a proved interface around them. What both sides need, and need
 fast, stays in the channel between them, and the channel's interface is where the safety of multithreaded code is built and proved.
-This sits between [3](#3-threads)'s level 1, messages, and level 3, handing blocks over.
+This sits between [simd-and-threads.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/simd-and-threads.md#threads)'s level 1, messages, and level 3, handing blocks over.
 
 ```
 chan<i64> jobs = channel(16);
@@ -1165,6 +1165,17 @@ nondet async void serve(...) {
 }
 ```
 
+**What was left** (decided 2026-12-03):
+
+- **`spawn` takes a closure too,** if everything it keeps can be sent: `spawn () => { work(n); }`.
+- **A block shared with `share()` is freed** when the last thread that has it ends or drops it, by a count.
+- **`thread` and `chan` handles cross between `gc` and `ngc`** as small values. The thread itself does not move.
+- **`join` never gives the code 1.**
+- **Loops in an `async` function** follow the rule every loop does: `decreases` or `unbound`.
+- **Each thread runs its own futures,** from a queue, whenever it awaits. There are no hidden threads.
+- **A future that is never awaited is a compile error.**
+- **`await all` where several throw** gives the first in the order written, so it is the same every time.
+
 ### Modules and host calls
 
 **Decided 2026-11-23.**
@@ -1214,9 +1225,9 @@ or brought in by name, like any other name, and the order of imports never matte
 @MAX_SIDES (64)
 // main.fahr
 import geometry;
-i64 n = geometry.@MAX_SIDES;
+i64 n = geometry.MAX_SIDES;
 import geometry { @MAX_SIDES };
-i64 m = @MAX_SIDES;
+i64 m = MAX_SIDES;
 ```
 
 **Host calls beyond the built-in ones.** nanoFahr already allows any function of the embedder behind a capability, with
@@ -1244,7 +1255,7 @@ host void print(read u8[] text) = 1;
 host result<i64, str> query(read str sql, edit u8[] out) = "acme.db.query";
 ```
 
-- **Only copied values cross a host call:** numbers, `bool`, `str`, arrays, plain structs and enums, encoded in a fixed format and
+- **Only copied values cross a host call:** numbers, `bool`, `str`, arrays, plain structs and enums, encoded and
   copied through the existing I/O buffer ([host-data.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/host-data.md)). Never a pointer. The machine's guarantee
   is unchanged.
 - **Names are mapped to numbers in a separate list,** which the app resolves before loading, so the `.nfb` is unchanged.
@@ -1255,6 +1266,13 @@ host result<i64, str> query(read str sql, edit u8[] out) = "acme.db.query";
 - **A native package is a host capability,** and by default runs in its own OS process, under the OS's sandbox. A capability limits
   who can call the C code, not what that code does, so the OS's sandbox is what limits the code itself. Running it in the app's own
   process is an opt-in, for speed, and the trust report marks it as trusted.
+
+**What was left** (decided 2026-12-03):
+
+- **Modules that import each other** are a compile error, which names the circle.
+- **A label from another module** is used without its `@`, as a label is everywhere.
+- **Values cross to a custom host call as [MessagePack](https://msgpack.org).** The built-in calls, with their numbers, keep taking plain bytes and numbers, as microFahr's do.
+- **Native code runs in its own process,** which is stopped when its time is over, so a call that never returns cannot hold the program.
 
 ### Packages
 
@@ -1284,6 +1302,37 @@ libs {
 
 **A public library can be fetched at compile time:** fetched, checked against the hash in the lock file, compiled, then deleted by
 default. A statement in `fahr.config` can keep a cache instead, or vendor the source into the project.
+
+**What was left** (decided 2026-12-03):
+
+- **A version is exact, or a range with `^`.** The lock file always pins one.
+- **A library comes from** a registry, from git, or from a folder:
+
+```
+libs {
+    geometry version "1.4.2" git "https://example.com/geometry";
+    http version "^1.2";
+    mine folder "../mine";
+}
+```
+
+- **Two libraries that need different versions of a third** get one version that fits both. Where there is none, it is a compile error that names them. `fahr.config` can
+  turn the error off, and each library then has its own version:
+
+```
+compatible lib all;
+
+compatible lib {            // for the libraries listed
+    // libraries here
+}
+```
+
+- **A library found again at every build,** as `latest build` is, gives a warning, and the trust report names it.
+- **What happens to fetched libraries:** `fetch delete;`, the default, `fetch cache;`, or `fetch vendor "lib";`.
+- **The lock file is `fahr.lock`,** in the config's own style.
+- **The commands are part of `frc`:** `frc add http`, `frc remove http` and `frc update`.
+
+**Open:** where a registry is, once there is one.
 
 ### Files, networking and access
 
@@ -1337,6 +1386,16 @@ access {
 }
 ```
 
+**What was left** (decided 2026-12-03):
+
+- **`open`'s words** are `read`, `write`, `append`, `create`, `truncate` and `new`. A mode in quotes is checked when compiling.
+- **A folder in `access` covers everything in it.** There are no patterns.
+- **A path or address outside `access`** gives an `err`, as a missing file does.
+- **A `request`** has `method`, `path`, `query`, `headers` and `body`. A **`response`** has `status`, `headers` and `body`, and is made with `response.text()`, `response.json()` or
+  `response.status()`.
+- **Routes** are a package on top of the one handler.
+- **TLS for the server** comes from the host, as it does for the client.
+
 ### Windows, drawing and sound
 
 **Decided 2026-12-02.** Windows, drawing and sound are packages, added in [`libs { }`](#packages), and written in Fahr. The host does only what a
@@ -1350,13 +1409,21 @@ program in a sandbox cannot do: open a window, show a frame, give the next input
 
 So a picture and a sound are worked out the same on every platform, and a new platform has a few calls to provide.
 
-**Open:**
+**What was left** (decided 2026-12-03):
 
-| Question | Recommendation |
-|---|---|
-| **The packages' names and functions** | |
-| **The sound format** the host takes, and how a program keeps ahead of it | Blocks of `i16` samples, two channels at 48000 a second, with a call that says how many are still waiting |
-| **More than one window,** and resizing | One to start with, as microFahr's host has |
+- **The packages are `window`, `draw` and `sound`.**
+- **A window** is opened, shown and asked for events. Several can be open at once:
+
+```
+Window w = window.open(320, 200, "Fire")?;
+for (Event e in w.events()) { ... }
+w.show(frame);
+```
+
+- **A resized window gives an event** with the new size, and the program decides what to draw.
+- **Sound is blocks of `i16` samples,** two channels at 48000 a second. A call says how many are still waiting to be played.
+
+**Open:** what `draw` and `sound` have in them, and the kinds of event.
 
 ### Changing a mode: `over`
 
@@ -1400,11 +1467,7 @@ over(node, clamp);          // node.a and node.b clamp until the scope ends
 - **An `over` on an operand** matters only where there is no destination, since the [destination decides](#overflow-modes).
 - **`over` comes after the declaration,** as any other use of a name.
 
-**Open:**
-
-| Question | Recommendation |
-|---|---|
-| **`over` on a global, with threads** | Nothing special: each thread is its own machine with its own globals |
+An `over` on a global is nothing special with threads, since each thread is its own machine with its own globals.
 
 ### Overflow modes
 
@@ -1669,16 +1732,16 @@ proof manual;       // a build only checks what was proved, and fails where some
 |---|---|---|
 | **Overflow per variable** | Part of the type: `clamp i16 x` stays at its limit, `modulo i16 x` wraps, `panic i16 x` gives `Undefined`, `assertive i16 x` stops with an error, `wassertive i16 x` warns and wraps. An expression follows the mode of where it is written, so `a + b` going into a `clamp` clamps. Only `panic` on a signed type reserves its lowest value and needs proof before use. In detail: [overflow modes](#overflow-modes) | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **Loops must end** | A loop not proved to end is a compile error, unless marked `unbound`. A reachable `break` alone is not a reason; a counter moving towards a bound is. Some loops that end will be refused. In detail: [loops and contracts](#loops-and-contracts) | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
-| **`lang nano { ... }`** | Inline nanoFahr, as C's `asm volatile`. No optimiser moves or removes it. It declares its registers and the variables it reads and writes. What comes out counts as unproved. No C blocks | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
-| **`lang fahrgpu { ... }`** | The second `lang`, for FahrGPU. Proposed, not decided: the block declares named kernels that the program loads and dispatches through the `gpu` capability, the channel's meaning is sequential, and what comes out is unproved unless Fahr proves the kernel race-free. The kernel text and channel calls are sketched in graphics.md | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
-| **Hot reload per function** | A function descriptor marks a function that can be replaced while the program runs. A config file, now [`fahr.config`](#the-project-config), can enable it for whole files, or forbid it. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT. The descriptor's name is open | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
+| **`lang nano (read a, write b) { ... }`** | Inline nanoFahr, as C's `asm volatile`. No optimiser moves or removes it. The variables it reads and writes are named in front, and it declares its registers. What comes out counts as unproved. No C blocks | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
+| **`lang fahrgpu { kernel blur { ... } }`** | The second `lang`, for FahrGPU. The block has named kernels, which the program starts with `gpu.dispatch(blur, 64);` through the `gpu` capability. A kernel is the text of FahrGPU's own assembler at first, and in Fahr's syntax later. The channel's meaning is sequential, and what comes out is unproved unless Fahr proves the kernel race-free | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
+| **Hot reload per function** | `hot`, with the other words in front of a function, marks one that can be replaced while the program runs. It is off until `fahr.config` allows it, with `hot all;` or `hot file { }`. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **File extensions** | `.fahr` for Fahr source, `.ifahr` for what a file imports, like a header. `.mfahr` is microFahr's, `.nfahr` nanoFahr's. microFahr does not use `.fahr` | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **Integer widths** | Stated in the type, `i32`, `i64`. No `int` or `long`. The machine word is 64 bits on every target. The widths themselves are under [number widths](#number-widths) | [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#globals) |
 
 ### Memory
 
 From [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md). Its status is "proposed": these are
-the decisions it records, to be tested against a prototype. Its syntax is illustrative, and open.
+the decisions it records, to be tested against a prototype. Fahr's syntax for them follows the table.
 
 | What | Recorded as decided |
 |---|---|
@@ -1687,7 +1750,7 @@ the decisions it records, to be tested against a prototype. Its syntax is illust
 | **Config only restricts** | A file or project can be `ngc` only or `gc` only. It never changes what code means. The file is now [`fahr.config`](#the-project-config) |
 | **Nodes** | Runtime, stack, `gc` and `ngc` share the memory the `.nfb` declares, fixed at load |
 | **One `global { }` per project** | In any file, run first, top to bottom, each global stating where it lives |
-| **Crossing changes authority, not the address** | A value passed between `gc` and `ngc` stays where it is. `slreturn` places a value on the border |
+| **Crossing changes authority, not the address** | A value passed between `gc` and `ngc` stays where it is |
 | **Dead pointers give `Undefined`** | A generation in the allocation's header and in the pointer's top bits |
 | **Pointer maps, not handles** | So casts between pointers and integers are forbidden, unions holding pointers too, and addresses are not visible |
 | **`defrag()`** | The programmer's call, compaction per chunk. Or the runtime decides, from the fragmentation metric, never a clock |
@@ -1741,11 +1804,29 @@ ngc panic i64 add(a, b)
 }
 ```
 
+**What was left** (decided 2026-12-03):
+
+- **`defrag();`** packs all memory, and **`defrag(level);`** one arena. Either is a compile error where something is lent.
+- **`scatter()`** says how scattered the free memory is, from 0 to 1.
+- **There is no `slreturn`.** The compiler places a returned value on the border between `gc` and `ngc` where that helps.
+- **An index can know its array,** and then gives `Undefined` once its slot has been freed:
+
+```
+Node[1024] nodes;
+index<nodes> left = nodes.add(n);
+nodes[left]                     // Undefined if that slot was freed
+```
+
+- **An arena can be reset with something pinned in it.** `pin` only stops an object from being moved.
+- **A lent value stays where it is.** Nothing is copied or moved.
+
+**Open:** how often a pointer is proved live in a tight loop, which is to be measured: see fahr-memory.md's "What to measure first".
+
 ### From microFahr
 
 Decided in [microFahr's design](https://github.com/PUtils/microFahr/blob/main/docs/design.md) and
 [reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md), and carried into Fahr because Fahr extends it.
-Where Fahr changes one of them is open.
+Where Fahr changes one of them, the section on it says so.
 
 | What | In microFahr |
 |---|---|
@@ -1762,140 +1843,53 @@ Where Fahr changes one of them is open.
 | **A stack that cannot run out** | Sized from the whole program, as recursion is refused. In Fahr, see [recursion](#recursion) |
 | **Hosts** | `host` declarations naming a capability. In Fahr they are declared in an `.ifahr`, and custom ones have dotted names: [host calls](#modules-and-host-calls) |
 
-### Proofs in the program: in use, not decided
+### Proofs in the program
 
-The prover's syntax is built in nanoFahr's prover and used by
-[`mfc --proofs`](https://github.com/PUtils/microFahr/blob/pr1nted/prover-in-mfc/docs/prover.md), but
-[prover.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/prover.md) says nothing in it is decided, and its surface syntax
-waits on Fahr's. `requires`, `ensures`, `invariant` and `decreases` are now [part of Fahr's grammar](#loops-and-contracts). The
-rest is what exists, to be kept or changed when Fahr's syntax is designed:
+**Decided 2026-12-03.** The words the prover already uses are kept. [`mfc --proofs`](https://github.com/PUtils/microFahr/blob/pr1nted/prover-in-mfc/docs/prover.md) has them, and
+[prover.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/prover.md) describes them.
 
 | Written as | Meaning |
 |---|---|
 | `spec T name(...) { ... }` | A definition: a pure, total function, which runs |
 | `theorem name(params) requires ... ensures ... { ... }` | A claim: the signature is the statement, the body the proof |
-| `requires`, `ensures` on a function | Its contract |
+| `requires`, `ensures` on a function | Its [contract](#loops-and-contracts) |
 | `invariant`, `decreases` on a loop | What stays true, and what gets smaller |
 | `have fact by reason;` | One proof step |
 | `example { assert ...; }` | A checked example |
 
 Braces, `;`, types before names, and no `end`, `qed` or `proof` keyword. HOL4's kernel checks every theorem.
 
-## Open decisions, in order
+- **A theorem's body is `have` steps and their reasons only.** Anything else HOL4 can do goes in a `.sml` file beside the program.
+- **`assert` in ordinary code** is proved where the prover can, and checked while the program runs where it cannot. One that fails stops the program. The build lists which are
+  checked.
 
-**None of these is decided.** Each says what it blocks, the options, and a recommendation where there is a clear one. The
-order is the order they block each other.
+```
+ngc void pay(panic i64 amount) {
+    assert amount > 0;
+    ...
+}
+```
 
-### 1. What Fahr adds to microFahr
+## What is still open
 
-**Blocks:** the grammar, and the HOL definition past the slice. These are the things microFahr left out because it is minimal.
-Each needs a design: its syntax and its meaning.
+The language was decided from 2026-11-22 to 2026-12-03. These are left, and none holds up the first compiler.
 
-| Addition | What is known | Open |
-|---|---|---|
-| **`with` in the precedence table** | Decided: [precedence](#bit-operations), and the postfix `?` [binds tightest](#errors) | Where `with` sits |
-| **The config's other statements** | Decided: [`memory`](#memory), `proof`, `seed`, `order`, `recursion`, `express`, `default`, `endian`, `pedantic` and [`libs { }`](#packages) | Hot reload's |
-| **Files** | Decided: [files](#files-networking-and-access), helpers, a `file` handle, and `open` with mode words or C's mode strings | Whether a mode string is checked at compile time; the full set of mode words |
-| **The HTTP server** | Decided: [one handler](#files-networking-and-access), as in Go's `net/http` | The `request` and `response` types in full; routing, as a library on top; TLS for the server |
-| **`access { }`** | Decided: [access](#files-networking-and-access), stated in `fahr.config` or left to the host | Its full syntax |
-| **Sort's stable versions** | Decided: the stable version, or an error where none exists | Which methods, if any, have none. `bubble`, `insert`, `merge`, `count` and `radix` are stable as usually written, `bucket` is when its buckets are, and `quick` and `select` have stable versions that cost more |
-
-### 2. Memory
-
-**Blocks:** the HOL definition of values and pointers, the runtime, and threads.
-
-Decided: [memory](#memory). What is left:
-
-| Question | Notes |
+| Question | Where |
 |---|---|
-| **Tight loops** | How often a pointer is proved live. Measured, not decided: see fahr-memory.md's "What to measure first" |
-| **Where arenas and borrows live** among the nodes | |
-| **Pinned objects and arenas** | Whether an arena can be reset while something in it is pinned |
-
-### 3. Threads
-
-**Blocks:** whether memory has to be designed for them now. The proposal is
-[simd-and-threads.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/simd-and-threads.md#threads).
-
-**Decided:** [threads and async](#threads-and-async). Each thread is its own nanoFahr instance, with a proved interface around
-them, and what both sides need fast stays in the channel between them. The theorem rules out races, with one writer at a time, and
-deadlocks, with channel protocols; channels state their capacity. That model sits between two of the levels the proposal
-lays out:
-
-| Level | What | Where Fahr stands |
-|---|---|---|
-| 1 | Each thread an instance, with messages; `recv` blocks | Kept: `spawn`, `chan`, a blocking `recv`. Deterministic by Kahn's rule, and a collection stops only one instance |
-| 3 | Hand blocks between instances | The channel's shared region is a step towards it |
-| 4 | Shared memory, with fork and join and locks ordered by fuel | Not chosen: a new semantics, and atomics outside CompCert's |
-
-**Open:**
-
-| Question | Notes |
-|---|---|
-| **Shared blocks, what is left** | Decided: [handed over, or read-only](#threads-and-async). When a shared block is freed, under `ngc` and between threads |
-| **Handles across `gc` and `ngc`** | How a `thread` handle and a `chan` cross between the two |
-| **`join`'s code** | Decided: [a `result`](#threads-and-async). What the code 1 means, if anything |
-| **`spawn` with a block** | Not now, as [closures](#4-types-beyond-microfahr) are not designed |
-| **Async descriptors** | Decided: [any order](#the-words-in-front-of-a-function). Whether `throws(...)` is one of those words or comes after the parameters; how `async` meets the rule that loops must end |
-| **Futures** | What runs them inside a thread; what happens to a future that is never awaited; with `await all`, which throw wins |
-
-### 4. Types beyond microFahr
-
-**Blocks:** the HOL definition past the slice, the standard library, and ENOUGH!. **Apart from number types, generics, methods, strings, lists, maps and error handling, none of these is decided.** The options are
-what has come up so far; others may be chosen.
-
-| Feature | Options | Recommendation |
-|---|---|---|
-| **Structs** | microFahr's, inline, as values; with struct literals; with more | Keep microFahr's, which Fahr extends anyway |
-| **Methods** | Decided: [methods and traits](#methods-and-traits), minimal and optional | |
-| **Generics** | Decided: [generics](#generics), after the name, worked out or written, with optional bounds, and types only | |
-| **Error handling** | Decided: [errors](#errors), `result<T, E>` and `option<T>` with `match`, `?` and the call's fallback, and exceptions too, with `try`, `catch` and `throw`. `Undefined` stays for arithmetic | |
-| **Strings** | Decided: [strings](#strings), `str` in UTF-8, other encodings at the edges, and C strings as arrays of `i8` | |
-| **Lists and maps** | Decided: [lists and maps](#lists-and-maps), built in | |
-| **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256`; and [infinite numbers](#infinite-numbers-infi-and-inff), `infi`, `inff`, `i4` and `u4` | |
-| **Unions** | Decided: [none](#sizes-bit-casts-and-no-unions); `enum` for variants and `as bits` for raw bits | |
-
-### 5. Modules and `.ifahr`
-
-**Blocks:** libraries, separate compilation, and hot reload's "re-check only what changed".
-
-Decided: [modules and host calls](#modules-and-host-calls), with `import`, qualified names, a hand-written `.ifahr` that decides
-what is public and may cover several files, and custom host calls, native or sandboxed; and [packages](#packages), with
-`libs { }` in `fahr.config` and a lock file. What is left:
-
-| Question | Notes |
-|---|---|
-| **A time limit on native code** | How it is enforced on native code that does not return |
-| **The fixed encoding of copied values** | Its format, and how it meets `io_cap` |
-| **`throws` on a host call** | Whether it is allowed |
-| **Import cycles** | How they are handled |
-| **A label from another module** | microFahr writes a label as `@NAME` where it is defined and uses it as bare `NAME`, while the example writes `geometry.@MAX_SIDES` and `@MAX_SIDES` where it is used |
-| **Version strings** | Exact only, or ranges, such as `^1.2` |
-| **Two versions of a shared library** | What happens when two libraries need different versions of one they share, given that a library cannot be imported twice |
-| **`build` libraries** | One is not reproducible: whether the lock file or the trust report notes it |
-| **Cache and vendoring** | Their statements |
-| **The lock file** | Its name and format |
-| **Package commands** | Part of `frc`, or a tool of their own |
-| **Package names and sources** | How a package is named, and how folder and git sources are written in `libs { }` |
-
-### 6. The compiler and the prover
-
-Decided: [the compiler and the prover](#the-compiler-and-the-prover).
-
-## Small syntax questions
-
-All are open. None blocks the others.
-
-| Question | Why it comes up |
-|---|---|
-| Hot reload's descriptor | Its name is not chosen |
+| **What the type tag of `many any` is,** and how pointer maps see it | [Any number of arguments](#any-number-of-arguments) |
+| **A struct's literal,** such as `Point { x: 1, y: 2 }`. Until then a struct starts as `= 0` or a copy | |
+| **How a parse block is defined in HOL4** | [Parse blocks](#parse-blocks) |
+| **Bounds that take types,** as in `T : Into<str>` | [Generics](#generics) |
+| **What `draw` and `sound` have in them,** and the kinds of event | [Windows, drawing and sound](#windows-drawing-and-sound) |
+| **Where a registry is** | [Packages](#packages) |
+| **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
+| **Which sort methods have no stable version,** if any | [Sort](#sort) |
+| **How `hot` functions are proved** | [Language](#language) |
 
 ## Order
 
 1. **Fahr extends microFahr.** Decided 2026-11-22.
-2. **Design the core.** Decided 2026-12-02: [overflow modes](#overflow-modes), [loops and contracts](#loops-and-contracts),
-   [recursion](#recursion), and [names and returns](#names-and-returns). What those sections leave open, and what follows from
-   the number widths, bit operations and sum types, is settled as the grammar is written.
+2. **Design the language.** Decided by 2026-12-03, but for [what is still open](#what-is-still-open).
 3. **Write down the grammar of the core.** Done, first version: [the grammar](grammar.md), checked against its examples and against Life, the fire,
    `sum_to` and `count_low` written in Fahr.
 4. **Define that core in HOL4,** begun in [hol](../hol) with integers and their modes, expressions, statements, calls, structs, globals and host calls. It starts
