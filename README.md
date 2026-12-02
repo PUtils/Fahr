@@ -10,7 +10,7 @@ to its code.
 Fahr source files end in `.fahr`, and what a file imports in `.ifahr`.
 
 - [The design](docs/design.md): what is decided, and what is still open.
-- [The core's grammar](docs/grammar.md), checked against its examples and [four programs](examples).
+- [The grammar](docs/grammar.md), checked against its examples and [four programs](examples).
 - [The core's meaning in HOL4](hol/README.md): what is defined and proved so far.
 - [The reference map](docs/reference/README.md): the pages Fahr's reference will have.
 - [Defaults](docs/default.md): every option of `fahr.config`, and its default.

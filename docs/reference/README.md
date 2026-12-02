@@ -2,7 +2,7 @@
 
 **Status: a map, 2026-12-03. No page is written yet.** It lists the pages Fahr's reference will have, and where each stands. Fahr
 [extends microFahr](../design.md#fahr-extends-microfahr), so most pages start as microFahr's. For what is decided and what is open,
-see [the design](../design.md). The core's rules are in [the grammar](../grammar.md).
+see [the design](../design.md). How everything is written is in [the grammar](../grammar.md).
 
 | Status | Meaning | Entries |
 |---|---|---|

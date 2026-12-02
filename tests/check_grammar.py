@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Checks docs/grammar.md. Reads the rules from its ebnf blocks, and fails unless every rule is defined and used, every fahr example and every program in
-examples/ has exactly one reading, and every fahr-refused example has none.
+"""Checks docs/grammar.md. Reads the rules from its ebnf blocks, and fails unless every rule is defined and used, every fahr, ifahr and fahr-config example
+and every program in examples/ has exactly one reading, and every example marked as refused has none.
 
 usage: check_grammar.py [FILE.fahr ...]
 """
@@ -10,16 +10,24 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLASSES = {"NAME", "TYPENAME", "INTTYPE", "INT", "FLOAT", "CHAR", "STRING"}
-INTTYPES = {"i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"}
-BUILT_IN = {"chan", "thread"}
+CLASSES = {"NAME", "TYPENAME", "INTTYPE", "FLOATTYPE", "BIGTYPE", "INT", "FLOAT", "CHAR", "STRING", "CSTRING", "TEMPLATE", "TRY", "RAW"}
+INTTYPES = {s + n for s in "iu" for n in ("4", "8", "16", "32", "64", "128", "256")}
+FLOATTYPES = {"f8p", "f8r", "f16", "f32", "f64", "f128", "f256"}
+BUILT_IN = {"chan", "thread", "list", "map", "option", "result", "future"}
+TYPES_IN_PLACE = {"file", "request", "response"}
+STARTS = {"fahr": "program", "ifahr": "interface", "fahr-config": "config"}
+# A ? is TRY in front of these: what ends an expression, and operators that cannot start a value.
+AFTER_TRY = set("; ) , ] . + / % == != < <= > >= << >> <<| |>> ^ || | iff <==> implies ==> or and as is in else skip with".split())
+ESCAPE = r"""\\(?:[nt0\\'"]|u\{[0-9a-fA-F]+\})"""
 TOKEN = re.compile(r"""(?P<space>\s+|//[^\n]*|/\*.*?\*/)
+  |(?P<CSTRING>c"(?:ESC|[^"\\\n])*")
   |(?P<FLOAT>\d+\.\d+(?!\w))
   |(?P<INT>(?:0x[0-9a-fA-F](?:_?[0-9a-fA-F])*|0b[01](?:_?[01])*|\d(?:_?\d)*)(?!\w))
   |(?P<NAME>[A-Za-z_](?:\w|-(?=[A-Za-z_]))*)
-  |(?P<CHAR>'(?:\\[nt0\\'"]|[^'\\\n])')
-  |(?P<STRING>"(?:\\[nt0\\'"]|[^"\\\n])*")
-  |(?P<op><==>|==>|<<\||\|>>|\.\.|\+\+|--|==|!=|<=|>=|<<|>>|&&|\|\||\#\#|[-+*/%^~!&|<>=?:;,.\#@(){}\[\]])""", re.S | re.X | re.A)
+  |(?P<CHAR>'(?:ESC|[^'\\\n])')
+  |(?P<STRING>"(?:ESC|[^"\\\n])*")
+  |(?P<TEMPLATE>`(?:\\.|[^`\\])*`)
+  |(?P<op><==>|==>|<<\||\|>>|\.\.\.|\.\.|\+\+|--|==|=>|!=|<=|>=|<<|>>|&&|\|\||\#\#|[-+*/%^~!&|<>=?:;,.\#@(){}\[\]])""".replace("ESC", ESCAPE), re.S | re.X | re.A)
 
 
 class Bad(Exception):
@@ -82,7 +90,7 @@ def leaves(e):
 
 def lex(src, keywords):
     """Tokens as (kind, text, line, joined). >> becomes two joined > tokens, so that it can close two lists of type arguments."""
-    out, pos, labels = [], 0, {}
+    out, pos, labels, raw = [], 0, {}, False
     while pos < len(src):
         m = TOKEN.match(src, pos)
         if m is None:
@@ -95,8 +103,24 @@ def lex(src, keywords):
         if kind == "NAME" and text in labels:
             out.extend((k, t, line, j) for k, t, _, j in labels[text])
             continue
+        if raw and text == "{":
+            # The text of a lang or parse block, to the brace that closes it.
+            depth, end = 1, pos
+            while depth:
+                if end == len(src):
+                    raise Bad(f"line {line}: this block is not closed")
+                depth += (src[end] == "{") - (src[end] == "}")
+                end += 1
+            out.append(("RAW", src[pos - 1:end], line, False))
+            pos, raw = end, False
+            continue
+        raw = raw or text in ("lang", "parse") and text in keywords
         if kind == "NAME" and text in INTTYPES:
             kind = "INTTYPE"
+        elif kind == "NAME" and text in FLOATTYPES:
+            kind = "FLOATTYPE"
+        elif kind == "NAME" and re.fullmatch(r"infi|inff\d*", text):
+            kind = "BIGTYPE"
         elif kind == "NAME" and text in keywords:
             kind = "op"
         if text == ">>":
@@ -104,7 +128,7 @@ def lex(src, keywords):
             continue
         out.append((kind, text, line, False))
         # A label's definition, @NAME (value), ends at the parenthesis that closes it.
-        at = next((k for k in range(len(out) - 1, -1, -1) if out[k][1] == "@"), None)
+        at = next((k for k in range(len(out) - 3, -1, -1) if out[k][1] == "@" and out[k + 2][1] == "("), None)
         if at is not None and text == ")" and len(out) > at + 2:
             depth = sum((t[1] == "(") - (t[1] == ")") for t in out[at + 2:])
             if depth == 0:
@@ -112,25 +136,42 @@ def lex(src, keywords):
                 code = body[0][0] == "op" and body[0][1] in keywords or body[0][1] == "{" or any(t[1] in "=;" for t in body)
                 labels[out[at + 1][1]] = body if code else out[at + 2:]
                 del out[at:]
+    out = [("TRY", *t[1:]) if t[1] == "?" and i + 1 < len(out) and out[i + 1][1] in AFTER_TRY else t for i, t in enumerate(out)]
     return mark_types(out)
 
 
 def mark_types(toks):
-    """Turns each NAME that is declared as a type into a TYPENAME: structs, protocols, and type parameters and their bounds."""
-    types, depth = set(BUILT_IN), 0
+    """Turns each NAME that is declared as a type into a TYPENAME: structs, enums, traits, protocols, and type parameters and their bounds. What another module
+    declares cannot be seen here, so one of its names is taken as a type if it starts with a capital and is not all capitals."""
+    types, depth, place = set(BUILT_IN), 0, set()
+    def foreign(name):
+        return name[0].isupper() and any(c.islower() for c in name)
+    for i, (kind, text, _, _) in enumerate(toks):
+        before = toks[i - 1][1] if i else ""
+        after = toks[i + 1] if i + 1 < len(toks) else ("", "")
+        if kind == "NAME" and text in TYPES_IN_PLACE and (after[0] == "NAME" or before == "<"):
+            place.add(i)
+        if kind == "NAME" and before == "." and toks[i - 2][0] == "NAME" and foreign(text) and after[0] == "NAME":
+            place.add(i)
+        if text == "import":
+            j = i
+            while toks[j][1] != ";":
+                if toks[j][0] == "NAME" and toks[j - 1][1] in ("{", ",") and foreign(toks[j][1]):
+                    types.add(toks[j][1])
+                j += 1
     for i, (kind, text, _, _) in enumerate(toks):
         depth += (text == "{") - (text == "}")
         if kind != "NAME":
             continue
-        if i and toks[i - 1][1] in ("struct", "protocol"):
+        if i and toks[i - 1][1] in ("struct", "protocol", "enum", "trait"):
             types.add(text)
         # Type parameters follow a name being declared, which at the top level is every name with a < after it but a type's use.
-        if depth == 0 and i + 1 < len(toks) and toks[i + 1][1] == "<":
+        if depth == 0 and i + 1 < len(toks) and toks[i + 1][1] == "<" and text != "index" and text not in BUILT_IN:
             j = i + 2
             while toks[j][0] == "NAME" and toks[j + 1][1] in (",", ":", "+", ">"):
                 types.add(toks[j][1])
                 j += 2
-    return [("TYPENAME" if k == "NAME" and t in types else k, t, n, j) for k, t, n, j in toks]
+    return [("TYPENAME" if k == "NAME" and (t in types or i in place) else k, t, n, j) for i, (k, t, n, j) in enumerate(toks)]
 
 
 class Parser:
@@ -199,14 +240,18 @@ class Parser:
         return int(text == want and kind in ("op", "NAME"))
 
     def words_ok(self, i, j):
-        words = [t[1] for t in self.toks[i:j]]
+        words, depth = [], 0
+        for _, text, _, _ in self.toks[i:j]:
+            depth += (text == "(") - (text == ")")
+            if depth == 0 and text != ")":
+                words.append(text)
         return len(set(words)) == len(words) and ("gc" in words) != ("ngc" in words) and ("unbound" not in words or "recursive" in words)
 
 
-def readings(rules, keywords, src):
+def readings(rules, keywords, src, start):
     toks = lex(src, keywords)
     p = Parser(rules, toks)
-    n = p.ends(("rule", "program"), 0).get(len(toks), 0)
+    n = p.ends(("rule", start), 0).get(len(toks), 0)
     where = f"line {toks[p.far][2]}, at {toks[p.far][1]!r}" if p.far < len(toks) else "the end"
     return n, where
 
@@ -219,29 +264,36 @@ def main():
     rules = read_rules(page)
     used = {leaf[1] for e in rules.values() for leaf in leaves(e) if leaf[0] == "rule"}
     bad += [f"rule {r} is used and not defined" for r in sorted(used - set(rules))]
-    bad += [f"rule {r} is defined and not used" for r in sorted(set(rules) - used - {"program"})]
+    bad += [f"rule {r} is defined and not used" for r in sorted(set(rules) - used - set(STARTS.values()))]
     if bad:
         sys.exit("\n".join(bad))
     listed = set(re.search(r"\*\*Keywords:\*\* `(.*?)`", page, re.S)[1].split())
-    words = {leaf[1] for e in rules.values() for leaf in leaves(e) if leaf[0] == "lit" and leaf[1][0].isalpha()}
-    # These are words only inside a protocol, and names elsewhere.
-    for word in sorted(listed ^ (words - {"send", "recv", "repeat"})):
-        bad.append(f"keyword {word} is in the list or the rules, and not in both")
+    local = set(re.search(r"\*\*Words in one place\.\*\*.*?: `(.*?)`", page, re.S)[1].split())
+    config, todo = set(), ["config"]
+    while todo:
+        name = todo.pop()
+        if name not in config:
+            config.add(name)
+            todo += [leaf[1] for leaf in leaves(rules[name]) if leaf[0] == "rule"]
+    words = {leaf[1] for name, e in rules.items() if name not in config for leaf in leaves(e) if leaf[0] == "lit" and leaf[1][0].isalpha()}
+    for word in sorted(listed & local | (listed | local) ^ words):
+        bad.append(f"word {word} has to be in the rules, and in one of the two lists")
     cases = [(f"grammar.md, {kind} example {n}", kind, code)
-             for n, (kind, code) in enumerate(re.findall(r"```(fahr(?:-refused)?)\n(.*?)```", page, re.S), 1)]
+             for n, (kind, code) in enumerate(re.findall(r"```((?:i?fahr|fahr-config)(?:-refused)?)\n(.*?)```", page, re.S), 1)]
     for path in sys.argv[1:] or sorted(glob.glob(os.path.join(ROOT, "examples", "*.fahr"))):
         with open(path, encoding="utf8") as f:
             cases.append((os.path.relpath(path, ROOT), "fahr", f.read()))
     for name, kind, code in cases:
         try:
-            n, where = readings(rules, listed, code)
+            n, where = readings(rules, listed, code, STARTS[kind.removesuffix("-refused")])
         except Bad as e:
             n, where = 0, str(e)
-        if kind == "fahr" and n == 0:
+        refused = kind.endswith("-refused")
+        if not refused and n == 0:
             bad.append(f"{name}: not in the grammar, {where}")
-        elif kind == "fahr" and n > 1:
+        elif not refused and n > 1:
             bad.append(f"{name}: {n} readings")
-        elif kind == "fahr-refused" and n:
+        elif refused and n:
             bad.append(f"{name}: should be refused")
     if bad:
         sys.exit("\n".join(bad))

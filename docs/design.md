@@ -1018,7 +1018,7 @@ It changes how a file writes its indexes, not how an array is stored, so an arra
 |---|---|
 | `sort(xs);` | Sorts `xs` in place, by a method the compiler picks |
 | `sort(xs, quick);` | Sorts `xs` in place, by the method named |
-| `i64 a[n] = sorted(xs, merge);` | A sorted copy, leaving `xs` as it was |
+| `i64[N] a = sorted(xs, merge);` | A sorted copy, leaving `xs` as it was |
 | `sortStable(xs, quick);`, `sortedStable(...)` | The stable version, or a compile error that says why |
 | `sortBy(people, age);` | By a field |
 | `sortBy(people, older_first);` | By a comparison function. `sortedBy` gives a copy |
@@ -1890,7 +1890,7 @@ The language was decided from 2026-11-22 to 2026-12-03. These are left, and none
 
 1. **Fahr extends microFahr.** Decided 2026-11-22.
 2. **Design the language.** Decided by 2026-12-03, but for [what is still open](#what-is-still-open).
-3. **Write down the grammar of the core.** Done, first version: [the grammar](grammar.md), checked against its examples and against Life, the fire,
+3. **Write down the grammar.** Done, for the whole language: [the grammar](grammar.md), checked against its examples and against Life, the fire,
    `sum_to` and `count_low` written in Fahr.
 4. **Define that core in HOL4,** begun in [hol](../hol) with integers and their modes, expressions, statements, calls, structs, globals and host calls. It starts
    from `slice`, with an interpreter for tests, and the reference pages as statements about

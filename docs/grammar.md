@@ -1,20 +1,13 @@
-<h1><img src="logo/fahr-mark.svg" alt="" height="32"> The core's grammar</h1>
+<h1><img src="logo/fahr-mark.svg" alt="" height="32"> Fahr's grammar</h1>
 
-**Status: first version, 2026-12-02.** The shape of a program in Fahr's core. What a program means is for
-[the definition in HOL4](design.md#order), which comes next. `python3 tests/check_grammar.py` reads the rules from this page and checks that
+**Status: 2026-12-03.** The shape of a program, of an `.ifahr` file and of `fahr.config`. What a program means is for [the design](design.md), and for
+[the definition in HOL4](../hol/README.md), which covers the core so far. `python3 tests/check_grammar.py` reads the rules from this page and checks that
 each example here and each program in [examples](../examples) has exactly one reading, and that each example marked as refused has none.
 
-**The core is** [microFahr](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md), with what these decisions add:
-[overflow modes](design.md#overflow-modes), [`over`](design.md#changing-a-mode-over),
-[loops and contracts](design.md#loops-and-contracts), [recursion](design.md#recursion),
-[names and returns](design.md#names-and-returns), [bit operations](design.md#bit-operations),
-[implication](design.md#implication-and-equivalence), [conditional values and returns](design.md#conditional-values-and-returns),
-[named loops](design.md#named-loops), `gc` and `ngc`, and the [syntax of generics](design.md#generics) and of
-[threads](design.md#threads-and-async).
+A rule says only how something is written. Which types fit, whether a name exists and whether a loop ends are for the compiler.
 
-**Not in it yet:** `enum`, `match`, `switch`, errors, `str` and patterns, lists' and maps' literals, `for (T x in xs)`, methods, traits, `goto`,
-modules, `async`, inline `lang` blocks, the number types microFahr does not have, `with`, a call's fallback, and the prover's `theorem`,
-`spec` and `example`. Each is added to this page when it is.
+**Not in it:** the text inside `lang` and `parse` blocks, which each have a form of their own, and a struct's literal, which is
+[still open](design.md#what-is-still-open).
 
 ## Reading the rules
 
@@ -29,46 +22,71 @@ modules, `async`, inline `lang` blocks, the number types microFahr does not have
 
 ## Tokens
 
-The longest token that fits is taken, so `a--b` starts with `a` and `--`, and `x |>> 1` is a rotate. Spaces, line ends, `// ...` to the line's
-end and `/* ... */` separate tokens and mean nothing else.
+The longest token that fits is taken, so `a--b` starts with `a` and `--`, `x |>> 1` is a rotate, and `0..3` has `..` in it, not a float. Spaces, line
+ends, `// ...` to the line's end and `/* ... */` separate tokens and mean nothing else.
 
 | Token | What it is |
 |---|---|
 | `NAME` | A letter or `_`, then letters, digits and `_`. A `-` continues it if a letter or `_` comes right after, so `my-value` is one name and `x-1` is a subtraction. Not a keyword, and not a `TYPENAME` |
-| `TYPENAME` | A name that is a type: a struct's, a protocol's, a type parameter's, a trait's, or one of `chan` and `thread`. One name means one thing, so a name is never both a type and a value |
-| `INTTYPE` | `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64` |
+| `TYPENAME` | A name that is a type: a struct's, an enum's, a protocol's, a type parameter's, a trait's, or one of `list`, `map`, `option`, `result`, `chan`, `thread` and `future`. One name means one thing, so a name is never both a type and a value. Only `file`, `request` and `response` are types where a type can stand, and names elsewhere |
+| `INTTYPE` | `i4`, `i8`, `i16`, `i32`, `i64`, `i128`, `i256`, and the same with `u` |
+| `FLOATTYPE` | `f8p`, `f8r`, `f16`, `f32`, `f64`, `f128`, `f256` |
+| `BIGTYPE` | `infi`, `inff`, and `inff` with its digits, as `inff20` |
 | `INT` | `12`, `0xFF`, `0b1000_0001`. `_` may stand between digits. A number cannot run into a name |
 | `FLOAT` | Digits on both sides of a point, `1.5` |
-| `CHAR` | One byte, `'a'`, or an escape: `\n \t \0 \\ \' \"` |
-| `STRING` | Bytes in double quotes on one line, with the same escapes |
+| `CHAR` | One character, `'a'`, or an escape: `\n \t \0 \\ \' \" \u{1F600}` |
+| `STRING` | Characters in double quotes on one line, with the same escapes |
+| `CSTRING` | The same with `c` in front, `c"hello"` |
+| `TEMPLATE` | Characters in backticks, with values in `${ }` |
+| `TRY` | A `?` with one of these after it: `;` `)` `,` `]` `.`, or an operator that cannot start a value. Any other `?` is that of `? :` |
+| `RAW` | Text in braces, up to the one that closes it, after `lang` and `parse` |
 
 **`>>` in types.** Where a type's arguments end, `>>` closes two of them, so `chan<Pair<A, B>>` needs no space.
 
-**Keywords:** `adr alloc and arena as assertive bool break clamp continue decreases edit else ensures exists f64 false for forall free gc global host if iff
-implies in invariant is modulo ngc not or over panic protocol ptr read recursive requires ret return skip spawn struct true unbound
-Undefined void wassertive while`, and the integer types. `free` is called like a function, and cannot be another name. `const` is not a keyword.
+**Keywords:** `adr alloc and any arena as assert assertive async await bool break case catch clamp continue decreases default edit else ensures enum
+exists fallthrough false fn for forall free gc global goto host if iff impl implies import in invariant is lang lazy match modulo ngc not or over
+panic parse protocol ptr read recursive requires ret return self skip spawn str strict struct switch throw throws trait true try unbound Undefined
+void wassertive while with`, and the number types. `free` is called like a function, and cannot be another name. `const` is not a keyword.
+
+**Words in one place.** These have a meaning only where a rule names them, and are ordinary names elsewhere: `bits by csv err example fahrgpu have hot index
+json many nano nondet ordered pattern recv repeat send slow spec theorem wait write xml`. So are the words of `fahr.config` that are not keywords above.
 
 **Labels** are replaced before the grammar applies, as in microFahr: after `@WIDTH (320)`, at the start of a line, every later `WIDTH`
-is `(320)`.
+is `(320)`. A label from another module is brought in as `@WIDTH`, and used as `WIDTH` or `geometry.WIDTH`.
 
 **`cbit`,** where [the config](design.md#the-project-config) turns it on, swaps `&` with `&&` and `|` with `||` in the rules below.
 
 ## A program
 
 ```ebnf
-program = { item } ;
-item = struct | global | host | protocol | function ;
+program = { import } { item } ;
+import = "import" module [ "as" NAME | "{" imported { "," imported } "}" ] ";" ;
+module = NAME { "." NAME } ;
+imported = NAME | TYPENAME | "@" NAME ;
 
-struct = "struct" TYPENAME [ type-params ] "{" { type NAME ";" } "}" ;
+item = struct | enum | trait | impl | global | host | protocol | function | spec | theorem | example | pattern | kernels ;
+
+struct = [ "lazy" | "ordered" ] "struct" TYPENAME [ type-params ] "{" { type NAME ";" } "}" ;
 global = "global" "{" { ( "gc" | "ngc" ) type NAME [ "=" expr ] ";" } "}" ;
-host = "host" type NAME "(" [ params ] ")" "=" INT ";" ;
+host = "host" type NAME "(" [ params ] ")" "=" ( INT | STRING ) ";" ;
 
-function = words type NAME [ type-params ] "(" ( [ params ] ")" | old-params ) { contract } block ;
+enum = "enum" TYPENAME [ type-params ] [ ":" INTTYPE ] "{" case { "," case } [ "," ] "}" ;
+case = NAME [ "(" type [ NAME ] { "," type [ NAME ] } ")" | "=" [ "-" ] INT ] ;
+
+trait = "trait" TYPENAME [ type-params ] "{" { header ";" } "}" ;
+impl = "impl" named-type [ "for" type ] "{" { function } "}" ;
+
+header = words type NAME [ type-params ] "(" [ params ] ")" { contract } ;
+function = header block
+         | words type NAME [ type-params ] "(" old-params { contract } block ;
 old-params = NAME { "," NAME } ")" param ";" { param ";" } ;
 words = word { word } ;
-word = "recursive" | "unbound" | "gc" | "ngc" ;
+word = "recursive" | "unbound" | "gc" | "ngc" | "hot" | "nondet"
+     | [ "wait" | "err" ] "async"
+     | "throws" "(" type { "," type } ")" ;
 params = param { "," param } ;
-param = [ "read" | "edit" ] type NAME ;
+param = [ "many" ] [ "read" | "edit" ] type NAME
+      | [ "read" | "edit" ] "self" ;
 contract = ( "requires" | "ensures" | "decreases" ) expr ;
 
 type-params = "<" type-param { "," type-param } ">" ;
@@ -76,7 +94,8 @@ type-param = TYPENAME [ ":" TYPENAME { "+" TYPENAME } ] ;
 ```
 
 **The words in front of a function** come in any order. Each is written at most once, with exactly one of `gc` and `ngc`.
-`fahr.config` can [restrict the order](design.md#the-words-in-front-of-a-function). `unbound` is only for a recursive function.
+`fahr.config` can [restrict the order](design.md#the-words-in-front-of-a-function). `unbound` is only for a recursive function. `self` is only in an `impl` and a
+`trait`. An `async` function that can throw says `wait` or `err` in front of `async`.
 
 ```fahr
 struct Pair<A, B> {
@@ -105,6 +124,50 @@ ngc panic i64 half(panic i64 n)
 ngc unbound recursive void serve(panic i64 n) {
     serve(n);
 }
+```
+
+```fahr
+import geometry;
+import geometry.solid { Cube, volume, @MAX_SIDES };
+import net.http as http;
+
+enum Shape {
+    circle(f64 r),
+    rect(f64 w, f64 h),
+    empty,
+}
+
+enum Http : u16 { ok = 200, not_found = 404 }
+
+enum Maybe<T> { one(T), none }
+
+lazy struct Node { modulo u8 a; panic i64 b; }
+ordered struct Header { modulo u8 kind; modulo u32 size; }
+
+trait Area {
+    ngc f64 area(read self);
+}
+
+impl Node {
+    ngc panic i64 sum(read self) { ret self.b; }
+}
+
+impl Area for Shape {
+    ngc f64 area(read self) { ret 0.0; }
+}
+
+host void print(read panic u8[] text) = 1;
+host result<panic i64, str> query(read str sql, edit panic u8[] out) = "acme.db.query";
+
+hot gc wait async throws(str, Http) nondet void serve(many read Shape shapes, many any rest) { }
+```
+
+```fahr-refused
+enum NoCases { }
+```
+
+```fahr-refused
+import geometry.*;
 ```
 
 **`old-params`** are K&R parameters: the names in the parentheses, and then each one's declaration.
@@ -146,20 +209,24 @@ global {
 ## Types
 
 ```ebnf
-type = base-type { "[" [ expr ] "]" } { "*" | "ptr" } ;
+type = base-type { "[" [ expr ] "]" } { "*" | "ptr" | "fn" "(" [ type { "," type } ] ")" } ;
 base-type = mode INTTYPE
           | [ mode ] INTTYPE "in" bound ".." bound
-          | "f64" | "bool" | "void" | "arena"
+          | [ mode ] FLOATTYPE | BIGTYPE
+          | "bool" | "void" | "str" | "any" | "arena"
           | "ptr" "<" type ">"
-          | TYPENAME [ type-args ] ;
+          | "index" "<" NAME { "." NAME } ">"
+          | named-type ;
+named-type = [ NAME "." ] TYPENAME [ type-args ] ;
 mode = "modulo" | "clamp" | "panic" | "assertive" | "wassertive" ;
 bound = "-" bound | INT | CHAR | "(" expr ")" ;
 type-args = "<" type { "," type } ">" ;
 
-cast-type = [ mode ] INTTYPE | "f64" | TYPENAME ;
+cast-type = [ mode ] INTTYPE | [ mode ] FLOATTYPE | BIGTYPE | TYPENAME
+          | "bits" ( [ mode ] INTTYPE | FLOATTYPE | TYPENAME ) { "[" expr "]" } ;
 ```
 
-An integer type has its mode, unless it is a range. A range's ends are only numbers or in parentheses, so that `i8 in 0..100[64]` is a range and
+An integer type has its mode, unless it is a range. Of the float types, only `f8p` can have one. A range's ends are only numbers or in parentheses, so that `i8 in 0..100[64]` is a range and
 then an array's length. An array's length is left out, `[]`, only in a `read` or `edit` parameter and behind a pointer.
 
 A [pointer](design.md#memory) is `T *` or `ptr<T>`, and `T ptr` is `T *` in words. An address is `&p`, `adr p`, or `pointer_to(p)`, which is an
@@ -200,6 +267,20 @@ struct Pair<A, B> {
 }
 ```
 
+```fahr
+ngc void moreTypes(panic i64 fn(panic i64, str) f, geometry.Shape s, read index<nodes> at) {
+    modulo u256 big = 340282366920938463463374607431768211456;
+    clamp f8p small = 1.5;
+    inff20 third = 0.5;
+    infi n = 5;
+    list<map<str, option<clamp i16>>> deep = [];
+    i4 in -8..8[10] packed = 0;
+    file log = open("log.txt", append, create)?;
+    modulo u64 b = 1.5 as bits u64;
+    modulo u8[8] bytes = b as bits u8[8];
+}
+```
+
 ```fahr-refused
 ngc void noMode() {
     i64 x = 1;
@@ -217,19 +298,32 @@ ngc i64 noModeOnReturn() {
 ```ebnf
 block = "{" { statement } "}" ;
 statement = block
+          | NAME ":"
           | if
-          | [ NAME ":" ] loop
+          | loop
           | return
-          | ( "break" | "continue" ) [ NAME ] ";"
+          | match
+          | switch
+          | try
+          | parse
+          | nano
+          | pattern
+          | "break" [ NAME | "switch" ] ";"
+          | "continue" [ NAME ] ";"
+          | "fallthrough" ";"
+          | [ "unbound" ] "goto" NAME [ "decreases" expr ] ";"
+          | "throw" expr ";"
+          | "assert" expr ";"
           | "over" "(" target "," mode ")" ";"
           | declaration ";"
           | simple ";" ;
 
 if = "if" "(" expr ")" block [ "else" ( if | block ) ] ;
 
-loop = [ "unbound" ] ( while | for ) ;
+loop = [ "slow" [ "unbound" ] | "unbound" [ "slow" ] ] ( while | for | for-each ) ;
 while = "while" "(" expr ")" { clause } block ;
 for = "for" "(" [ declaration | simple ] ";" [ expr ] ";" [ simple ] ")" { clause } block ;
+for-each = "for" "(" [ "edit" ] type NAME [ "," type NAME ] "in" expr ")" { clause } block ;
 clause = ( "invariant" | "decreases" ) expr ;
 
 return = return-word [ expr ] ";"
@@ -238,21 +332,28 @@ return = return-word [ expr ] ";"
 return-if = "if" "(" expr ")" expr { "else" "if" "(" expr ")" expr } ;
 return-word = "ret" | "return" ;
 
+try = "try" block catch { catch } ;
+catch = "catch" "(" type NAME ")" block ;
+
 declaration = type NAME [ "=" expr [ handler ] ] ;
 simple = target "=" expr [ handler ]
        | target ( "++" | "--" )
        | ( "++" | "--" ) target
-       | call ;
+       | call [ TRY ]
+       | "await" unary
+       | spawn ;
 handler = "else" block | "skip" ;
 
 target = { "*" | "ptr" } place ;
-place = ( NAME | "(" expr ")" ) { suffix } ;
-call = [ path "." ] NAME call-args | "free" "(" expr ")" ;
-path = NAME [ call-args ] { suffix } ;
+place = ( NAME | "self" | "(" expr ")" ) { suffix } ;
+call = [ path "." ] NAME call-args
+     | path "[" expr "]" call-args
+     | "free" "(" expr ")" ;
+path = ( NAME [ call-args ] | "self" ) { suffix } ;
 ```
 
 A statement's value is used: only a call can stand on its own. `++` and `--` are statements, not part of an expression. A block's braces are always
-written, as in microFahr, so an `else` belongs to one `if`.
+written, as in microFahr, so an `else` belongs to one `if`. A name in front of a loop, `outer:`, is the loop's.
 
 ```fahr
 ngc void statements(edit clamp i16[8] xs, panic i64 n) {
@@ -297,13 +398,166 @@ ngc void wrongPlace() {
 }
 ```
 
+```fahr
+ngc throws(str, IoError) void more(read list<Point> ps, edit map<str, panic i64> ages) {
+    for (Point p in ps) { use(p); }
+    for (edit Point p in ps) { p.x = 0; }
+    for (str name, panic i64 age in ages) { show(name, age); }
+    slow unbound for (;;) { break; }
+    again: step();
+    unbound goto again;
+    goto again decreases n;
+    try {
+        load("a.txt")?;
+        f.write("started\n")?;
+    } catch (str e) {
+        print(e);
+    } catch (IoError e) {
+        throw e;
+    }
+    assert ps.len > 0;
+    callbacks[2](5);
+    panic i64 n = toInt(text){-1};
+    panic i64 m = find(id){err "no such item"}?;
+    panic i64 k = risky(){panic i64 -1} + toInt(a)? + 1;
+}
+
+struct Point { panic i64 x; }
+struct IoError { panic i64 code; }
+```
+
+```fahr-refused
+ngc void tryAlone() {
+    try { load(); }
+}
+```
+
+```fahr-refused
+ngc void twoNames(read list<panic i64> xs) {
+    for (panic i64 x in xs; x < 3; x++) { }
+}
+```
+
+### Match and switch
+
+```ebnf
+match = "match" "(" expr ")" "{" { arm-head "=>" block } "}" ;
+match-value = "match" "(" expr ")" "{" arm-head "=>" expr { "," arm-head "=>" expr } [ "," ] "}" ;
+arm-head = "else" | arm [ "if" "(" expr ")" ] ;
+arm = [ TYPENAME "." ] NAME [ NAME | "(" arm ")" ]
+    | type NAME ;
+
+switch = "switch" "(" expr ")" "{" { switch-case } [ "default" case-body | "else" ( block | case-body ) ] "}" ;
+switch-case = "case" case-values case-body ;
+case-body = ":" block | "=>" ( block | simple ";" ) ;
+switch-value = "switch" "(" expr ")" "{" value-case { "," value-case } [ "," ] "}" ;
+value-case = ( "case" case-values | otherwise ) "=>" expr ;
+case-values = case-value { "," case-value } ;
+case-value = bit-or [ ".." bit-or ] ;
+otherwise = "default" | "else" ;
+```
+
+A match or a switch is a statement if its arms are blocks, and a value if they are expressions. `else { }` with no `:` also stands for `default: { }`. An `else` arm in a
+match is only for a match on a type.
+
+```fahr
+enum Shape { circle(f64 r), rect(f64 w, f64 h), empty }
+
+ngc f64 area(read Shape s, panic i64 op, many any xs) {
+    match (s) {
+        circle c if (c.r > 10.0) => { big(); }
+        circle c => { small(); }
+        Shape.rect q => { }
+        empty => { }
+    }
+    match (find(id)) {
+        some(circle c) => { draw(c.r); }
+        none => { missing(); }
+    }
+    match (xs[0]) {
+        panic i64 v => { use(v); }
+        str t => { print(t); }
+        else => { }
+    }
+    switch (op) {
+        case 0: { prepare(); fallthrough; }
+        case 1, 2, 10..19: { run(); break switch; }
+        case 'a' => run();
+        default: { other(); }
+    }
+    switch (op) { case -1: { shared: run(); } else { other(); } }
+    str name = switch (op) { case 200 => "ok", case 404, 405 => "not found", else => "other" };
+    ret match (s) {
+        circle c => 3.14 * c.r * c.r,
+        rect q => q.w * q.h,
+        empty => 0.0,
+    };
+}
+```
+
+```fahr-refused
+ngc void mixedArms(panic i64 s) {
+    panic i64 x = match (s) { one a => { f(); }, two b => 2 };
+}
+```
+
+```fahr-refused
+ngc void twoDefaults(panic i64 s) {
+    switch (s) { default: { } else { } }
+}
+```
+
+### Text and inline code
+
+```ebnf
+pattern = "pattern" NAME "=" pieces ";" ;
+pieces = piece { "+" piece } ;
+piece = ( STRING | ( NAME | "any" ) [ "(" piece-arg ")" ] ) [ NAME ] ;
+piece-arg = INT [ ".." [ INT ] ] | pieces { "or" pieces } ;
+
+parse = ( "lazy" | "strict" ) "parse" [ "json" | "xml" | "csv" ] "(" expr ")" RAW [ TRY | handler ] ";" ;
+nano = "lang" "nano" [ "(" ( "read" | "write" ) NAME { "," ( "read" | "write" ) NAME } ")" ] RAW ;
+kernels = "lang" "fahrgpu" RAW ;
+```
+
+A name after a piece of a pattern captures it. Inside a `parse` block's text, `${panic i64 age}` captures a value, and `repeat(n, sep) { }` repeats a part.
+
+```fahr
+pattern num = digits(1..3);
+pattern ip = num + "." + num;
+pattern date = digits(4) y + "-" + digits(2) m;
+pattern email = some(letter or digit or "._-") + "@" + some(letter or ".") + maybe(spaces) + any;
+
+lang fahrgpu {
+    kernel blur { loop 64 { add r1, r2 } }
+}
+
+ngc void text(read str body) {
+    lazy parse json (body) {
+        { "name": ${str name}, "age": ${panic i64 age} }
+    }?;
+    strict parse (body) { ${panic i64 x} and ${panic i64 y} } else { ret; };
+    lang nano (read a, write b) {
+        add r1, r2, r3
+    }
+}
+```
+
+```fahr-refused
+ngc void noKind(read str body) {
+    parse (body) { ${panic i64 x} }?;
+}
+```
+
 ## Expressions
 
 Loosest first. Each rule holds the next, tighter one.
 
 ```ebnf
-expr = ( "forall" | "exists" ) "(" NAME "in" bit-or ".." bit-or ")" expr
-     | equivalence [ "?" expr ":" expr ] ;
+expr = "(" [ params ] ")" "=>" ( expr | block )
+     | ( "forall" | "exists" ) "(" NAME "in" bit-or ".." bit-or ")" expr
+     | choice [ "with" ( "#" | "##" ) bit-index "=" expr ] ;
+choice = equivalence [ "?" expr ":" choice ] ;
 equivalence = implication [ ( "iff" | "<==>" ) implication ] ;
 implication = or [ ( "implies" | "==>" ) implication ] ;
 or = and { ( "or" | "|" ) and } ;
@@ -318,22 +572,31 @@ shift = sum { ( "<<" | ">>" | "<<|" | "|>>" ) sum } ;
 sum = product { ( "+" | "-" ) product } ;
 product = cast { ( "*" | "/" | "%" ) cast } ;
 cast = unary { "as" cast-type } ;
-unary = ( "-" | "!" | "~" | "*" | "ptr" | "&" | "adr" ) unary
-      | "(" ( [ mode ] INTTYPE | "f64" ) ")" unary
+unary = ( "-" | "!" | "~" | "*" | "ptr" | "&" | "adr" | "await" ) unary
+      | "(" ( [ mode ] INTTYPE | [ mode ] FLOATTYPE | BIGTYPE ) ")" unary
       | postfix ;
 postfix = primary { suffix } ;
-primary = INT | FLOAT | CHAR | STRING | "true" | "false" | "Undefined"
+primary = INT | FLOAT | CHAR | STRING | CSTRING | TEMPLATE | "true" | "false" | "Undefined" | "self"
         | NAME [ call-args ]
+        | [ NAME "." ] TYPENAME "." NAME [ call-args ]
         | "alloc" "<" type ">" "(" expr [ "," NAME ] ")"
-        | "spawn" NAME call-args
+        | spawn
+        | "[" [ expr { "," expr } [ "," ] ] "]"
+        | "{" expr ":" expr { "," expr ":" expr } [ "," ] "}"
+        | match-value | switch-value
         | "(" expr ")"
         | return-word ;
 
-suffix = "[" expr "]"
+suffix = "[" expr "]" [ call-args ]
        | "." NAME [ call-args ]
-       | ( "#" | "##" ) bit-index ;
+       | ( "#" | "##" ) bit-index
+       | TRY ;
+spawn = "spawn" ( NAME call-args | "(" ")" "=>" block ) ;
 bit-index = INT | NAME | "(" expr ")" ;
-call-args = [ type-args ] "(" [ expr { "," expr } ] ")" ;
+call-args = [ type-args ] "(" [ arg { "," arg } ] ")" [ fallback ] ;
+arg = [ NAME ":" ] expr [ "..." ] | "read" ;
+fallback = "{" [ cast-type | "str" | "bool" ] expr "}"
+         | "{" "err" ( STRING | TEMPLATE | NAME { suffix } ) "}" ;
 ```
 
 - **`!` binds tightly and `not` loosely:** `!a == b` is `(!a) == b`, and `not a == b` is `not (a == b)`.
@@ -343,6 +606,9 @@ call-args = [ type-args ] "(" [ expr { "," expr } ] ")" ;
 - **`f<T>(x)` is never a comparison,** since `T` is a type's name and cannot be compared.
 - **`forall` and `exists`** reach as far right as they can, and are only in [contracts](design.md#loops-and-contracts). After an operator they are in
   parentheses. `old(x)` is written as a call.
+- **A closure's body** reaches as far right as it can, and so does the value after `with`. `spawn` takes a closure with a block.
+- **A fallback that is an error** is text or a name, `find(id){err "none"}`, since `{err -1}` would be a subtraction.
+- **An empty map** is written `= 0`, as anything cleared is. `[]` is an empty list or array.
 - **A bit index** is a number, a name, or in parentheses, so `x#i + 1` is `(x#i) + 1`.
 
 ```fahr
@@ -371,6 +637,70 @@ ngc void clear(edit panic i64[] xs, panic i64 n)
 }
 ```
 
+```fahr
+ngc void values(panic i64 n, panic i64[] numbers) {
+    panic i64 fn(panic i64) add = (panic i64 x) => x + n;
+    panic i64 fn() one = () => { ret 1; };
+    spawn () => { work(n); };
+    thread<void> w = spawn () => { work(n); };
+    modulo u8 y = x with #3 = a | b;
+    modulo u8 z = a ? x : y with ##(n + 1) = false;
+    list<panic i64> xs = [3, 1, 2];
+    map<str, panic i64> m = { "a": 1, "b": 2 };
+    str t = `${name} is ${age} years old` + "\u{1F600}";
+    sort(xs, by: age, desc, stable);
+    panic i64 s = sum(numbers...) + total();
+    str[] r = await all(x, y);
+    panic i64 c = -toInt(a)? + 1;
+    panic i64 d = toInt(a)? == 3 ? -1 : 2;
+    Shape q = Shape.circle(2.0);
+    panic i64 e = round(2.5, banker);
+    str u = s.replaceIndex[2]("a", "b");
+    file f = open("a", read)?;
+}
+
+enum Shape { circle(f64 r) }
+```
+
+Lines that could be mistaken for something else, each with one reading:
+
+```fahr
+ngc void careful() {
+    x = (toInt(t)?) - 1;                            // without the parentheses, the ? starts a ? :
+    x = a ? b : c with #3 = true;                   // with applies to the whole choice
+    x = a with #1 = b with #2 = c;                  // the second with is in the first one's value
+    g = (panic i64 x) => { a: f(); };               // a block with a label
+    g = () => { "a": 1 };                           // a map
+    g = (panic i64 x) => (panic i64 y) => x + y;
+    f(a ? b : c, by: d);
+    if (f()) { g(); }                               // a block, not a fallback
+    if (f(){1}) { g(); }
+    x = a as bits u8[4];
+    y = await f()? + 1;
+    a: b: f();
+    match (x) { str s => { } some(str t) => { } }
+    ret {a: {b: c}};
+}
+```
+
+```fahr-refused
+ngc void minusAfterTry() { x = toInt(t)? - 1; }
+```
+
+```fahr-refused
+ngc void callAClosure() { g = ((panic i64 x) => x)(2); }
+```
+
+```fahr-refused
+ngc void quantifierAfterOr() { x = p or forall (i in 0..n) q; }
+```
+
+```fahr-refused
+ngc void emptyMap() {
+    map<str, str> m = {};
+}
+```
+
 ```fahr-refused
 ngc bool chained(panic i64 a, panic i64 b, panic i64 c) {
     ret a < b < c;
@@ -391,9 +721,7 @@ step = ( "send" | "recv" ) type ";" | "repeat" ";" ;
 ```
 
 Only `spawn` and `protocol` need rules of their own. `channel(16)`, `c.send(42)`, `c.recv()`, `c.other()` and `join(w)` are ordinary calls, and `chan<T>` and
-`thread<T>` are ordinary types with arguments. `send`, `recv` and `repeat` are
-words only inside a protocol. `join` gives a `result`, which is
-read with `match`, not in the core yet.
+`thread<T>` are ordinary types with arguments.
 
 ```fahr
 protocol Job {
@@ -413,6 +741,128 @@ ngc void start() {
     thread<panic i64> w = spawn worker(c.other());
     c.send(42);
 }
+```
+
+## Proofs
+
+```ebnf
+spec = "spec" type NAME [ type-params ] "(" [ params ] ")" { contract } block ;
+theorem = "theorem" NAME [ type-params ] "(" [ params ] ")" { contract } "{" { have } "}" ;
+have = "have" expr "by" reason { "," [ "with" ] reason } ";" ;
+reason = NAME [ "(" NAME { "," NAME } ")" ] ;
+example = "example" "{" { statement } "}" ;
+```
+
+```fahr
+recursive ngc panic i64 unrelated(panic i64 n) decreases n { ret n; }
+
+spec panic i64 tri(panic i64 n)
+    requires n >= 0
+    decreases n
+{
+    ret if (n == 0) 0 else n + tri(n - 1);
+}
+
+theorem triUp(panic i64 n)
+    requires n >= 0
+    ensures tri(n) >= n
+{
+    have tri(0) == 0 by tri;
+    have tri(n) >= n by simplify(tri, add_zero), with n;
+}
+
+example {
+    assert tri(3) == 6;
+}
+```
+
+```fahr-refused
+theorem noReason(panic i64 n) ensures n == n {
+    have n == n;
+}
+```
+
+## An `.ifahr` file
+
+What a module makes public. A function is written with no body.
+
+```ebnf
+interface = { import } { struct | enum | trait | host | protocol | spec | pattern | header ";" } ;
+```
+
+```ifahr
+// geometry.ifahr
+@MAX_SIDES (64)
+enum Shape { circle(f64 r), empty }
+ngc f64 area(read Shape s) ensures ret >= 0.0;
+host void print(read panic u8[] text) = 1;
+```
+
+## `fahr.config`
+
+Statements in any order, and [each option once](design.md#the-project-config). Files are named in quotes, relative to the config. In `order`, `gc` stands for `gc` or
+`ngc`.
+
+```ebnf
+config = { option } ;
+option = "cbit" ( scope | "exclude" files )
+       | "recursion" ( "disable" ";" | "enable" ( "all" ( "all" | "function" ) ";" | "file" ( "all" | "function" ) list ) )
+       | "order" word-order { word-order } scope
+       | "express" ( "each" ";" | "end" scope )
+       | "default" ( "channel" "(" INT ")" | "array" "[" [ "-" ] INT "]" | "infi" "(" INT ")" | "round" "(" NAME ")" ) scope
+       | "memory" ( "gc" | "ngc" ) ( "strict" | "lazy" ) scope
+       | "endian" ( "machine" | "little" | "big" ) scope
+       | ( "pedantic" | "hot" ) scope
+       | "proof" ( "auto" | "manual" ) ";"
+       | "seed" ( "random" | INT ) "all" ";"
+       | "entry" "(" STRING "," NAME ")" ";"
+       | "underentry" ( "error" | "print" INT ) ";"
+       | "fetch" ( "delete" | "cache" | "vendor" STRING ) ";"
+       | "compatible" "lib" ( "all" ";" | "{" { NAME ";" } "}" )
+       | "libs" "{" { library } "}"
+       | "access" "{" { access } "}" ;
+word-order = "(" ordered-word { ordered-word } ")" ;
+ordered-word = "recursive" | "unbound" | "gc" | "hot" | "nondet" | "async" | "throws" ;
+scope = "all" ";" | files ;
+files = "file" list ;
+list = "{" { STRING ";" } "}" ;
+library = NAME [ "version" STRING | ( "latest" | "first" ) ( "lock" | "build" ) ] [ ( "git" | "folder" ) STRING ] ";" ;
+access = ( "files" STRING ( "read" | "write" ) { "read" | "write" } | "net" ( STRING | "listen" INT ) ) ";" ;
+```
+
+```fahr-config
+// Comments work here too.
+cbit exclude file { "src/old.fahr"; }
+recursion enable all function;
+order (recursive unbound gc) (gc recursive unbound) all;
+express end file { "src/sums.fahr"; "src/money.fahr"; }
+default channel(1) all;
+default array[-1] file { "src/grid.fahr"; }
+default round(banker) all;
+memory ngc strict all;
+endian machine all;
+pedantic all;
+hot file { "src/draw.fahr"; }
+proof manual;
+seed 42 all;
+entry("tools/my, app.fahr", start);
+underentry print 70;
+fetch vendor "lib";
+compatible lib { http; }
+libs {
+    geometry version "1.4.2" git "https://example.com/geometry";
+    nightly latest build;
+    mine folder "../mine";
+}
+access {
+    files "./data" read;
+    net "api.example.com:443";
+    net listen 8080;
+}
+```
+
+```fahr-config-refused
+memory ngc all;
 ```
 
 ## Settled by writing this down
