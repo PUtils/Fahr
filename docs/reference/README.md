@@ -7,10 +7,10 @@ see [the design](../design.md). The core's rules are in [the grammar](../grammar
 | Status | Meaning | Entries |
 |---|---|---|
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 49 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 34 |
-| **Changed, open** | A microFahr page that may change, by a decision still open | 3 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 110 |
-| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 26 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 36 |
+| **Changed, open** | A microFahr page that may change, by a decision still open | 1 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 119 |
+| **New, open** | Not in microFahr. Its syntax and meaning are open, and its page waits for them | 17 |
 | | Total | 222, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -63,7 +63,7 @@ A new page is written once its feature is designed.
 | C strings | New, decided | An array of `i8` ending in 0, written `c"hello"`. Needs its page: [strings](../design.md#strings) |
 | `list<T>` | New, decided | A built-in linked list, which `sort` and loops take as they take arrays. Its literal and method names are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | `map<K,V>` | New, decided | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Its methods are open. Needs its page: [lists and maps](../design.md#lists-and-maps) |
-| Function pointers | New, open | Calling a function chosen at runtime. [Types](../design.md#4-types-beyond-microfahr) |
+| Function pointers and closures | New, open | A function's type is `i64 fn(i64)`, which is decided. A closure's syntax, and what it captures, are open: [Methods and traits](../design.md#methods-and-traits) |
 | Generics | New, decided | `struct Pair<A, B>`, `T max<T>(T a, T b)`: types after the name, worked out at a call or written, with an optional trait as a bound. No numbers. Needs its page: [generics](../design.md#generics) |
 | Methods and traits | New, decided | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. Needs its page: [methods and traits](../design.md#methods-and-traits) |
 | `impl`, `trait`, `self` | New, decided | The keywords of methods and traits. Needs its page: [methods and traits](../design.md#methods-and-traits) |
@@ -73,10 +73,10 @@ A new page is written once its feature is designed.
 | Entry | Status | In Fahr |
 |---|---|---|
 | [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. The destination's mode decides, and microFahr's rule that one `modulo` operand wraps is gone: [overflow modes](../design.md#overflow-modes) |
-| `clamp` | New, open | Stays at its limit. Decided as a mode, not designed: [Language](../design.md#language) |
-| `panic` | New, open | Gives `Undefined`, which needs proof before use. Decided as a mode, not designed: [Language](../design.md#language) |
-| `assertive` | New, open | Stops with an error. Decided as a mode, not designed: [Language](../design.md#language) |
-| `wassertive` | New, open | Warns and wraps. Decided as a mode, not designed: [Language](../design.md#language) |
+| `clamp` | New, decided | Stays at its limit. [Overflow modes](../design.md#overflow-modes) |
+| `panic` | New, decided | Gives `Undefined` on a signed type, and is proved not to wrap on an unsigned one. [Overflow modes](../design.md#overflow-modes) |
+| `assertive` | New, decided | Stops with an error. [Overflow modes](../design.md#overflow-modes) |
+| `wassertive` | New, decided | Warns and wraps. [Overflow modes](../design.md#overflow-modes) |
 | `over` | New, decided | A keyword: `over(x, modulo);` changes a variable's or field's mode to the end of its scope, for the code written there only. How it meets mixed modes is open. Needs its page: [over](../design.md#changing-a-mode-over) |
 
 ## Keywords and statements
@@ -114,7 +114,7 @@ A new page is written once its feature is designed.
 | `throw` | New, decided | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed. What it can throw is open. Needs its page: [errors](../design.md#errors) |
 | `throws` | New, decided | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`. Its form for several types is open. Needs its page: [errors](../design.md#errors) |
 | `many` | New, decided | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Arguments of any types carry their type at run time; how that is written is open. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
-| `for (T x in xs)` | New, open | A loop over elements. Decided for a `str`'s code points, `for (u32 c in s)`; its form for lists, arrays and maps, and how it reads beside `in` as a range test, are [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| `for (T x in xs)` | New, decided | A loop over the elements of a list, an array or a map, or the code points of a `str`. [Lists and maps](../design.md#lists-and-maps) |
 | `unbound` | New, decided | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`. Needs its page: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
 | `recursive` | New, decided | Marks a function that may call itself, where `fahr.config` asks for the mark. Needs its page: [recursion](../design.md#recursion) |
 | `lang nano` | New, open | Inline nanoFahr, as C's `asm volatile`. Decided in outline: [Language](../design.md#language) |
@@ -177,7 +177,7 @@ A new page is written once its feature is designed.
 | `replace`, `replaceFirst`, `replaceLast` | New, decided | Every match, the first, the last. Needs its page: [strings](../design.md#strings) |
 | `replaceIndex[n]` | New, decided | The `n`th match, written with brackets; `n` is positive only. Whether it counts from 0 or 1 is [open](../design.md#1-what-fahr-adds-to-microfahr). Needs its page: [strings](../design.md#strings) |
 | `keep` | New, decided | Copies a string out of its scope's arena under `ngc`, so it outlives the block. Which arena it copies into is open. Needs its page: [strings](../design.md#strings) |
-| Proposed string methods | New, open | `trimStart`, `trimEnd`, `padEnd`, `repeat`, `slice`, `at`, `split`, `join`, `indexOf`, `lastIndexOf`, `includes`, `startsWith`, `endsWith`, `toStr`. The final list is [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| More string methods | New, decided | `trimStart`, `trimEnd`, `padEnd`, `repeat`, `slice`, `at`, `split`, `join`, `indexOf`, `lastIndexOf`, `includes`, `startsWith`, `endsWith`, `toStr`. [Strings](../design.md#strings) |
 | `count()` on a `str` | New, decided | Its length in code points, beside `s.len` in bytes. Needs its page: [strings](../design.md#strings) |
 | `sort` | New, decided | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. Needs its page: [sort](../design.md#sort) |
 | `sorted` | New, decided | A sorted copy, leaving the input as it was. Needs its page: [sort](../design.md#sort) |
@@ -185,8 +185,8 @@ A new page is written once its feature is designed.
 | `sortBy`, `sortedBy` | New, decided | By a field or a comparison function. Needs its page: [sort](../design.md#sort) |
 | `sortDesc` | New, decided | Descending. Needs its page: [sort](../design.md#sort) |
 | Sort methods | New, decided | `bubble`, `quick`, `merge`, `select`, `insert`, `bucket`, `radix`, `count`, with the keys each takes. Needs its page: [sort](../design.md#sort) |
-| [`alloc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/alloc.md) | Changed, open | Which node an allocation goes in, `gc` or `ngc`, and how it is written, are [open](../design.md#2-memory) |
-| [`free`](https://github.com/PUtils/microFahr/blob/main/docs/reference/free.md) | Changed, open | Only in `ngc` code. [Memory](../design.md#2-memory) |
+| [`alloc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/alloc.md) | Changed, decided | In a `gc` function it gives collected memory. It can take an arena: [memory](../design.md#memory) |
+| [`free`](https://github.com/PUtils/microFahr/blob/main/docs/reference/free.md) | Changed, decided | Only in `ngc` code. [Memory](../design.md#memory) |
 | [`main`](https://github.com/PUtils/microFahr/blob/main/docs/reference/main.md) | Changed, decided | Like every function, it needs `gc` or `ngc`: [Memory](../design.md#memory) |
 
 ## Memory
@@ -219,10 +219,10 @@ A new page is written once its feature is designed.
 | `recursion` | New, decided | The statement in `fahr.config` that enables recursion, for every function or those marked `recursive`, in the project or the files listed. Off by default. Needs its page: [recursion](../design.md#recursion) |
 | `default` in `fahr.config` | New, decided | `default channel(1) all;` sets the capacity of `channel()`. Needs its page: [threads](../design.md#threads-and-async) |
 | `express` | New, decided | The statement in `fahr.config` that says whether an overflow mode applies after each operation, the default, or once at the end. Needs its page: [overflow modes](../design.md#overflow-modes) |
-| The order of a function's words | New, open | Any order, unless `fahr.config` restricts it, which is decided. The statement's form is [open](../design.md#the-words-in-front-of-a-function) |
+| The order of a function's words | New, decided | `order (recursive unbound gc) all;`. [The words in front of a function](../design.md#the-words-in-front-of-a-function) |
 | `access` | New, decided | The block in `fahr.config` stating the paths and addresses a project needs; the host then grants those or fewer. Its full syntax is open. Needs its page: [access](../design.md#files-networking-and-access) |
 | `cbit` | New, decided | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
-| Memory and library options | New, open | Whether the project allows `gc`, `ngc` or both, and which libraries. Libraries go in [`libs { }`](../design.md#packages); the memory statements are [open](../design.md#1-what-fahr-adds-to-microfahr) |
+| Memory and library options | New, decided | `memory ngc strict all;` and [`libs { }`](../design.md#packages). [Memory](../design.md#memory) |
 | `libs` | New, decided | The block in `fahr.config` that lists dependencies, from a folder or git first, with a lock file. Needs its page: [packages](../design.md#packages) |
 | `version` | New, decided | `geometry version "1.4.2";`, an exact version. Whether ranges such as `^1.2` are allowed is open. Needs its page: [packages](../design.md#packages) |
 | `latest` | New, decided | The newest version, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
@@ -278,7 +278,7 @@ A new page is written once its feature is designed.
 | Templates | New, decided | Backticks, with values put in by `${}`: `` `${name} is ${age}` ``. Needs its page: [strings](../design.md#strings) |
 | `+` on `str` | New, decided | Joins two `str`, and only two `str`: `"a" + 1` is a compile error. Needs its page: [strings](../design.md#strings) |
 | Escapes | New, decided | `\n`, `\t`, `\"`, `\\`, `\u{1F600}`. Needs its page: [strings](../design.md#strings) |
-| Overflow modes | New, open | How a mode is chosen and how an expression follows it. [Language](../design.md#language) |
+| Overflow modes | New, decided | How a mode is chosen and how an expression follows it. [Overflow modes](../design.md#overflow-modes) |
 | Hot reload | New, open | Replacing functions while a program runs. [Language](../design.md#language) |
 
 ## Host calls

@@ -307,18 +307,30 @@ outer: for (i64 i = 0; i < n; i++) {
 }
 ```
 
-There is no count form, such as `break 2;`.
+There is no count form, such as `break 2;`, and `break` carries no value out of a loop.
+
+**A loop's name is its own** (decided 2026-12-02): it cannot be a variable's, or that of a loop around it.
 
 ### `goto`
 
-**Decided 2026-11-23.**
+**Decided 2026-11-23 and 2026-12-02.**
 
 - **Reach: forward and backward, within one function.** A backward `goto` counts as a loop, so the rule that loops must end applies
-  to it: it needs a `decreases` the prover checks, or `unbound`, or it is refused.
-- **Syntax:** a label is written `name:`, as a loop's name is, and `goto name;` jumps to it. A label cannot share its name with a
-  loop or a variable.
-- **Scopes: as `break`.** Jumping out of a scope closes the files and frees the arenas that scope holds. Jumping into a block, or
-  past a variable's declaration to code that uses it, is a compile error.
+  to it: it needs a `decreases` the prover checks, or `unbound`, or it is refused. Either is written on the `goto`: `unbound goto again;`.
+- **Syntax:** a label is written `name:`, and `goto name;` jumps to it. A label cannot share its name with a variable.
+- **A loop's name is a label too,** so `goto outer;` goes to the loop's start. As in C, a `for` then starts over, with its first statement.
+- **Into and out of a `switch` case or a `match` arm** is allowed, both ways.
+- **Scopes: as `break`.** Jumping out of a scope closes the files and frees the arenas that scope holds. A jump to code that uses a variable
+  with no value yet is a compile error, and the name in an arm, such as `c` in `circle c`, is such a variable.
+
+```
+switch (op) {
+    case 0: { prepare(); goto shared; }
+    case 5: { shared: run(); }
+}
+```
+
+**Open:** jumping into other blocks, such as a loop's body or an `if`.
 
 ### Sum types, match and switch
 
@@ -468,6 +480,13 @@ match (toInt(text)) {
 }
 ```
 
+**What was left** (decided 2026-12-02):
+
+- **`as` on a case with no number** is a compile error where the compiler knows the case. Otherwise the mode of the target decides, as for a
+  number that does not fit.
+- **`fallthrough;` in the last case** is allowed and does nothing. It works only in a case with a block, not with `=>`.
+- **`option<T *>` is one word.** `none` uses a value that no pointer has.
+
 ### Errors
 
 **Decided 2026-11-23.** Errors are values, `result` and `option`, with three ways to handle them besides `match`. `Undefined` stays
@@ -483,8 +502,8 @@ result<i64, str> total(read str a, read str b) {
 }
 ```
 
-It is the pass-up only when followed by `;`, `)`, `,`, `]` or `.`. Anything else is `?:`, so `(toInt(t)?) + 1` needs its
-parentheses.
+It is the pass-up when followed by `;`, `)`, `,`, `]`, `.`, or an operator that cannot start a value, such as `+` or `==`. Before anything
+else it is `?:`, so `(toInt(t)?) - 1` needs its parentheses.
 
 **`try` and `catch`.** Inside `try`, a `?` jumps to the matching `catch` instead of returning, with the error as a typed value, as in
 Swift:
@@ -511,7 +530,8 @@ result<i64, str> price(i64 id) {
 
 **`throw`** is for an error that should unwind through callers to the nearest `catch`.
 
-- **A function that throws says so,** with a descriptor beside `gc` or `ngc`:
+- **A function that throws says so,** with a word beside `gc` or `ngc`, in [any order](#the-words-in-front-of-a-function) unless `fahr.config`
+  says otherwise:
 
 ```
 ngc throws(str) i64 toInt(read str s) { ... }
@@ -533,6 +553,29 @@ i64 m = find(id){i64 -1};
 i64 k = risky(){i64 -1};
 ```
 
+**What was left** (decided 2026-12-02):
+
+- **Any value that can be copied can be thrown.**
+- **Several types are separated by commas:** `throws(str, IoError)`. A `try` can have several `catch` blocks, and each type thrown in it is either
+  caught or declared by the function:
+
+```
+try {
+    load();
+} catch (str e) {
+    print(e);
+} catch (IoError e) {
+    retry(e);
+}
+```
+
+- **A host call never throws.** It gives a `result`.
+- **What a function owns, when a throw leaves it under `ngc`,** is what it allocated itself and has not stored, returned or handed over.
+- **A fallback's type is optional,** since the function's is known: `parse(a, b){-1}` or `parse(a, b){i64 -1}`.
+- **What counts as handling a call:** a fallback, `is Undefined`, `else`, `skip`, `match`, `?` and `try`. A call with none of them gets a warning.
+- **Warnings can be errors,** with `frc`'s `--pedantic`, as in `frc both --pedantic`, or in `fahr.config`.
+- **A postfix `?` binds tightest,** with calls and `[ ]`: `-toInt(a)? + 1` is `(-(toInt(a)?)) + 1`.
+
 ### Any number of arguments
 
 **Decided 2026-11-23.** `many` before the type of the last parameter takes any number of arguments. Inside the function it is an
@@ -549,6 +592,30 @@ sum();
 ```
 
 The arguments may also be of any types. Each then carries its type at run time, and the function matches on it.
+
+**Any types, and arrays** (decided 2026-12-02). `many any xs` takes arguments of any types, and `match` on the type tells them apart. An array is passed as
+`many` with three dots after it:
+
+```
+ngc void show(many any xs) {
+    for (any x in xs) {
+        match (x) {
+            panic i64 v => { print(v.toStr()); }
+            str s       => { print(s); }
+        }
+    }
+}
+show(1, "two");
+sum(numbers...);
+```
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **A type no arm names,** since the types that may come are not listed | An `else` arm is required in a match on a type |
+| **What the type tag is,** and how pointer maps see it | A number per type in the program, whose map the compiler knows |
+| **`many` with `read` and `edit`** | `many read T xs`, and not `edit` |
 
 ### The project config
 
@@ -669,7 +736,7 @@ str c = "n = " + n.toStr();
 `charAt`, are left out.
 
 **The replace family.** `replace` changes every match, `replaceFirst` the first, `replaceLast` the last, and `replaceIndex[n]` the
-`n`th. `replaceIndex` is written with brackets, and `n` is positive only: a negative `n` is refused.
+`n`th. `replaceIndex` is written with brackets, and a negative `n` is refused.
 
 **Positions count code points:** `slice`, `at`, `indexOf` and `padStart` do. `s.len` stays bytes, and `s.count()` gives code
 points.
@@ -704,7 +771,29 @@ ngc void f() {
 ```
 
 **camelCase for the whole standard library,** so the sort functions are `sortBy`, `sortStable`, `sortedStable`, `sortedBy` and
-`sortDesc`, and the encodings `shiftJis` and `eucKr`. This covers the library only.
+`sortDesc`, and the encodings `shiftJis` and `eucKr`. This covers the library and the host calls only.
+
+**What was left** (decided 2026-12-02):
+
+- **`decode` always has its fallback:** `decode(raw, utf8){"?"}`.
+- **`encode` gives `Undefined`** when the encoding cannot hold a character, since any replacement, such as `?`, could be in the text itself.
+- **`return` keeps a string by itself,** in the caller's arena. `keep` is for storing one elsewhere.
+- **Each turn of a loop has its own arena,** freed when the turn ends, so a long loop does not grow.
+- **`replaceIndex[n]` counts from 0,** as arrays do. An `n` past the last match changes nothing.
+- **The methods proposed above are confirmed,** all of them.
+- **The pieces of a pattern** are `digits`, `letter`, `letters`, `space`, `spaces`, `any`, `some(x)`, `maybe(x)`, `many(x)` and text in quotes.
+- **A name after a piece captures it,** and is read as a field:
+
+```
+pattern date = digits(4) y + "-" + digits(2) m;
+match (s.find(date)) {
+    some d => { print(d.value.y); }
+    none   => { }
+}
+```
+
+- **`'a'` in a C string is cast,** `'a' as clamp i8`, as for any two types.
+- **A programmer's own names are free.** The host calls become camelCase: `windowOpen`, `windowShow`, `pollEvent`, `audioPlay`.
 
 ### Parse blocks
 
@@ -738,17 +827,20 @@ strict parse(text) {
 // gives list<str> name and list<i64> age
 ```
 
+**What was left** (decided 2026-12-02):
+
+- **A block that does not match gives a `result`,** whose error says where the match failed.
+- **A capture can be** a number, a `str`, a `bool`, or anything a [`pattern`](#strings) matches.
+- **`repeat` with no limit may match zero times.** With a number, it needs exactly that many.
+
 **Open:**
 
-| Question | Notes | Recommendation |
-|---|---|---|
-| **What a mismatch gives** | The examples use `?`. The call's fallback hardly fits, since the braces are the template | A `result`, whose error says where the match failed |
-| **Recognising JSON and XML** | How the compiler tells a template's shape. Whether CSV is a recognised format too, for its quoting | |
-| **`strict` in a recognised format** | What whitespace means when keys are matched by structure | |
-| **`repeat`'s counts** | Whether a `repeat` with no limit may match zero times; what an exact `n` does when the input has more items | |
-| **Capture types** | Which types a capture may have: numbers, `str`, `bool`; whether a [`pattern`](#strings) can be used inside a template | |
-| **`repeat`, three times** | `repeat` also names a string method, `s.repeat(n)`, and the last step of a [protocol](#threads-and-async), `repeat;` | |
-| **Its meaning in HOL** | How it is defined under [the rule](#the-rule) | Linear time, as a `pattern` is |
+| Question | Recommendation |
+|---|---|
+| **Recognising JSON, XML and CSV** | By the template's first character, `{` or `[` for JSON and `<` for XML. CSV is named, `lazy parse csv (s) { ... }`, for its quoting |
+| **`strict` in JSON and XML** | Whitespace matters only inside strings and text, and keys come in the template's order |
+| **`repeat`, three times:** here, in a string's `repeat(n)`, and in a [protocol](#threads-and-async) | Keep all three, since each is only in its own place |
+| **Its meaning in HOL** | Linear time, as a `pattern` is |
 
 ### Methods and traits
 
@@ -772,6 +864,17 @@ impl Shape for Circle { ... }
 - free functions stay first-class;
 - nothing in the language or the standard library requires methods or traits;
 - code without them is just as idiomatic as code with them.
+
+**A trait is only a bound for now** (decided 2026-12-02): no variable holds "any type with this trait".
+
+**Function values** (decided 2026-12-02): both function pointers and closures. A function's type is written `i64 fn(i64)`:
+
+```
+panic i64 fn(panic i64) f = twice;
+panic i64 y = f(21);
+```
+
+**Open:** a closure's syntax, and whether it copies what it uses from around it or refers to it.
 
 ### Lists and maps
 
@@ -798,6 +901,41 @@ differ.
 
 **`hash(x)` is unkeyed and fixed for good,** so its value can be stored. An algorithm can be named, as a sort method is:
 `hash("ada", xxh3)`.
+
+**What was left** (decided 2026-12-02):
+
+- **A literal** is `[3, 1, 2]` for a list or an array, and `{ "a": 1 }` for a map.
+- **A list has** `push`, `pop`, `pushFront`, `popFront`, `insert`, `remove`, `get`, `clear` and `.len`. `pop` and `get` give an `option`.
+- **A map has** `get`, `set`, `remove`, `has` and `.len`. `get` gives an `option`.
+- **A loop over elements** is `for (T x in xs)`, and `for (K k, V v in m)` over a map. It always ends, because `xs` cannot change size inside it. `x` is a
+  copy, and `for (edit T x in xs)` changes the elements in place:
+
+```
+for (str name, panic i64 age in ages) { ... }
+for (edit Point p in points) { p.x = 0; }
+```
+
+- **The map seed in `fahr.config`** is `seed random all;`, the default, or `seed 42 all;`, so that a test can use a fixed one.
+- **`hash(x)` takes its method as an optional second argument,** as `sort` does: `xxh3`, `siphash`, `fnv1a`, `crc32`, `sha256` or `blake3`.
+
+**The first index** (decided 2026-12-02). An array starts at 0. `fahr.config` can change that for a project or for the files listed:
+
+```
+default array[-1] all;          // the first element is xs[-1]
+
+default array[1] file {         // the first element is xs[1]
+    // files here
+}
+```
+
+It changes how a file writes its indexes, not how an array is stored, so an array can be passed between files that count differently.
+
+**Open:**
+
+| Question | Recommendation |
+|---|---|
+| **Which method `hash(x)` uses** when none is named, kept for good | `xxh3` |
+| **What else the first index changes:** lists, `replaceIndex[n]`, and positions in a `str` | Arrays, lists and `replaceIndex`, but not strings, where a negative position counts from the end |
 
 ### Sort
 
@@ -832,6 +970,15 @@ differ.
 **A stable version** of `quick` or `select` costs memory or time, and each method's page says what.
 
 **It works under `ngc`,** with no hidden collected allocation.
+
+**What was left** (decided 2026-12-02):
+
+- **The method `sort(xs)` picks** is fixed by the type and the size, and written in its page.
+- **Options in the call** combine what the short names do: `sort(xs, by: age, desc, stable);`.
+- **Memory for `merge`, `radix`, `count` and a stable sort under `ngc`** comes from an arena the caller gives, or from `alloc`, which can fail, and the sort
+  then gives an error.
+- **A sorted copy has the length of what it copies,** and the compiler checks it.
+- **A `list<T>` is sorted by relinking it,** so no value is moved.
 
 ### Threads and async
 
@@ -1165,7 +1312,18 @@ bump(p);            // inside bump, p.x clamps as declared
 ```
 
 - **A second `over` on the same name in the same scope** counts from its own line on (decided 2026-12-02).
-- **`over` on a whole struct is a compile error** (decided 2026-12-02). Its fields are named one at a time.
+- **`over` on a whole struct is a compile error,** and its fields are named one at a time, unless the struct is declared `lazy` (decided 2026-12-02).
+  On a `lazy struct`, `over` changes all its integer fields. `lazy` means nothing else there:
+
+```
+lazy struct Node {
+    modulo u8 a;
+    panic i64 b;
+}
+
+over(node, clamp);          // node.a and node.b clamp until the scope ends
+```
+
 - **An `over` on an operand** matters only where there is no destination, since the [destination decides](#overflow-modes).
 - **`over` comes after the declaration,** as any other use of a name.
 
@@ -1173,7 +1331,6 @@ bump(p);            // inside bump, p.x clamps as declared
 
 | Question | Recommendation |
 |---|---|
-| **`lazy struct Node { }`,** a struct that allows `over` on all of it. What else `lazy` would allow | `over(node, clamp)` then changes its integer fields, and `lazy` means nothing else |
 | **`over` on a global, with threads** | Nothing special: each thread is its own machine with its own globals |
 
 ### Overflow modes
@@ -1416,12 +1573,22 @@ clamp i16 m = max(a, b);
 What this asks of microFahr, which has no recursion and whose host offers no files yet: the parser keeps its own stack, and the source comes in
 and the program goes out through standard input and output until the host has files.
 
-**Open:**
+**Commands** (decided 2026-12-02):
 
-| Question | Recommendation |
+| Command | What it does |
 |---|---|
-| **What a build does when a proof was never run,** or the code it is about has changed | Fails, and says to run `frc prove`. The proof step stores what it showed, and a build checks that without HOL4 |
-| **The steps' commands** | `frc build`, `frc prove`, and `frc build --prove` for both |
+| `frc build` | Compiles |
+| `frc prove` | Proves |
+| `frc both` | Proves everything, then compiles |
+
+`--pedantic` works with each, and makes warnings errors.
+
+**When a proof is missing or out of date,** a build runs the proof step for it. `fahr.config` can turn that off:
+
+```
+proof auto;         // the default
+proof manual;       // a build only checks what was proved, and fails where something is missing
+```
 
 ### Language
 
@@ -1478,8 +1645,18 @@ level.reset();                          // every pointer into level is now Undef
 
 - **`pin(p)` and `unpin(p)`** say that `defrag()` must not move an object, and that it may again.
 - **The first compiler has both `gc` and `ngc`.**
-- **`fahr.config` can restrict a project or a file to one of them,** and says whether the restriction covers the libraries used. Its form
-  is open, in the manner of `cbit` and `recursion`.
+- **`alloc` in a `gc` function gives collected memory,** and in an `ngc` function memory to free by hand.
+- **`fahr.config` can restrict a project or a file to one of them.** `strict` covers the libraries used too, and `lazy` only the project's own code:
+
+```
+memory ngc strict all;          // no collector runs at all
+memory ngc lazy all;            // the project's own code is ngc, and a library may collect
+
+memory gc lazy file {           // for the files listed
+    // files here
+}
+```
+
 - **K&R parameters are allowed,** with the types after the parentheses:
 
 ```
@@ -1543,41 +1720,16 @@ Each needs a design: its syntax and its meaning.
 
 | Addition | What is known | Open |
 |---|---|---|
-| **`switch`** | Decided: [switch](#sum-types-match-and-switch), with `case` in two forms, commas, ranges, `fallthrough;`, `default:` or `else`, `break switch;`, NaN and `-0.0` as cases, `str`, and as a value | Whether `fallthrough` is allowed in the last case, and whether it works in the `=>` form |
-| **`match`** | Decided: [match](#sum-types-match-and-switch), every case named, no fall-through, a value, nested patterns and guards, and no mixing of block and value arms | |
-| **`enum`** | Decided: [enum](#sum-types-match-and-switch), with payloads, or plain; `.value`; the tag; numbers given back by `as`, or `Undefined`; names short where the type is known | Which places have no expected type, and so need the full name, `Shape.circle`; whether a case with no number under `as` should be a compile error instead, since an unsigned type has no `Undefined` and the compiler knows the case; how pointer maps read the tag; the layout of `option<T *>`, and whether a pointer's `none` can use a spare value so it stays one word |
-| **`result` and `option`** | Decided: [results](#sum-types-match-and-switch), and [errors](#errors): `?`, the call's fallback, and `?` on an `option` in a `result` function | |
-| **`try`, `catch` and `throw`** | Decided: [errors](#errors), with `throws(...)` in the signature, no uncaught throws, both outcomes in proofs, and `ngc` freeing what it owns on the way out | What `throw` can throw; the `throws(...)` form for several types; how `catch` picks between several error types, and whether there can be several `catch` blocks; what "owned" means precisely under `ngc` while unwinding |
-| **`many`** | Decided: [any number of arguments](#any-number-of-arguments), an array with its length, of one type or of any | How a `many` of any types is written, such as `many any xs`, and how the function matches each argument's type, perhaps a match on the type, which needs its own syntax; what the run-time type tag is, and how pointer maps see it; how a `many` parameter sits with `read` and `edit`, and whether an existing array can be passed into it |
-| **Precedence, what is left** | Decided: [precedence](#bit-operations), and [`!` and `not`](#names-and-returns). The rest of the core's is in [the grammar](grammar.md#settled-by-writing-this-down) | Where `with` and the postfix `?` sit |
-| **The call's fallback** | Decided: `foo(){i64 -1}`, on `Undefined`, `err` and `none` | How it is written with arguments, as in `foo(a, b){i64 -1}`; whether the type is needed; whether `is Undefined`, `else` and `skip` also count as handling it; whether the warning can be an error |
-| **The config's other statements** | Decided: `fahr.config` says which of `gc` and `ngc` are allowed, and which libraries, in [`libs { }`](#packages) | Their statement syntax. How hot reload, which [the roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) says a config file can enable per file or forbid, is written there. Whether fahr-memory.md's per-file restriction to `ngc` or `gc` only is in `fahr.config` too |
+| **`with` in the precedence table** | Decided: [precedence](#bit-operations), and the postfix `?` [binds tightest](#errors) | Where `with` sits |
+| **The config's other statements** | Decided: [`memory`](#memory), `proof`, `seed`, `order`, `recursion`, `express`, `default` and [`libs { }`](#packages) | The statement that makes warnings errors, as `--pedantic` does. Hot reload's |
 | **Overflow modes on wide integers** | [Number widths](#number-widths) and the five modes are decided | What each mode means for `i128`, `i256`, `u128` and `u256`, which are several words: where `panic`'s `Undefined` lives, and what `clamp` and `assertive` cost |
 | **Conversions between widths** | No implicit conversions, from microFahr; `as` is written | Decided: [a cast's mode](#overflow-modes) is optional. What `as` does between every pair of the new widths, integer and float |
 | **Literals for the new types** | microFahr's [literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) cover its own types | How a 256-bit integer, an `f16` or an `f8p` constant is written, and what a literal that does not fit does |
 | **`f8p` overflow** | `f8p` has no infinity | What a result past ±448 gives, saturate, NaN or something else, and how that meets the overflow modes, which so far are integer modes |
-| **Methods and traits: use as a type** | Decided: [methods and traits](#methods-and-traits), with `impl`, `trait` and `self` | How a trait is used as a type or a bound, if at all |
-| **`list<T>`: its names** | Decided: a built-in linked list | Its literal, as in `[3, 1, 2]`; its method names, such as `push`; and how it is allocated under `gc` and `ngc` |
-| **`for (T x in xs)`** | Decided for a `str`'s code points; the shape shown for a list | Its form for lists, arrays and maps, how it reads beside microFahr's `in`, which tests a range, as in `if (i in 0..W)`, and how it meets the rule that loops must end |
-| **Named loops** | Decided: [named loops](#named-loops), `outer: for (...)` with `break outer;` and `continue outer;` | Whether `break` can carry a value out of a loop; whether a loop's name may be the same as a variable's or an enclosing loop's; whether `while` and `for (x in xs)` loops take names the same way; how `name:` reads beside microFahr's `@NAME` labels and `?:`; how a named `break` meets the rule that loops must end |
-| **`goto`** | Decided: [`goto`](#goto), forward and backward in one function, `name:` and `goto name;`, leaving scopes as `break` does | Where `decreases` or `unbound` is written on a backward `goto`, on the `goto` or on the label; whether `goto` can enter or leave a switch case or a match arm; whether a label may be a loop's name, so that `goto outer;` reaches the loop's head, which the rule against sharing a loop's name would forbid; how it meets `try`, `catch` and `throws`; how it meets the theorem about threads and channels |
-| **`map<K,V>`** | Decided: built in, insertion order, keyed SipHash-1-3 | Its methods |
-| **The map seed** | Decided: from `entropy` at start by default, or stated in `fahr.config` | The statement for a stated seed. The fuel a run uses can differ between runs, since collisions differ: whether that matters for the sandbox's determinism, and whether there should be a fixed-seed mode for tests |
-| **`hash` algorithms** | Decided: `hash(x)` is unkeyed and fixed for good, and an algorithm can be named, as in `hash("ada", xxh3)` | Which algorithm `hash(x)` uses when none is named, which it must keep for good; and which others are offered |
-| **`'a'` and C strings** | Decided: `'a'` is a `u8`, and a C string is an array of `i8` | Whether `'a'` stored in a C string needs `as`, since the two types differ |
-| **`decode` and `encode`** | Decided: [strings](#strings) | Whether the fallback is required on `decode`, and what `encode` does with a character the encoding cannot hold |
-| **String methods** | Decided: [strings](#strings), JavaScript's methods in camelCase, `+` for two `str`, templates, positions in code points, and an arena per scope under `ngc` | The final list of methods, apart from the confirmed ones |
-| **Strings' arenas under `ngc`** | Decided: [strings](#strings), freed at the block's end, with `keep()` to copy out | Whether returning a string from an `ngc` function is an implicit `keep`, or must be written; which arena `keep` copies into; how an arena meets unwinding, and loops, where a long loop would grow one arena |
-| **`replaceIndex[n]`** | Decided: the `n`th match, written with brackets, `n` positive only | Whether `n` counts from 0 or 1, since it is positive only; what an `n` past the last match does |
-| **Patterns** | Decided: [patterns](#strings), built from named pieces and `+`, checked at compile time, linear time | The full set of pieces, such as `digits`, `letter`, `some` and `spaces`, and how a pattern captures parts |
-| **camelCase beyond the library** | Decided for the standard library | Whether language keywords and user code follow it too. microFahr's host calls `window_open`, `poll_event` and `audio_play` are written with underscores |
 | **Files** | Decided: [files](#files-networking-and-access), helpers, a `file` handle, and `open` with mode words or C's mode strings | Whether a mode string is checked at compile time; the full set of mode words |
 | **The HTTP server** | Decided: [one handler](#files-networking-and-access), as in Go's `net/http` | The `request` and `response` types in full; routing, as a library on top; TLS for the server |
 | **`access { }`** | Decided: [access](#files-networking-and-access), stated in `fahr.config` or left to the host | Its full syntax |
-| **Sort's default method** | Decided: `sort(xs)` lets the compiler pick | Which method it picks, and whether that is fixed or depends on the type and size |
-| **Sort's functions combined** | Decided: `sort`, `sorted`, `sortStable`, `sortBy`, `sortDesc` | How they combine, such as stable with by, or desc with by: more names, such as `sortedStableBy`, or another way |
 | **Sort's stable versions** | Decided: the stable version, or an error where none exists | Which methods, if any, have none. `bubble`, `insert`, `merge`, `count` and `radix` are stable as usually written, `bucket` is when its buckets are, and `quick` and `select` have stable versions that cost more |
-| **Sort under `ngc`** | Decided: no hidden collected allocation | Where `merge`'s, `radix`'s, `count`'s and a stable sort's scratch memory comes from; what size the copy `a` must be in `i64 a[n] = sorted(...)`; and how a `list<T>` sorts in place |
 
 ### 2. Memory
 
@@ -1587,7 +1739,6 @@ Decided: [memory](#memory). What is left:
 
 | Question | Notes |
 |---|---|
-| **The config's restriction to `gc` or `ngc`** | Its form, and how it says whether libraries are covered |
 | **Tight loops** | How often a pointer is proved live. Measured, not decided: see fahr-memory.md's "What to measure first" |
 | **Where arenas and borrows live** among the nodes | |
 | **Pinned objects and arenas** | Whether an arena can be reset while something in it is pinned |
@@ -1634,7 +1785,6 @@ what has come up so far; others may be chosen.
 | **Lists and maps** | Decided: [lists and maps](#lists-and-maps), built in | |
 | **Number types** | Decided: [number widths](#number-widths), `i8` to `i256`, `u8` to `u256`, `f8p`, `f8r` and `f16` to `f256`; and [infinite numbers](#infinite-numbers-infi-and-inff), `infi`, `inff`, `i4` and `u4` | |
 | **Unions** | Decided: [none](#sizes-bit-casts-and-no-unions); `enum` for variants and `as bits` for raw bits | |
-| **Function values** | None; function pointers; closures | Function pointers first. Closures wait on memory, since they capture |
 
 ### 5. Modules and `.ifahr`
 
