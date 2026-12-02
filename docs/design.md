@@ -1235,6 +1235,29 @@ if (big as clamp u8 > 9) { }        // without clamp, a compile error
 | **A type argument's mode,** as in `list<i64>` | Written, as anywhere else: `list<clamp i16>` |
 | **The mode of an index, a shift's amount and a host call's argument,** which have no declared variable as destination | |
 
+### A lent global
+
+**Decided 2026-12-02.** While a global is lent to a function, its own name is restricted, in that function and in everything it calls:
+
+| Lent with | By its own name |
+|---|---|
+| `edit` | A compile error, to read or to write |
+| `read` | It can be read. Writing it is a compile error |
+
+```
+global { ngc panic i64[4] g; }
+
+ngc panic i64 f(edit panic i64[4] p) {
+    g[0] = 1;           // compile error where f(g) is called: g is lent to f
+    p[0] = 7;
+    ret g[0];
+}
+```
+
+microFahr accepts this, and both names then reach the same memory. Here nothing changes a parameter behind its function's back, so what is
+proved about it stays true. The compiler sees every call, so the rule costs nothing while a program runs. Lending part of a global counts as
+lending all of it. [The definition](../hol/fahrScript.sml) has it as `run_keeps_fixed` and `edited_is_gone`.
+
 ### Loops and contracts
 
 **Decided 2026-12-02.**
@@ -1407,7 +1430,7 @@ Where Fahr changes one of them is open.
 | **`modulo`** | The first overflow mode, on unsigned types. Changed in Fahr: [overflow modes](#overflow-modes) |
 | **Labels** | `@NAME (value)`, C's `#define` without its trap. No `const`, and none in [Fahr](#names-and-returns) |
 | **Loop invariants** | `invariant` and `decreases` between a loop's condition and its body, checked by HOL4 through `mfc --proofs` |
-| **Borrows** | `read` and `edit`, for the call only. Nothing is freed while borrowed |
+| **Borrows** | `read` and `edit`, for the call only. Nothing is freed while borrowed. Fahr adds a rule for [a lent global](#a-lent-global) |
 | **Manual allocation** | `alloc<T>(n)` gives `T[] *` or `Undefined`. A 15-bit generation; a block that reaches the top is retired, not wrapped |
 | **No implicit conversions** | `as` is always written. `and`, `or`, `not`; conditions are `bool` |
 | **Initial values** | Reading a variable with no value is a compile error |
@@ -1634,7 +1657,7 @@ All are open, and must be answered before the grammar is written down. None bloc
    the number widths, bit operations and sum types, is settled as the grammar is written.
 3. **Write down the grammar of the core.** Done, first version: [the grammar](grammar.md), checked against its examples and against Life, the fire,
    `sum_to` and `count_low` written in Fahr.
-4. **Define that core in HOL4,** begun in [hol](../hol) with integers and their modes, expressions, statements and calls. It starts
+4. **Define that core in HOL4,** begun in [hol](../hol) with integers and their modes, expressions, statements, calls, structs, globals and host calls. It starts
    from `slice`, with an interpreter for tests, and the reference pages as statements about
    it. microFahr's proof plan step 3, for Fahr.
 5. **Memory:** decide 2a and pointer syntax, then the measurements fahr-memory.md lists first are made, with `mfc`
