@@ -7,7 +7,7 @@ Fahr yet, and nothing here is about a compiler.
 |---|---|
 | [`fahrInt`](fahrIntScript.sml) | The eight integer types, and what each [overflow mode](../docs/design.md#overflow-modes) does with a number that does not fit, with and without a range |
 | [`fahr`](fahrScript.sml) | Expressions, under `express each` and `express end`; statements, with named loops; calls, recursion, and `edit` parameters |
-| [`fahrTest`](fahrTestScript.sml) | 36 examples worked out by the definition, among them `sum_to` and `count_low` from [examples](../examples). A change that alters one of them stops the build |
+| [`fahrTest`](fahrTestScript.sml) | 38 examples worked out by the definition, among them `sum_to` and `count_low` from [examples](../examples). A change that alters one of them stops the build |
 
 ## Proved
 

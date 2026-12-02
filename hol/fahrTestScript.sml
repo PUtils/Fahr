@@ -57,6 +57,12 @@ val _ = example "warns_twice" ``write Each two (Int (ty Wassertive I16)) aplusbm
 val _ = example "range_inside"
   ``write Each (env0 []) (Int (rg NONE I64 0 100)) (Bin Divide (Bin Times (Const 200) (Const 3)) (Const 10)) = Done (Num 60) 0``;
 
+(* i64 in 0..100 n = n * 3 / 10 with n = 50 writes 15. With clamp, n * 3 is 99 first. *)
+val _ = example "range_steps_plain"
+  ``write Each (env0 [("n", Num 50)]) (Int (rg NONE I64 0 100)) (Bin Divide (Bin Times (Var "n") (Const 3)) (Const 10)) = Done (Num 15) 0``;
+val _ = example "range_steps_clamp"
+  ``write Each (env0 [("n", Num 50)]) (Int (rg (SOME Clamp) I64 0 100)) (Bin Divide (Bin Times (Var "n") (Const 3)) (Const 10)) = Done (Num 9) 0``;
+
 (* clamp u8 a = big as u8 and big as modulo u8, where big is 300. *)
 val _ = example "cast_follows" ``write Each (env0 [("big", Num 300)]) (Int (ty Clamp U8)) (Cast (ty Clamp U8) (Var "big")) = Done (Num 255) 0``;
 val _ = example "cast_written" ``write Each (env0 [("big", Num 300)]) (Int (ty Clamp U8)) (Cast (ty Modulo U8) (Var "big")) = Done (Num 44) 0``;

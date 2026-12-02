@@ -1206,6 +1206,17 @@ modulo i64 in 10..20 k = 19;
 k = k + 1;                      // 10
 ```
 
+**Steps inside an expression may go outside a plain range.** With no mode, or `panic`, only the write has to be in range, as in
+microFahr; the steps have the type's own numbers. With another mode, each step is fitted to the range:
+
+```
+i64 in 0..100 n = 50;
+n = n * 3 / 10;                 // 15: n * 3 is 150, and only 15 is written
+
+clamp i64 in 0..100 m = 50;
+m = m * 3 / 10;                 // 9: m * 3 clamps to 99
+```
+
 **A cast's mode is optional.** Without one, a value that does not fit follows the mode of where the result goes. With nowhere to take a mode from, as
 in a comparison, it is written:
 
@@ -1221,7 +1232,6 @@ if (big as clamp u8 > 9) { }        // without clamp, a compile error
 
 | Question | Recommendation |
 |---|---|
-| **Steps inside an expression that goes to a range,** as in `n = n * 3 / 10` | With no mode, or `panic`, only the write has to be in range, and the steps have the type's own numbers, as in microFahr. With another mode, each step is fitted to the range. [The definition](../hol/fahrScript.sml) does this |
 | **A type argument's mode,** as in `list<i64>` | Written, as anywhere else: `list<clamp i16>` |
 | **The mode of an index, a shift's amount and a host call's argument,** which have no declared variable as destination | |
 
