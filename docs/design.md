@@ -1221,7 +1221,7 @@ if (big as clamp u8 > 9) { }        // without clamp, a compile error
 
 | Question | Recommendation |
 |---|---|
-| **Steps inside an expression that goes to a range,** as in `n = n * 3 / 10` | With no mode, or `panic`, only the write has to be in range, and the steps have the type's own numbers, as in microFahr. With another mode, each step is fitted to the range. |
+| **Steps inside an expression that goes to a range,** as in `n = n * 3 / 10` | With no mode, or `panic`, only the write has to be in range, and the steps have the type's own numbers, as in microFahr. With another mode, each step is fitted to the range. [The definition](../hol/fahrScript.sml) does this |
 | **A type argument's mode,** as in `list<i64>` | Written, as anywhere else: `list<clamp i16>` |
 | **The mode of an index, a shift's amount and a host call's argument,** which have no declared variable as destination | |
 
@@ -1624,7 +1624,8 @@ All are open, and must be answered before the grammar is written down. None bloc
    the number widths, bit operations and sum types, is settled as the grammar is written.
 3. **Write down the grammar of the core.** Done, first version: [the grammar](grammar.md), checked against its examples and against Life, the fire,
    `sum_to` and `count_low` written in Fahr.
-4. **Define that core in HOL4,** starting from `slice`, with an interpreter for tests, and the reference pages as statements about
+4. **Define that core in HOL4,** begun in [hol](../hol) with integers and their modes, expressions, statements and calls. It starts
+   from `slice`, with an interpreter for tests, and the reference pages as statements about
    it. microFahr's proof plan step 3, for Fahr.
 5. **Memory:** decide 2a and pointer syntax, then the measurements fahr-memory.md lists first are made, with `mfc`
    programs as the workload.
