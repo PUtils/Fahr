@@ -1,0 +1,158 @@
+// Structs, arrays and texts, going everywhere they can, and choices between two overflow modes.
+host void print(read panic u8[] text) = 1;
+
+struct Point {
+    panic i8 x;
+    modulo i64 y;
+    bool seen;
+}
+
+struct Shape {
+    Point[3] corners;
+    panic u16[5] tags;
+    Point middle;
+}
+
+global {
+    ngc Shape[2] shapes;
+    ngc panic i32[4][3] grid;
+    ngc bool ready = true;
+    ngc panic i16 start = -32767;
+    ngc modulo u64 large = 18446744073709551615;
+}
+
+ngc void put(panic i64 v) {
+    panic u8[21] line = 0;
+    if (v is Undefined) {
+        print("Undefined\n");
+        ret;
+    }
+    i64 in 0..22 n = 21;
+    modulo u64 left = v < 0 ? 0 - (v as modulo u64) : v as modulo u64;
+    for (panic i64 i = 20; i >= 0; i--) {
+        line[i] = (left % 10) as modulo u8 + 48;
+        left = left / 10;
+        if (left == 0) {
+            n = i;
+            break;
+        }
+    }
+    if (v < 0) { print("-"); }
+    panic u8[1] one = 0;
+    for (panic i64 i = 0; i < 21; i++) {
+        if (i >= n) {
+            one[0] = line[i];
+            print(one);
+        }
+    }
+    print("\n");
+}
+
+ngc Point make(panic i8 x, modulo i64 y) {
+    Point p = 0;
+    p.x = x;
+    p.y = y;
+    p.seen = not ready;
+    ret p;
+}
+
+// Its own copy, which the caller does not see.
+ngc panic i64 moved(Point p, panic i8 by) {
+    p.x = p.x + by;
+    p.y = 5;
+    ret p.x as panic i64;
+}
+
+ngc Shape placed(Shape s, Point p, i64 in 0..3 at) {
+    s.corners[at] = p;
+    s.middle = p;
+    s.tags[4] = 65535;
+    ret s;
+}
+
+ngc void bump(edit Point p, edit panic u16 t) {
+    p.x++;
+    p.y = p.y * 3;
+    if (t < 1000) { t = t + 7; }
+}
+
+ngc panic i64 sum(read panic i32[] row) {
+    panic i64 s = 0;
+    for (panic i64 i = 0; i < row.len; i++) { s = s + row[i] as panic i64; }
+    ret s;
+}
+
+ngc panic i64 total(read panic i32[][3] all) {
+    panic i64 s = all.len * 1000;
+    for (panic i64 i = 0; i < all.len; i++) { s = s + sum(all[i]); }
+    ret s;
+}
+
+// The lowest number of 64 bits is a number in m, and stands for Undefined in p. Inside arithmetic they are not the same.
+ngc void choices(modulo i64 m, panic i64 p, bool a, bool b) {
+    panic i64 r = (a ? m : p) + 1;
+    put(r);
+    r = (a ? (b ? m : p) : (b ? p : m)) + 1;
+    put(r);
+    r = 1 + (a ? p : (b ? m : 3));
+    put(r);
+    r = (a ? p : m) / 2;
+    put(r);
+    r = -(a ? m : p);
+    put(r);
+    r = a ? p : m;
+    put(r);
+}
+
+ngc panic i64 main() {
+    Point a = make(100, -4);
+    put(moved(a, 20));
+    put(moved(a, 28));          // past 127
+    put(a.x as panic i64);
+    put(a.y as panic i64);
+    a.x = a.x + 28;
+    put(a.x as panic i64);
+    Point b = a;
+    b.x = 3;
+    shapes[1] = placed(shapes[0], b, 2);
+    shapes[0] = placed(shapes[1], make(-7, 9), 0);
+    put(shapes[0].corners[2].x as panic i64);
+    put(shapes[0].corners[0].x as panic i64);
+    put(shapes[1].corners[0].x as panic i64);
+    put(shapes[1].tags[4] as panic i64);
+    Shape other = shapes[1];
+    for (panic i64 i = 0; i < 3; i++) { bump(shapes[0].corners[i], other.tags[i]); }
+    shapes[1] = other;
+    put(shapes[0].corners[0].x as panic i64);
+    put(shapes[0].corners[0].y as panic i64);
+    put(shapes[1].tags[2] as panic i64);
+    for (panic i64 i = 0; i < 4; i++) {
+        for (panic i64 j = 0; j < 3; j++) { grid[i][j] = (i * 10 + j) as panic i32; }
+    }
+    put(total(grid));
+    grid[1] = grid[2];
+    put(sum(grid[1]));
+    Point c = a.x is Undefined ? b : a;
+    put(c.x as panic i64);
+    c = 0;
+    put(c.x as panic i64);
+    put(ready ? 1 : 0);
+    put(start as panic i64);
+    start--;
+    put(start as panic i64);
+    start++;
+    put(start as panic i64);
+    modulo i64 lowest = 9223372036854775807;
+    lowest++;
+    panic i64 none = 9223372036854775807;
+    none++;
+    for (panic i64 i = 0; i < 4; i++) {
+        choices(lowest, none, i % 2 == 1, i >= 2);
+        choices(lowest, 5, i % 2 == 1, i >= 2);
+        choices(-6, none, i % 2 == 1, i >= 2);
+    }
+    put(large as panic i64);
+    put(large as clamp i64);
+    print("a \"text\"\t\\\n");
+    ret 0;
+}

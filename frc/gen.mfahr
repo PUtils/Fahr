@@ -1,0 +1,1072 @@
+// Expressions as nanoFahr assembly. Each is worked out from left to right, with the mode that the definition in HOL4 gives each step. What is still to be written is
+// kept on a pile, since microFahr has no recursion.
+
+@V_VALUE (0)        // the part's value, whose operations are done in a type, goes to a place for values
+@V_PUT (1)          // it is put in a type
+@V_STEP (2)         // an operator, between a value and the next one
+@V_MINUS (3)
+@V_NOT (4)
+@V_COMPARE (5)
+@V_IS (6)
+@V_LABEL (7)
+@V_JUMP (8)
+@V_JUMP_IF (9)
+@V_JUMP_IF_NOT (10)
+@V_SCALE (11)       // an index, times the size of an element, goes into an address
+@V_LOAD (12)
+@V_ADDRESS (13)
+@V_LENGTH (14)
+@V_ARGS (15)        // the argument, and those after it
+@V_CALL (16)
+@V_COPY (17)        // a struct or an array gets a place of its own
+@V_TELL (18)        // whether the value of a choice is Undefined, where it could also be the lowest number
+
+// What a place is in
+@PL_FRAME (0)
+@PL_GLOBAL (1)
+@PL_FAR (2)         // its address is in the frame
+
+void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
+    i64 in 0..FRAMES top = todo;
+    if (top >= FRAMES - 1) {
+        too_big("too much in one expression");
+        ret;
+    }
+    top = top + 1;
+    do_what[top] = what;
+    do_node[top] = n;
+    do_of[top] = of;
+    do_type[top] = t;
+    do_temp[top] = temp;
+    do_number[top] = number;
+    todo = top;
+}
+
+// The value of n as type t.
+void value_as(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    do_next(V_PUT, n, 0, t, temp, 0);
+    do_next(V_VALUE, n, 0, on_the_way(t), temp, 0);
+}
+
+// ---- What kind of value a part gives ----
+
+// The type a value certainly has when its operations are done in way. 0 is not known, but the same kind of integer.
+i64 in 0..TYPES comes_as(i64 in 0..NODES node, i64 in 0..TYPES way) {
+    i64 in 0..NODES n = no_parens(node);
+    i64 in 0..NODES first = node_child[n];
+    if (node_type[n] == t_number and not chosen_number(n)) { ret way; }
+    if (node_rule[n] == 0 or is_call(n) or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) { ret node_type[n]; }
+    if (is_rule(n, R_CAST) or is_rule(n, R_UNARY) and sort_of(first) == K_LPAREN) { ret node_over[n]; }
+    if (is_rule(n, R_CHOICE)) { ret 0; }
+    if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_UNARY)) { ret way; }
+    ret node_type[n];
+}
+
+// Whether a value in a panic type's operation could be Undefined.
+bool maybe_undefined(i64 in 0..NODES node, i64 in 0..TYPES way) {
+    i64 in 0..NODES n = no_parens(node);
+    if (node_type[n] == t_number and not chosen_number(n)) { ret false; }
+    i64 in 0..TYPES t = comes_as(n, way);
+    ret t == 0 or can_be_undefined(t);
+}
+
+// Whether it could be the lowest number of 64 bits, which a panic type has no place for, and a modulo one does.
+bool maybe_lowest(i64 in 0..NODES node, i64 in 0..TYPES way) {
+    i64 in 0..NODES n = no_parens(node);
+    if (node_type[n] == t_number) { ret false; }
+    i64 in 0..TYPES t = comes_as(n, way);
+    if (t == 0) { t = node_type[n]; }
+    ret ty_int[t] == 3 and not can_be_undefined(t) and not ty_ranged[t];
+}
+
+// In panic i64, c ? m : p can be the lowest number, if m is modulo, or Undefined, which looks the same in a word. Such a choice also keeps which one it is, in its function's
+// frame. This is where, and 0 if n is not one.
+i64 in 0..MEM told_apart(i64 in 0..NODES node, i64 in 0..TYPES way) {
+    i64 in 0..NODES n = no_parens(node);
+    if (way != t_i64 or not is_rule(n, R_CHOICE) or node_type[n] == t_i64 or node_type[n] == t_number) { ret 0; }
+    i64 in LOW..HIGH at = node_value[n];
+    if (at in 0..MEM) { ret at; }
+    ret 0;
+}
+
+// arm is one of choice n's two values, and is in temp.
+void tell_apart(i64 in 0..NODES arm, i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..MEM inner = told_apart(arm, t_i64);
+    if (inner != 0) {
+        mem("load64", 3, SP, inner);
+    } else if (maybe_undefined(arm, t_i64)) {
+        constant_to(3, UNDEF);
+        op3("eq", 3, 3, taken(temp, SA));
+    } else {
+        li(3, 0);
+    }
+    mem("store64", 3, SP, told_apart(n, t_i64));
+}
+
+// ---- Putting a number in a type ----
+
+bool wraps(i64 in 0..TYPES t) {
+    // A wassertive type wraps too. Where its warning goes is not decided yet.
+    ret ty_mode[t] == M_MODULO or ty_mode[t] == M_WASSERTIVE;
+}
+
+// Only the low bits that an integer type has.
+void cut(i64 in 0..16 r, i64 in 0..8 w) {
+    if (w == 0) { op2("sext8", r, r); }
+    if (w == 1) { op2("sext16", r, r); }
+    if (w == 2) { op2("sext32", r, r); }
+    if (w == 4) {
+        li(3, 255);
+        op3("and", r, r, 3);
+    }
+    if (w == 5) {
+        li(3, 65535);
+        op3("and", r, r, 3);
+    }
+    if (w == 6) { op2("zext32", r, r); }
+}
+
+// A number in a word that is past the ends of a signed type of up to 32 bits is Undefined.
+void check_ends(i64 in 0..16 r, i64 in 0..8 w) {
+    i64 in 0..MEM inside = new_label();
+    i64 low = smallest(w) + 1;
+    i64 count = too_large(w) - low;
+    if (low in LOW..HIGH and count in LOW..HIGH) {
+        li(3, low);
+        op3("sub", 3, r, 3);
+        number_to(4, count);
+        op3("ltu", 3, 3, 4);
+        jump_if(3, inside);
+        constant_to(r, UNDEF);
+        put_label(inside);
+    }
+}
+
+// Puts the exact number in r1 and r2 in type t, with the routine of its mode, and gives it back in r1.
+void put_exact(i64 in 0..TYPES t) {
+    i64 in 0..8 w = ty_int[t];
+    modulo u64 from = smallest(w) as u64;
+    modulo u64 last = too_large(w) as u64;
+    last = last - 1;
+    if (w == 3) {
+        from = UNDEF;
+        last = 9223372036854775807;
+    }
+    if (w == 7) { last = 18446744073709551615; }
+    if (ty_ranged[t]) {
+        from = ty_from[t] as u64;
+        last = (ty_to[t] - 1) as u64;
+    }
+    if (can_be_undefined(t)) { from = from + 1; }
+    constant_to(3, from);
+    constant_to(4, last);
+    if (w < 4) { li(5, 1); } else { li(5, 0); }
+    if (wraps(t)) {
+        call_routine(N_WRAP);
+    } else if (ty_mode[t] == M_CLAMP) {
+        call_routine(N_CLAMP);
+    } else if (ty_mode[t] == M_ASSERTIVE) {
+        call_routine(N_ASSERT);
+    } else {
+        call_routine(N_PANIC);
+    }
+}
+
+// Puts value temp, which is a number of integer type b in a word, in type t.
+void put_word(i64 in 0..DEEP temp, i64 in 0..8 b, i64 in 0..TYPES t) {
+    i64 in 0..8 w = ty_int[t];
+    i64 in 0..7 m = ty_mode[t];
+    bool checked = m == M_NONE or m == M_PANIC;
+    // frc has proved these.
+    if (checked and (ty_ranged[t] or w >= 4)) { ret; }
+    if (wraps(t) and not ty_ranged[t] and int_size(w) == 8) { ret; }
+    if (checked and w == 3 and b != 7) { ret; }
+    i64 in 0..16 r = taken(temp, SA);
+    if (wraps(t) and not ty_ranged[t]) {
+        cut(r, w);
+    } else if (checked and w < 3 and b != 7) {
+        check_ends(r, w);
+    } else if (checked and w == 3) {
+        i64 in 0..MEM inside = new_label();
+        op3("slt", 3, r, ZR);
+        jump_if_not(3, inside);
+        constant_to(r, UNDEF);
+        put_label(inside);
+    } else {
+        move(1, r);
+        if (b < 4) {
+            li(2, 63);
+            op3("sra", 2, r, 2);
+        } else {
+            li(2, 0);
+        }
+        put_exact(t);
+        move(r, 1);
+    }
+    hold(temp, r);
+}
+
+// Whether each value of integer type a is one of b, whatever their sizes.
+bool surely_in(i64 in 0..TYPES b, i64 in 0..TYPES a) {
+    if (a == b) { ret true; }
+    if (a == 0) { ret false; }
+    if (ty_int[a] == 7 and ty_int[b] != 7 and not ty_ranged[a]) { ret false; }
+    if (ty_int[b] == 3 and ty_int[a] == 3 and not ty_ranged[b]) { ret not can_be_undefined(b) or can_be_undefined(a) or ty_ranged[a]; }
+    ret holds_all(b, a);
+}
+
+void put_in(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    if (ty_form[t] != F_INT) { ret; }
+    i64 in 0..TYPES from = comes_as(n, on_the_way(t));
+    if (surely_in(t, from) or node_type[n] == t_number and not chosen_number(n)) { ret; }
+    if (from == 0) { put_word(temp, ty_int[t], t); } else { put_word(temp, ty_int[from], t); }
+}
+
+// ---- Arithmetic ----
+
+void plain_step(i64 in 0..KINDS k, i64 in 0..8 w, i64 in 0..16 r, i64 in 0..16 a, i64 in 0..16 b) {
+    if (k == K_PLUS) { op3("add", r, a, b); }
+    if (k == K_MINUS) { op3("sub", r, a, b); }
+    if (k == K_STAR) { op3("mul", r, a, b); }
+    if (k == K_SLASH and w < 4) { op3("divs", r, a, b); }
+    if (k == K_SLASH and w >= 4) { op3("divu", r, a, b); }
+    if (k == K_PERCENT and w < 4) { op3("rems", r, a, b); }
+    if (k == K_PERCENT and w >= 4) { op3("remu", r, a, b); }
+}
+
+// The same with the whole result, in r1 and r2.
+void exact_step(i64 in 0..KINDS k, i64 in 0..8 w, i64 in 0..16 a, i64 in 0..16 b) {
+    bool minus = w < 4;
+    if (k == K_PERCENT or k == K_SLASH and not minus) {
+        plain_step(k, w, 1, a, b);
+        if (minus) {
+            li(2, 63);
+            op3("sra", 2, 1, 2);
+        } else {
+            li(2, 0);
+        }
+        ret;
+    }
+    move(1, a);
+    move(2, b);
+    i64 in 0..16 which = N_DIV_S;
+    if (k == K_PLUS) { which = N_ADD_S; }
+    if (k == K_MINUS) { which = N_SUB_S; }
+    if (k == K_STAR) { which = N_MUL_S; }
+    if (not minus and which < 15) { which = which + 1; }
+    call_routine(which);
+}
+
+// The high word of a product of two u64 can look like that of a number below 0. A smaller one gives the same result.
+void keep_above(i64 in 0..TYPES way) {
+    if (wraps(way)) {
+        // A range of u64 starts at 0 or above, so this is always so.
+        i64 count = ty_to[way] - ty_from[way];
+        if (count in 0..HIGH) { number_to(3, count); }
+        op3("remu", 2, 2, 3);
+    } else {
+        li(3, 1);
+        op3("and", 4, 2, 3);
+        op3("shr", 2, 2, 3);
+        op3("or", 2, 2, 4);
+    }
+}
+
+// Value temp and the one after it, in way. The rest says what the two could be besides numbers that way has.
+void operate(i64 in 0..KINDS k, i64 in 0..DEEP temp, i64 in 0..TYPES way, bool a_undefined, i64 in 0..MEM a_told, bool b_undefined, i64 in 0..MEM b_told, bool lowest_number) {
+    i64 in 0..8 w = ty_int[way];
+    i64 in 0..7 m = ty_mode[way];
+    bool divides = k == K_SLASH or k == K_PERCENT;
+    i64 in 0..16 a = taken(temp, SA);
+    i64 in 0..16 b = taken(above(temp), SB);
+    i64 in 0..16 r = into(temp, SA);
+    if (wraps(way) and not ty_ranged[way]) {
+        plain_step(k, w, r, a, b);
+        cut(r, w);
+    } else if ((m == M_PANIC or m == M_NONE) and w >= 4) {
+        // Proved to fit
+        plain_step(k, w, r, a, b);
+    } else if (m == M_PANIC or m == M_NONE) {
+        i64 in 0..MEM end = new_label();
+        if (divides or lowest_number) {
+            if (a_undefined) {
+                if (a_told != 0) {
+                    mem("load64", 3, SP, a_told);
+                } else {
+                    constant_to(3, UNDEF);
+                    op3("eq", 3, 3, a);
+                }
+                jump_if(3, end);
+            }
+            if (b_undefined and not divides) {
+                i64 in 0..MEM number = new_label();
+                constant_to(3, UNDEF);
+                if (b_told != 0) { mem("load64", 4, SP, b_told); } else { op3("eq", 4, 3, b); }
+                op3("eq", 4, 4, ZR);
+                jump_if(4, number);
+                move(r, 3);
+                jump(end);
+                put_label(number);
+            }
+        }
+        if (divides) {
+            plain_step(k, w, r, a, b);
+        } else if (lowest_number) {
+            exact_step(k, w, a, b);
+            put_exact(way);
+            move(r, 1);
+        } else {
+            if (k == K_PLUS) { op3("cadd", r, a, b); }
+            if (k == K_MINUS) { op3("csub", r, a, b); }
+            if (k == K_STAR) { op3("cmul", r, a, b); }
+        }
+        if (w < 3) { check_ends(r, w); }
+        put_label(end);
+    } else if (int_size(w) == 8 or w == 6 and k == K_STAR) {
+        exact_step(k, w, a, b);
+        if (k == K_STAR and w == 7) { keep_above(way); }
+        put_exact(way);
+        move(r, 1);
+    } else {
+        // A signed word has every result of smaller numbers.
+        plain_step(k, 3, r, a, b);
+        hold(temp, r);
+        put_word(temp, 3, way);
+        ret;
+    }
+    hold(temp, r);
+}
+
+// n is an operator. left is the value before it, if that is the first one.
+void do_step(i64 in 0..NODES n, i64 in 0..NODES left, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
+    i64 in 0..NODES right = node_next[n];
+    bool a_undefined = true;
+    bool b_undefined = maybe_undefined(right, way);
+    bool has_low = false;
+    if (left != 0) { a_undefined = maybe_undefined(left, way); }
+    i64 in 0..KINDS k = sort_of(n);
+    i64 in 0..MEM a_told = 0;
+    if (left != 0) { a_told = told_apart(left, way); }
+    if (way == t_i64 and k != K_SLASH and k != K_PERCENT) {
+        if (left != 0) { has_low = maybe_lowest(left, way); }
+        if (maybe_lowest(right, way)) { has_low = true; }
+    }
+    operate(k, temp, way, a_undefined, a_told, b_undefined, told_apart(right, way), has_low);
+}
+
+// ---- Places ----
+
+// Finds where a variable, or part of one, is, but for the indexes that are not known yet.
+void look_at(i64 in 0..NODES n) {
+    i64 in 0..NODES first = variable_of(n);
+    i64 in 0..SYMS s = node_sym[first];
+    i64 in 0..TYPES t = sym_type[s];
+    i64 in 0..NODES k = 0;
+    if (first != n) { k = node_next[first]; }
+    i64 in 0..MEM off = sym_slot[s];
+    pl_kind = PL_FRAME;
+    pl_slot = 0;
+    pl_moves = false;
+    pl_length = false;
+    pl_word = sym_kind[s] == S_LOCAL and not sym_far[s] and not sym_lent[s] and not is_big(t);
+    if (sym_kind[s] == S_GLOBAL) {
+        pl_kind = PL_GLOBAL;
+    } else if (sym_far[s]) {
+        pl_kind = PL_FAR;
+        pl_slot = off;
+        off = 0;
+    }
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        i64 in 0..NODES x = node_next[node_child[k]];
+        if (sort_of(node_child[k]) == K_LBRACKET) {
+            t = ty_elem[t];
+            if (known_index(x)) {
+                i64 in LOW..HIGH v = node_value[x];
+                if (v in 0..MEM) { off = plus(off, times(v, bytes_of(t))); }
+            } else {
+                pl_moves = true;
+            }
+        } else if (node_over[k] != 0) {
+            pl_length = true;
+        } else {
+            i64 in 0..SYMS st = ty_struct[t];
+            i64 in 0..NAMES name = name_at_node(x);
+            i64 in 0..PARTS found = 0;
+            for (i64 p = sym_first[st]; p < PARTS; p++) {
+                if (p - sym_first[st] >= sym_count[st]) { break; }
+                if (part_name[p] == name) { found = p; }
+            }
+            t = part_type[found];
+            off = plus(off, part_at[found]);
+        }
+        k = node_next[k];
+    }
+    pl_off = off;
+    pl_type = t;
+}
+
+bool known_index(i64 in 0..NODES x) { ret node_known[x] and node_type[x] == t_number; }
+
+// Puts the indexes of n's that are not known on the pile. Together they end up as one number in temp.
+void do_indexes(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES first = variable_of(n);
+    if (first == n) { ret; }
+    i64 in 0..NODES k = last_kid(n);
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == first or k == 0) { ret; }
+        i64 in 0..NODES bracket = node_child[k];
+        i64 in 0..NODES x = node_next[bracket];
+        if (sort_of(bracket) == K_LBRACKET and not known_index(x)) {
+            bool one = true;
+            i64 in 0..TYPES t = sym_type[node_sym[first]];
+            i64 in 0..NODES j = node_next[first];
+            for (i64 h = 0; h < NODES; h++) {
+                if (j == 0) { break; }
+                i64 in 0..NODES b = node_child[j];
+                if (sort_of(b) == K_LBRACKET) {
+                    t = ty_elem[t];
+                } else if (node_over[j] == 0) {
+                    t = field_type(t, name_at_node(node_next[b]));
+                }
+                if (j == k) { break; }
+                if (sort_of(b) == K_LBRACKET and not known_index(node_next[b])) { one = false; }
+                j = node_next[j];
+            }
+            i64 in 0..DEEP to = temp;
+            if (not one) { to = above(temp); }
+            do_next(V_SCALE, 0, 0, 0, to, bytes_of(t));
+            if (not one) { do_of[todo] = 1; }
+            value_as(x, node_over[k], to);
+        }
+        k = part_before(n, k);
+    }
+}
+
+i64 in 0..TYPES field_type(i64 in 0..TYPES t, i64 in 0..NAMES name) {
+    i64 in 0..SYMS s = ty_struct[t];
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        if (part_name[p] == name) { ret part_type[p]; }
+    }
+    ret 0;
+}
+
+// temp is an index, and the one before it has the others so far, if there are any.
+void do_scale(i64 in 0..DEEP temp, bool more, i64 in 0..MEM size) {
+    i64 in 0..16 r = taken(temp, SA);
+    i64 in 0..64 by = 0;
+    i64 in 0..MEM power = 1;
+    for (i64 i = 0; i < 30; i++) {
+        if (power >= size) { break; }
+        power = times(power, 2);
+        by = i + 1;
+    }
+    if (power != size) {
+        li(3, size);
+        op3("mul", r, r, 3);
+    } else if (by > 0) {
+        li(3, by);
+        op3("shl", r, r, 3);
+    }
+    if (more and temp > 0) {
+        i64 in 0..DEEP under = temp - 1;
+        i64 in 0..16 sum = taken(under, SB);
+        op3("add", sum, sum, r);
+        hold(under, sum);
+    } else {
+        hold(temp, r);
+    }
+}
+
+// After look_at: pl_base is the register that pl_off is from. temp has the indexes, if there are any.
+void reach(i64 in 0..DEEP temp) {
+    if (pl_kind == PL_FAR) {
+        mem("load64", SA, SP, pl_slot);
+        pl_base = SA;
+        if (pl_moves) { op3("add", SA, SA, taken(temp, SB)); }
+    } else if (pl_moves) {
+        i64 in 0..16 r = taken(temp, SA);
+        pl_base = r;
+        if (pl_kind == PL_FRAME) {
+            op3("add", SA, r, SP);
+            pl_base = SA;
+        }
+    } else if (pl_kind == PL_GLOBAL) {
+        pl_base = ZR;
+    } else {
+        pl_base = SP;
+    }
+}
+
+void do_address(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    look_at(n);
+    reach(temp);
+    i64 in 0..16 r = into(temp, SA);
+    if (pl_off == 0) {
+        move(r, pl_base);
+    } else {
+        li(3, pl_off);
+        op3("add", r, pl_base, 3);
+    }
+    hold(temp, r);
+}
+
+// How long an array that is lent is. in_bytes is for a host.
+void do_length(i64 in 0..NODES n, i64 in 0..DEEP temp, bool in_bytes) {
+    look_at(n);
+    i64 in 0..TYPES t = pl_type;
+    i64 in 0..16 r = into(temp, SA);
+    if (ty_form[t] == F_ARRAY and ty_open[t]) {
+        // The word below the address
+        if (pl_slot >= 8) { mem("load64", r, SP, pl_slot - 8); }
+        if (in_bytes) {
+            li(3, bytes_of(ty_elem[t]));
+            op3("mul", r, r, 3);
+        }
+    } else {
+        i64 in 0..MEM size = bytes_of(t);
+        if (size > most_lent) { most_lent = size; }
+        if (in_bytes) { li(r, size); } else { li(r, ty_len[t]); }
+    }
+    hold(temp, r);
+}
+
+void do_load(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    look_at(n);
+    if (pl_length) {
+        do_length(n, temp, false);
+        ret;
+    }
+    if (is_big(pl_type)) {
+        do_address(n, temp);
+        ret;
+    }
+    reach(temp);
+    i64 in 0..16 r = into(temp, SA);
+    if (pl_word) { mem("load64", r, pl_base, pl_off); } else { load(pl_type, r, pl_base, pl_off); }
+    hold(temp, r);
+}
+
+// Value from goes to the place n, whose indexes are in temp.
+void do_store(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..DEEP from) {
+    look_at(n);
+    if (is_big(pl_type)) {
+        i64 in 0..TYPES t = pl_type;
+        do_address(n, temp);
+        move(2, taken(from, SB));
+        move(1, taken(temp, SA));
+        copy_bytes(bytes_of(t));
+        ret;
+    }
+    reach(temp);
+    if (pl_word) { mem("store64", taken(from, SB), pl_base, pl_off); } else { store(pl_type, taken(from, SB), pl_base, pl_off); }
+}
+
+// ---- Text ----
+
+// One character in UTF-8. Gives how many bytes it is.
+i64 in 0..5 say_bytes(i64 in LOW..HIGH c, bool started) {
+    i64 in 0..5 count = 1;
+    if (c >= 128) { count = 2; }
+    if (c >= 2048) { count = 3; }
+    if (c >= 65536) { count = 4; }
+    i64 in LOW..HIGH unit = 1;
+    if (count == 2) { unit = 64; }
+    if (count == 3) { unit = 4096; }
+    if (count == 4) { unit = 262144; }
+    bool some = started;
+    for (i64 i = 0; i < 4; i++) {
+        if (i < count and unit > 0 and c >= 0) {
+            i64 b = c / unit;
+            if (i > 0) { b = b % 64 + 128; }
+            if (count == 2 and i == 0) { b = b + 192; }
+            if (count == 3 and i == 0) { b = b + 224; }
+            if (count == 4 and i == 0) { b = b + 240; }
+            if (some) { say(", "); } else { say("    .byte "); }
+            some = true;
+            if (b is Undefined) { ret 0; }
+            if (b in 0..256) { say_value(b); }
+            unit = unit / 64;
+        }
+    }
+    ret count;
+}
+
+// Writes a text's bytes, and gives how many there are.
+i64 in 0..MEM say_text(i64 in 0..NODES n) {
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    i64 in 0..MEM count = 0;
+    i64 in 0..SRC1 at = tok_at[node_tok[n]];
+    i64 in 0..33 line = 0;
+    if (at < SRC) { at = at + 1; }
+    for (i64 i = 0; i < SRC; i++) {
+        if (at >= SRC - 4 or at >= end - 1) { break; }
+        i64 in LOW..HIGH c = src[at] as i64;
+        at = at + 1;
+        if (c == '\\') {
+            u8 e = src[at];
+            at = at + 1;
+            c = e as i64;
+            if (e == 'n') { c = 10; }
+            if (e == 't') { c = 9; }
+            if (e == '0') { c = 0; }
+            if (e == 'u') {
+                i64 in 0..16777216 v = 0;
+                for (i64 j = 0; j < SRC; j++) {
+                    if (at >= SRC - 1) { break; }
+                    u8 d = src[at];
+                    at = at + 1;
+                    if (d == '}') { break; }
+                    if (d != '{') {
+                        i64 w = v * 16 + digit_value(d);
+                        if (w in 0..16777216) { v = w; }
+                    }
+                }
+                c = v;
+                if (v >= 1114112) { complain(n, "there is no character with this number"); }
+            }
+            count = plus(count, say_bytes(c, line > 0));
+        } else {
+            if (line > 0) { say(", "); } else { say("    .byte "); }
+            say_value(c);
+            count = plus(count, 1);
+        }
+        if (line < 32) { line = line + 1; }
+        if (line >= 32) {
+            put('\n');
+            line = 0;
+        }
+    }
+    if (line > 0) { put('\n'); }
+    ret count;
+}
+
+// A text's address and length
+void do_text(i64 in 0..NODES n, i64 in 0..DEEP temp, bool with_length) {
+    bool loud = mute;
+    mute = true;
+    i64 in 0..MEM count = say_text(n);
+    if (not failed) { mute = loud; }
+    if (texts >= CONSTS - 1) {
+        too_big("too many texts");
+        ret;
+    }
+    text_node[texts] = n;
+    texts = texts + 1;
+    i64 in 0..16 r = into(temp, SA);
+    li(r, plus(text_start, text_end));
+    hold(temp, r);
+    text_end = plus(text_end, count);
+    if (count > most_lent) { most_lent = count; }
+    if (with_length) {
+        r = into(above(temp), SA);
+        li(r, count);
+        hold(above(temp), r);
+    }
+}
+
+// ---- Calls ----
+
+// How many values an argument takes, and how many words it is in the function's frame.
+i64 in 0..3 words_of(i64 in 0..PARTS p, bool host_call) {
+    if (part_pass[p] != P_COPY and (host_call or ty_form[part_type[p]] == F_ARRAY and ty_open[part_type[p]])) { ret 2; }
+    ret 1;
+}
+
+void do_args(i64 in 0..NODES a, i64 in 0..NODES call, i64 in 0..DEEP temp, i64 in 0..MEM which) {
+    i64 in 0..SYMS s = node_sym[call];
+    i64 p = sym_first[s] + which;
+    if (a == 0 or p >= PARTS) { ret; }
+    i64 in 0..TYPES t = part_type[p];
+    bool host_call = sym_kind[s] == S_HOST;
+    bool with_len = words_of(p, host_call) == 2;
+    i64 in 0..DEEP after = above(temp);
+    if (with_len) { after = above(after); }
+    do_next(V_ARGS, next_argument(a), call, 0, after, plus(which, 1));
+    if (part_pass[p] == P_COPY) {
+        if (is_big(t)) {
+            if (host_call) { not_yet(a, "a struct or an array for a host that is not lent"); }
+            if (node_type[a] != t_number and not is_call(no_parens(a))) { do_next(V_COPY, 0, 0, t, temp, 0); }
+            do_next(V_VALUE, a, 0, t, temp, 0);
+        } else {
+            value_as(a, t, temp);
+        }
+    } else if (node_type[a] == t_text) {
+        do_text(no_parens(a), temp, with_len);
+    } else {
+        if (with_len) {
+            do_next(V_LENGTH, a, 0, 0, above(temp), 0);
+            if (host_call) { do_number[todo] = 1; }
+        }
+        do_next(V_ADDRESS, a, 0, 0, temp, 0);
+        do_indexes(a, temp);
+    }
+}
+
+// A host sees numbers only, and any number can come back.
+void do_host(i64 in 0..NODES call, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS s = node_sym[call];
+    i64 in 0..DEEP at = temp;
+    i64 in 0..4 values = 0;
+    bool reads = false;
+    bool edits = false;
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        if (part_pass[p] != P_COPY) {
+            if (part_pass[p] == P_READ and reads or part_pass[p] == P_EDIT and edits) { complain(call, "a host takes at most one read and one edit parameter"); }
+            if (part_pass[p] == P_READ) { reads = true; } else { edits = true; }
+        } else if (values < 3) {
+            values = values + 1;
+        }
+    }
+    bool lending = reads or edits;
+    if (values > 2 or lending and values > 1) { complain(call, "a host takes at most two numbers, or one if something is lent too"); }
+    if (lending) {
+        for (i64 i = 1; i < 6; i++) { li(i, 0); }
+    }
+    values = 0;
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        if (part_pass[p] == P_COPY) {
+            i64 in 0..16 to = 5;
+            if (not lending) {
+                if (values < 3) { values = values + 1; }
+                to = values;
+            }
+            move(to, taken(at, to));
+            at = above(at);
+        } else {
+            i64 in 0..16 to = 1;
+            if (part_pass[p] == P_EDIT) { to = 3; }
+            move(to, taken(at, to));
+            at = above(at);
+            if (to < 5) { to = to + 1; }
+            move(to, taken(at, to));
+            at = above(at);
+            if (part_pass[p] == P_EDIT and has_bool(part_type[p])) { not_yet(call, "lending a host a bool to edit"); }
+        }
+    }
+    if (lending) { say("    hostio "); } else { say("    host "); }
+    say_value(node_value[sym_node[s]]);
+    put('\n');
+    i64 in 0..TYPES t = sym_type[s];
+    if (t == t_void) { ret; }
+    i64 in 0..16 r = into(temp, SA);
+    move(r, 0);
+    if (ty_form[t] == F_INT) {
+        cut(r, ty_int[t]);
+        if (can_be_undefined(t) and ty_int[t] < 3) { check_ends(r, ty_int[t]); }
+    } else {
+        op3("eq", r, r, ZR);
+        op3("eq", r, r, ZR);
+    }
+    hold(temp, r);
+}
+
+// Whether there is a bool anywhere in a type. The structs in a struct were declared before it.
+bool has_bool(i64 in 0..TYPES type) {
+    i64 in 0..MEM count = 0;
+    i64 in 0..TYPES t = innermost(type, count);
+    if (ty_form[t] == F_BOOL) { ret true; }
+    if (ty_form[t] != F_STRUCT) { ret false; }
+    i64 in 0..SYMS s = ty_struct[t];
+    for (i64 i = 1; i < SYMS; i++) {
+        if (i > s) { break; }
+        sym_colour[i] = 0;
+        if (sym_kind[i] == S_STRUCT) {
+            for (i64 p = sym_first[i]; p < PARTS; p++) {
+                if (p - sym_first[i] >= sym_count[i]) { break; }
+                i64 in 0..TYPES f = innermost(part_type[p], count);
+                if (ty_form[f] == F_BOOL) { sym_colour[i] = 1; }
+                if (ty_form[f] == F_STRUCT and sym_colour[ty_struct[f]] == 1) { sym_colour[i] = 1; }
+            }
+        }
+    }
+    ret sym_colour[s] == 1;
+}
+
+// The arguments are in temp and after. They go where the function has its first words, just below this one's frame, and the values before them are put away meanwhile.
+void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS s = node_sym[call];
+    i64 in 0..TYPES t = sym_type[s];
+    if (sym_kind[s] == S_HOST) {
+        do_host(call, temp);
+        ret;
+    }
+    i64 in 0..DEEP at = temp;
+    i64 in 0..MEM word = 1;
+    i64 in 0..MEM area = 0;
+    if (is_big(t)) {
+        // The function puts it here, whose address is its first word.
+        area = room_for(bytes_of(t));
+        frame_address(3, area);
+        mem("store64", 3, SP, -8);
+        word = 2;
+    }
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        i64 in 0..3 n = words_of(p, false);
+        for (i64 i = 0; i < 2; i++) {
+            if (i < n) {
+                mem("store64", taken(at, SB), SP, 0 - word * 8);
+                at = above(at);
+                word = plus(word, 1);
+            }
+        }
+    }
+    for (i64 i = 0; i < 5; i++) {
+        if (i < temp) { mem("store64", i + 6, SP, 8 + i * 8); }
+    }
+    say("    jal r15, F");
+    say_value(s);
+    put('\n');
+    for (i64 i = 0; i < 5; i++) {
+        if (i < temp) { mem("load64", i + 6, SP, 8 + i * 8); }
+    }
+    if (t == t_void) { ret; }
+    i64 in 0..16 r = into(temp, SA);
+    if (is_big(t)) { frame_address(r, area); } else { move(r, 0); }
+    hold(temp, r);
+}
+
+// ---- Expressions ----
+
+void do_compare(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..KINDS o = sort_of(node_next[a]);
+    i64 in 0..16 x = taken(temp, SA);
+    i64 in 0..16 y = taken(above(temp), SB);
+    i64 in 0..16 r = into(temp, SA);
+    i64 in 0..TYPES t = node_over[n];
+    bool minus = ty_form[t] == F_INT and ty_int[t] < 4;
+    if (o == K_IN) {
+        // a in b..c
+        move(1, x);
+        move(2, y);
+        move(3, taken(above(above(temp)), 3));
+        if (minus) {
+            op3("slt", 4, 1, 2);
+            op3("slt", 5, 1, 3);
+        } else {
+            op3("ltu", 4, 1, 2);
+            op3("ltu", 5, 1, 3);
+        }
+        op3("eq", 4, 4, ZR);
+        op3("and", r, 4, 5);
+        hold(temp, r);
+        ret;
+    }
+    bool swapped = o == K_MORE or o == K_AT_MOST;
+    if (o == K_SAME or o == K_DIFFERENT) {
+        op3("eq", r, x, y);
+    } else if (minus) {
+        if (swapped) { op3("slt", r, y, x); } else { op3("slt", r, x, y); }
+    } else {
+        if (swapped) { op3("ltu", r, y, x); } else { op3("ltu", r, x, y); }
+    }
+    if (o == K_DIFFERENT or o == K_AT_MOST or o == K_AT_LEAST) { op3("eq", r, r, ZR); }
+    hold(temp, r);
+}
+
+// A number as it is written, whatever its size, or = 0 for a struct or an array.
+void do_number_value(i64 in 0..NODES node, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
+    i64 in 0..16 r = into(temp, SA);
+    i64 in 0..NODES n = no_parens(node);
+    if (is_big(way)) {
+        i64 in 0..MEM size = bytes_of(way);
+        i64 in 0..MEM area = room_for(size);
+        frame_address(1, area);
+        clear_bytes(size);
+        frame_address(r, area);
+    } else if (node_known[n]) {
+        number_to(r, node_value[n]);
+    } else {
+        constant_to(r, large_number(n));
+    }
+    hold(temp, r);
+}
+
+u64 large_number(i64 in 0..NODES n) {
+    modulo u64 v = 0;
+    modulo u64 base = 10;
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    if (from < SRC - 2 and src[from] == '0') {
+        if (src[from + 1] == 'x') { base = 16; }
+        if (src[from + 1] == 'b') { base = 2; }
+        if (base != 10) { from = from + 2; }
+    }
+    for (i64 i = from; i < SRC; i++) {
+        if (i >= end) { break; }
+        if (src[i] != '_') { v = v * base + digit_value(src[i]) as u64; }
+    }
+    ret v;
+}
+
+void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
+    i64 in 0..KINDS k = sort_of(n);
+    i64 in 0..NODES first = node_child[n];
+    if (node_type[n] == t_number and not chosen_number(n)) {
+        do_number_value(n, way, temp);
+    } else if (k == K_TRUE or k == K_FALSE) {
+        i64 in 0..16 r = into(temp, SA);
+        if (k == K_TRUE) { li(r, 1); } else { li(r, 0); }
+        hold(temp, r);
+    } else if (k == K_NAME or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
+        do_next(V_LOAD, n, 0, 0, temp, 0);
+        do_indexes(n, temp);
+    } else if (is_call(n)) {
+        do_next(V_CALL, n, 0, 0, temp, 0);
+        do_next(V_ARGS, first_argument(n), n, 0, temp, 0);
+    } else if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
+        do_next(V_VALUE, node_next[first], 0, way, temp, 0);
+    } else if (is_rule(n, R_CAST) or is_rule(n, R_UNARY) and sort_of(first) == K_LPAREN) {
+        i64 in 0..NODES x = first;
+        if (is_rule(n, R_UNARY)) { x = last_kid(n); }
+        // x is first worked out in its own type, and that goes to the cast's.
+        do_next(V_PUT, n, x, node_over[n], temp, 1);
+        value_as(x, node_want[x], temp);
+    } else if (is_rule(n, R_UNARY) and sort_of(first) == K_MINUS) {
+        do_next(V_MINUS, n, 0, way, temp, 0);
+        do_next(V_VALUE, last_kid(n), 0, way, above(temp), 0);
+    } else if (is_rule(n, R_NOT) or is_rule(n, R_UNARY) and sort_of(first) == K_BANG) {
+        do_next(V_NOT, 0, 0, 0, temp, 0);
+        do_next(V_VALUE, last_kid(n), 0, t_i64, temp, 0);
+    } else if (is_rule(n, R_COMPARISON)) {
+        i64 in 0..TYPES t = node_over[n];
+        i64 in 0..NODES o = node_next[first];
+        if (sort_of(o) == K_IS) {
+            do_next(V_IS, 0, 0, t, temp, 0);
+        } else {
+            do_next(V_COMPARE, n, 0, 0, temp, 0);
+            if (sort_of(o) == K_IN) { value_as(last_kid(n), t, above(above(temp))); }
+            value_as(node_next[o], t, above(temp));
+        }
+        value_as(first, t, temp);
+    } else if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT)) {
+        i64 in 0..NODES b = last_kid(n);
+        for (i64 i = 0; i < NODES; i++) {
+            if (b == first or b == 0) { break; }
+            i64 in 0..NODES o = part_before(n, b);
+            i64 in 0..NODES a = part_before(n, o);
+            do_next(V_STEP, o, 0, way, temp, 0);
+            if (a == first) { do_of[todo] = first; }
+            do_next(V_VALUE, b, 0, way, above(temp), 0);
+            b = a;
+        }
+        do_next(V_VALUE, first, 0, way, temp, 0);
+    } else if (is_rule(n, R_AND) or is_rule(n, R_OR)) {
+        i64 in 0..MEM end = new_label();
+        i64 in 0..NODES b = last_kid(n);
+        do_next(V_LABEL, 0, 0, 0, 0, end);
+        for (i64 i = 0; i < NODES; i++) {
+            if (b == 0) { break; }
+            if (starts_value(b)) {
+                do_next(V_VALUE, b, 0, t_i64, temp, 0);
+                if (b != first) {
+                    if (is_rule(n, R_AND)) { do_next(V_JUMP_IF_NOT, 0, 0, 0, temp, end); } else { do_next(V_JUMP_IF, 0, 0, 0, temp, end); }
+                }
+            }
+            b = part_before(n, b);
+        }
+    } else if (is_rule(n, R_CHOICE)) {
+        i64 in 0..MEM other = new_label();
+        i64 in 0..MEM end = new_label();
+        bool tells = way == t_i64 and node_type[n] != t_i64 and node_type[n] != t_number;
+        if (tells) { node_value[n] = room_for(8); }
+        do_next(V_LABEL, 0, 0, 0, 0, end);
+        if (tells) { do_next(V_TELL, kid(n, 4), n, 0, temp, 0); }
+        do_next(V_VALUE, kid(n, 4), 0, way, temp, 0);
+        do_next(V_LABEL, 0, 0, 0, 0, other);
+        do_next(V_JUMP, 0, 0, 0, 0, end);
+        if (tells) { do_next(V_TELL, kid(n, 2), n, 0, temp, 0); }
+        do_next(V_VALUE, kid(n, 2), 0, way, temp, 0);
+        do_next(V_JUMP_IF_NOT, 0, 0, 0, temp, other);
+        do_next(V_VALUE, first, 0, t_i64, temp, 0);
+    } else {
+        not_yet(n, "this, as code");
+    }
+}
+
+void do_is(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    i64 in 0..16 r = taken(temp, SA);
+    if (can_be_undefined(t)) {
+        constant_to(3, UNDEF);
+        op3("eq", r, r, 3);
+    } else {
+        li(r, 0);
+    }
+    hold(temp, r);
+}
+
+// Writes all that is on the pile.
+void work() {
+    for (i64 i = 0; i < LOG; i++) {
+        i64 in 0..FRAMES top = todo;
+        if (top < 1 or failed) { ret; }
+        u8 what = do_what[top];
+        i64 in 0..NODES n = do_node[top];
+        i64 in 0..NODES of = do_of[top];
+        i64 in 0..TYPES t = do_type[top];
+        i64 in 0..DEEP temp = do_temp[top];
+        i64 in 0..MEM number = do_number[top];
+        todo = top - 1;
+        if (what == V_VALUE) { do_value(n, t, temp); }
+        if (what == V_PUT and number == 0) { put_in(n, t, temp); }
+        if (what == V_PUT and number == 1 and ty_form[t] == F_INT and node_want[of] != 0) {
+            if (not surely_in(t, node_want[of])) { put_word(temp, ty_int[node_want[of]], t); }
+        }
+        if (what == V_STEP) { do_step(n, of, t, temp); }
+        if (what == V_MINUS) {
+            i64 in 0..NODES x = last_kid(n);
+            i64 in 0..16 r = into(temp, SA);
+            li(r, 0);
+            hold(temp, r);
+            bool has_low = false;
+            if (t == t_i64) { has_low = maybe_lowest(x, t); }
+            operate(K_MINUS, temp, t, false, 0, maybe_undefined(x, t), told_apart(x, t), has_low);
+        }
+        if (what == V_NOT) {
+            i64 in 0..16 r = taken(temp, SA);
+            op3("eq", r, r, ZR);
+            hold(temp, r);
+        }
+        if (what == V_COMPARE) { do_compare(n, temp); }
+        if (what == V_IS) { do_is(t, temp); }
+        if (what == V_LABEL) { put_label(number); }
+        if (what == V_JUMP) { jump(number); }
+        if (what == V_JUMP_IF) { jump_if(taken(temp, SA), number); }
+        if (what == V_JUMP_IF_NOT) { jump_if_not(taken(temp, SA), number); }
+        if (what == V_SCALE) { do_scale(temp, of == 1, number); }
+        if (what == V_LOAD) { do_load(n, temp); }
+        if (what == V_ADDRESS) { do_address(n, temp); }
+        if (what == V_LENGTH) { do_length(n, temp, number == 1); }
+        if (what == V_ARGS) { do_args(n, of, temp, number); }
+        if (what == V_CALL) { write_call(n, temp); }
+        if (what == V_TELL) { tell_apart(n, of, temp); }
+        if (what == V_COPY) {
+            i64 in 0..MEM size = bytes_of(t);
+            i64 in 0..MEM area = room_for(size);
+            i64 in 0..16 r = taken(temp, SA);
+            move(2, r);
+            frame_address(1, area);
+            copy_bytes(size);
+            frame_address(r, area);
+            hold(temp, r);
+        }
+    }
+}
+
+// Writes n's value, as type t, into temp.
+void evaluate(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    todo = 0;
+    if (is_big(t)) { do_next(V_VALUE, n, 0, t, temp, 0); } else { value_as(n, t, temp); }
+    work();
+}
+
+void evaluate_indexes(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    todo = 0;
+    do_indexes(n, temp);
+    work();
+}

@@ -18,7 +18,7 @@ ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "exprs", "stmts", "hol", "prove", "follow", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "exprs", "stmts", "hol", "prove", "follow", "emit", "gen", "code", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 

@@ -21,6 +21,8 @@
 @LOW (0 - 2305843009213693952)      // the numbers frc works out itself
 @HIGH (2305843009213693952)
 @LONG (1073741824)  // the longest array
+@MEM (1073741824)   // bytes of memory a program can have, and the numbers of labels in its code
+@CONSTS (16384)     // numbers too large for an instruction
 
 // What a type is
 @F_INT (1)
@@ -248,4 +250,49 @@ global {
     // Text on its way out
     u8[65536] out;
     i64 in 0..65537 out_len;
+    bool told;                          // the error is written
+    bool mute;                          // nothing is written for now
+
+    // While code is written, which is done twice: first to see how much room everything takes, and then in earnest.
+    bool[SYMS] sym_lent;                // a variable that is lent whole, so it is kept as in an array
+    i64 in 0..MEM[SYMS] sym_size;       // a struct's bytes, or a function's frame
+    i64 in 0..MEM[SYMS] sym_align;
+    i64 in 0..MEM[SYMS] sym_slot;       // where a global is, or a local in its function's frame
+    bool[SYMS] sym_far;                 // a parameter whose slot has an address
+    i64 in 0..DEEP[SYMS] sym_temps;     // the most values a function keeps at a time
+    i64 in 0..MEM[SYMS] sym_need;       // what a function and all it calls need on the stack
+    i64 in 0..SYMS[SYMS] called_first;  // the functions, each after those it calls
+    i64 in 0..SYMS called;
+    i64 in 0..MEM[PARTS] part_at;       // where a field is in its struct
+    u64[CONSTS] const_value;
+    i64 in 0..CONSTS consts;
+    i64 in 0..NODES[CONSTS] text_node;
+    i64 in 0..CONSTS texts;
+    i64 in 0..MEM text_end;
+    i64 in 0..MEM text_start;
+    i64 in 0..MEM labels;
+    i64 in 0..MEM most_lent;            // the most bytes that can be lent to a host at a time
+    bool[16] needs;                     // the routines that are called
+    i64 in 0..DEEP temps;
+    i64 in 0..MEM frame_used;
+    i64 in 0..MEM[DEEP] open_label;
+
+    // The place being worked with: a variable, or part of one
+    u8 pl_kind;
+    i64 in 0..MEM pl_off;
+    i64 in 0..MEM pl_slot;              // where the address is, if it is far
+    i64 in 0..TYPES pl_type;
+    bool pl_moves;                      // an index is not known yet
+    bool pl_word;                       // a local that is kept as a whole word
+    bool pl_length;                     // the array's length is asked for
+    i64 in 0..16 pl_base;
+
+    // What is still to be written of an expression, the last thing first
+    i64 in 0..FRAMES todo;
+    u8[FRAMES] do_what;
+    i64 in 0..NODES[FRAMES] do_node;
+    i64 in 0..NODES[FRAMES] do_of;
+    i64 in 0..TYPES[FRAMES] do_type;
+    i64 in 0..DEEP[FRAMES] do_temp;
+    i64 in 0..MEM[FRAMES] do_number;
 }

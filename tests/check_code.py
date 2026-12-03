@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Tests that the code frc writes does what the definition says. The definition is run as tests/run_hol.py has it, on what frc prints in HOL4's form.
+
+- Each operation, cast and comparison, in each mode, on each integer type and on some ranges, with numbers at the ends of the types and past them.
+- The programs that check_proofs.py makes up, each printing what its functions give back and what is in its variables.
+- tests/structs.fahr, with structs, arrays and texts going everywhere they can.
+- Life, the fire and tests/shared.fahr have to give what microFahr's compiler makes of the same source, and tests/own.fahr checks itself.
+
+usage: check_code.py [--count N] [--seed S] [--jobs N] [--no-build]
+MFAHR is where microFahr's nfas and mfrun are, and otherwise they are looked for next to this repository.
+"""
+import os
+import random
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+
+import check_frc
+import check_proofs
+import run_hol
+
+ROOT = check_frc.ROOT
+sys.path.insert(0, os.path.join(ROOT, "hol"))
+TOOLS = os.environ.get("MFAHR", os.path.join(ROOT, "..", "microFahr", "build"))
+
+# Prints a number as 9 bytes: whether it is one, and its low 64 bits.
+SHOW = """host void print(read panic u8[] text) = 1;
+ngc void show_u(panic u64 v) {
+    panic u8[9] line = 0;
+    modulo u64 left = v;
+    line[0] = 'n';
+    for (panic i64 i = 1; i < 9; i++) {
+        line[i] = (left % 256) as modulo u8;
+        left = left / 256;
+    }
+    print(line);
+}
+ngc void show(panic i64 v) {
+    if (v is Undefined) {
+        print("Undefined");
+        ret;
+    }
+    show_u(v as modulo u64);
+}
+"""
+
+
+def run_code(src):
+    """Compiles and runs a program. Gives its exit code, what it printed, and what the runner said."""
+    status, out = check_frc.run("asm", "a.fahr", src)
+    if status:
+        return None, b"", out
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "a")
+        with open(path + ".nfahr", "w", encoding="utf8") as f:
+            f.write(out)
+        r = subprocess.run([os.path.join(TOOLS, "nfas"), path + ".nfahr", "-o", path + ".nfb"], capture_output=True, text=True, check=False)
+        if r.returncode:
+            return None, b"", "nfas: " + r.stderr + r.stdout
+        with open(os.path.join(TOOLS, "mfrun"), "rb") as f, open(path + ".nfb", "rb") as g:
+            data, code = f.read(), g.read()
+        with open(path, "wb") as f:
+            f.write(data + code + len(code).to_bytes(8, "little") + b"MFAHRBIN")
+        os.chmod(path, 0o755)
+        try:
+            r = subprocess.run([path], capture_output=True, timeout=60, check=False)
+        except subprocess.TimeoutExpired:
+            return None, b"", "it does not end"
+    return r.returncode, r.stdout, r.stderr.decode(errors="replace")
+
+
+def compare(src, hol, steps=2_000_000):
+    """None if the code does what the definition says, and otherwise how they differ."""
+    want, printed = None, b""
+    try:
+        want, printed = run_hol.run(hol, steps=steps)
+    except run_hol.Stopped:
+        want = "stopped"
+    except run_hol.TooLong:
+        return "too long", False
+    except run_hol.Rejected as e:
+        return f"the definition rejects it: {e}", True
+    code, out, said = run_code(src)
+    if want == "stopped":
+        return ("stopped", False) if code == 126 and not said else (f"it has to stop, and gives {code}: {said}", True)
+    low = 0 if want is run_hol.UNDEFINED else want % 256
+    if code != low or out != printed:
+        at = next((i for i in range(min(len(out), len(printed))) if out[i] != printed[i]), min(len(out), len(printed)))
+        return f"exit {code} and not {low}, printed {len(out)} bytes and not {len(printed)}, the first other one is {at}: {out[at - at % 9:][:9]!r} and not {printed[at - at % 9:][:9]!r}. {said}", True
+    return "ran", False
+
+
+# ---- Each operation ----
+
+BITS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "u8": 8, "u16": 16, "u32": 32, "u64": 64}
+
+
+def shown(e, w):
+    return f"show_u({e});" if w == "u64" else f"show({e} as panic i64);" if w != "i64" else f"show({e});"
+
+
+def operations(seed):
+    """A program that tries one integer type: what goes in comes from arrays, so frc knows nothing about it but its type, and tests keep out what it would refuse."""
+    rng = random.Random(seed)
+    w = list(BITS)[seed % 8]
+    n, minus = BITS[w], w[0] == "i"
+    low, high = (-(1 << n - 1), (1 << n - 1) - 1) if minus else (0, (1 << n) - 1)
+    frc_low, frc_high = -(1 << 61) + 2, (1 << 61) - 2
+    ends = [low + 1, low + 2, -1, 0, 1, 2, 3, 7, high // 2, high // 2 + 1, high - 1, high, rng.randint(low, high), rng.randint(low, high), rng.randint(max(low, -100), min(high, 100))]
+    ends = list(dict.fromkeys(v for v in ends if low < v <= high or v == low == 0))
+    ranges = []
+    for _ in range(3):
+        a, b = sorted(rng.sample(sorted({max(low, frc_low), max(low, -300), max(low, -7), 0, 1, 5, 10, 100, min(high, 1000), min(high, frc_high), rng.randint(max(low, frc_low), min(high, frc_high))}), 2))
+        ranges.append(f" in {a}..{b}")
+    lines = [SHOW]
+    source = rng.choice(["modulo", "modulo", "panic", "clamp"])
+    fill = []
+    for i, v in enumerate(ends):
+        # frc reads no number below -2 to the 61.
+        fill.append(f"    xs[{i}] = {v};" if v > frc_low else f"    xs[{i}] = {-v};\n    xs[{i}] = 0 - xs[{i}];")
+    if source != "panic" and minus:
+        # The lowest number, which only these have a place for
+        fill.append(f"    xs[{len(ends)}] = {high};\n    xs[{len(ends)}] = -1 - xs[{len(ends)}];")
+        ends.append(low)
+    elif source == "panic" and minus:
+        fill.append(f"    xs[{len(ends)}] = {high};\n    xs[{len(ends)}]++;")
+        ends.append(None)
+    count = len(ends)
+    lines.append(f"global {{ ngc {source} {w}[{count}] xs; }}")
+    tests, calls = [], []
+    plain = ["modulo", "clamp", "wassertive"] + (["panic"] if minus else [])
+    for k in range(6):
+        mode = rng.choice(plain)
+        dest = f"{mode} {w}" + (rng.choice(ranges + [""]) if mode != "panic" else "")
+        known = source == "panic" and minus and mode != "panic"
+        a, b = f"a{k}", f"b{k}"
+        guard = f"    if ({a} is Undefined or {b} is Undefined) {{ ret; }}\n" if known else ""
+        body, first = guard, re.search(r"in (-?\d+)", dest)
+        for op in rng.sample(["+", "-", "*", "+ a +", "* a -", "- b *", "neg", "/", "%"], 4):
+            e = f"{a} {op} {b}" if len(op) == 1 else f"-{a}" if op == "neg" else f"{a} {op.replace('a', a).replace('b', b)} {b}"
+            # frc only sees that a divisor is not 0 from which side of 0 it is on.
+            tests_of = ["true"]
+            if op in "/%":
+                tests_of = [f"{b} > 0"] + ([f"{b} < 0"] if minus else [])
+                if source == "panic" and minus:
+                    tests_of = [f"not ({b} is Undefined) and {t}" for t in tests_of]
+            if rng.random() < 0.2:
+                e = f"({e}) * 3 - {a}" if op not in "/%" else f"({e}) + {a}"
+            inner = f"        {dest} r{k} = {first[1] if first else 0};\n        r{k} = {e};\n        {shown(f'r{k}', w)}\n"
+            body += "".join(f"    if ({t}) {{\n{inner}    }}\n" for t in tests_of)
+        other = rng.choice(list(BITS))
+        cast_mode = rng.choice(["modulo", "clamp", "wassertive"] + (["panic"] if other[0] == "i" else []))
+        if not (source == "panic" and minus and cast_mode != "panic" and not known):
+            body += f"    {cast_mode} {other} c{k} = {a} as {rng.choice([cast_mode + ' ', ''])}{other};\n    {shown(f'c{k}', other)}\n"
+        if known or not (source == "panic" and minus):
+            signs = rng.sample(["<", "<=", ">", ">=", "==", "!="], 3)
+            body += "".join(f"    show({a} {s} {b} ? 1 : 0);\n" for s in signs) + f"    show({a} in {b}..{rng.randint(0, 100)} ? 1 : 0);\n"
+        tests.append(f"ngc void f{k}({source} {w} {a}, {source} {w} {b}) {{\n{body}}}")
+        calls.append(f"            f{k}(xs[i], xs[j]);")
+    lines += tests
+    lines.append("ngc panic i64 main() {\n" + "\n".join(fill) + f"\n    for (panic i64 i = 0; i < {count}; i++) {{\n        for (panic i64 j = 0; j < {count}; j++) {{\n" + "\n".join(calls) + "\n        }\n    }\n    ret 0;\n}")
+    src = "\n".join(lines) + "\n"
+    status, hol = check_frc.run("hol", "a.fahr", src)
+    if status:
+        return seed, f"frc refuses it: {hol}", True, src
+    return seed, *compare(src, hol, 20_000_000), src
+
+
+# ---- Made-up programs ----
+
+def loud(maker, top):
+    """Has main print what each function gives back, what it wrote, and the globals at the end."""
+    body = top[-1][1]
+    out = []
+    results = {f: t for f, t, _ in maker.funcs}
+    passes = {f: p for f, _, p in maker.funcs}
+
+    def all_of(n, t):
+        w = maker.width(t)
+        if "[" not in t:
+            return [shown(n, w)]
+        i = maker.fresh("i")
+        return [[f"for (panic i64 {i} = 0; {i} < {n}.len; {i}++) {{", [shown(f"{n}[{i}]", w)], "}"]]
+    for line in body:
+        m = re.fullmatch(r"(\w+)\((.*)\);", line) if isinstance(line, str) else None
+        if not m or m[1] not in results:
+            out.append(line)
+            continue
+        t = results[m[1]]
+        call = line[:-1]
+        out.append(line if t == "void" else f"show({call} ? 1 : 0);" if t == "bool" else shown(call, maker.width(t)))
+        for (how, u), a in zip(passes[m[1]], m[2].split(", ")):
+            if how == "edit":
+                out += all_of(a, u)
+    for n, t in re.findall(r"(?m)^    ngc (.*?) (g_\d+)\b", top[0]):
+        out += all_of(t, n)
+    top[-1][1][:] = out
+    return [SHOW.rstrip("\n")] + top
+
+
+def made_up(seed):
+    maker = check_proofs.Maker(seed)
+    top = loud(maker, maker.program())
+    end, hol, src, _ = check_proofs.accepted(top)
+    if end == "refused":
+        return seed, "refused", False, src
+    if end:
+        return seed, f"{end}: {hol}", True, src
+    return seed, *compare(src, hol, 300_000), src
+
+
+# ---- Programs that microFahr has too ----
+
+def fire_without_window(frames):
+    """The fire, which prints its frames in place of showing them, and is closed after some."""
+    with open(os.path.join(ROOT, "examples", "fire.fahr"), encoding="utf8") as f:
+        src = f.read()
+    src = src.replace("host panic i64 window_open(panic i64 w, panic i64 h) = 3;", "ngc panic i64 window_open(panic i64 w, panic i64 h) { ret 0; }")
+    src = src.replace("host void window_show(read panic u8[] rgba) = 4;", "host void window_show(read panic u8[] rgba) = 1;")
+    src = src.replace("host panic i64 poll_event(edit Event e) = 5;", f"ngc panic i64 poll_event(edit Event e) {{\n    if (shown < {frames}) {{\n        shown = shown + 1;\n        ret 0;\n    }}\n    e.kind = QUIT;\n    ret 1;\n}}")
+    return src.replace("global {\n", "global {\n    ngc i64 in 0..1000000 shown;\n", 1)
+
+
+def programs():
+    import programs as known
+    wrong = []
+    for name in ("examples/life", "examples/sum_to", "tests/shared", "fire"):
+        if name == "fire":
+            src = fire_without_window(30)
+        else:
+            with open(os.path.join(ROOT, name + ".fahr"), encoding="utf8") as f:
+                src = f.read()
+        want = known.by_microfahr(src)
+        code, out, said = run_code(src)
+        if (code, out) != want:
+            wrong.append(f"{name} gives {code} and {len(out)} bytes, and from mfc {want[0]} and {len(want[1])} bytes. {said}")
+    with open(os.path.join(ROOT, "tests", "own.fahr"), encoding="utf8") as f:
+        code, _, said = run_code(f.read())
+    if code != 0:
+        wrong.append(f"tests/own.fahr: its check number {code} fails. {said}")
+    with open(os.path.join(ROOT, "tests", "structs.fahr"), encoding="utf8") as f:
+        src = f.read()
+    status, hol = check_frc.run("hol", "structs.fahr", src)
+    end, differs = (hol, True) if status else compare(src, hol)
+    if differs:
+        wrong.append(f"tests/structs.fahr: {end}")
+    # The definition's form has no characters past ASCII yet.
+    code, out, said = run_code('host void print(read panic u8[] text) = 1;\n' + r'ngc panic i64 main() { print("é\u{e9}\u{20ac}\u{1F600}\0\\\""); ret 3; }')
+    if (code, out) != (3, 'éé€😀\0\\"'.encode()):
+        wrong.append(f"a text with characters past ASCII gives {code}, {out!r}. {said}")
+    return wrong
+
+
+def main():
+    sys.setrecursionlimit(20000)
+    args = sys.argv[1:]
+
+    def option(name, default):
+        return int(args[args.index(name) + 1]) if name in args else default
+    count, seed, jobs = option("--count", 200), option("--seed", 1), option("--jobs", max(2, (os.cpu_count() or 2) // 2))
+    if "--no-build" not in args:
+        check_frc.build()
+    bad = programs()
+    said = []
+    for kind, how, many in (("operations", operations, max(8, count // 2)), ("made-up programs", made_up, count)):
+        ends = {}
+        with ProcessPoolExecutor(jobs) as pool:
+            for s, end, wrong, src in pool.map(how, range(seed * 1_000_000, seed * 1_000_000 + many)):
+                if wrong:
+                    bad.append(f"{kind}, seed {s}: {end}\n{src}")
+                else:
+                    ends[end] = ends.get(end, 0) + 1
+        said.append(f"{kind}: {ends}")
+    if bad:
+        sys.exit("\n".join(bad[:3]) + f"\n{len(bad)} wrong. " + ", ".join(said))
+    print("code: what frc compiles does what the definition says. " + ", ".join(said))
+
+
+if __name__ == "__main__":
+    main()

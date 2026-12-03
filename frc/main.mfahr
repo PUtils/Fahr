@@ -4,6 +4,7 @@
 //   tree     prints its tree
 //   check    reads a program, and checks its names and types
 //   hol      prints it as the definition in HOL4 has it
+//   asm      compiles it, and prints nanoFahr assembly
 //
 // The exit code is 0 if all is well, and 1 if the program has an error.
 
@@ -77,13 +78,14 @@ i64 main() {
     if (not failed) {
         i64 in 0..NODES root = build();
         if (command == 't' and not failed) { dump(root); }
-        if ((command == 'c' or command == 'h') and not failed) {
+        if ((command == 'c' or command == 'h' or command == 'a') and not failed) {
             make_types();
             if (is_rule(root, R_PROGRAM)) {
                 check_program(root);
                 if (not failed) { prove_program(); }
             }
             if (command == 'h' and not failed) { hol_program(); }
+            if (command == 'a' and not failed) { write_program(root); }
         }
     }
     flush();

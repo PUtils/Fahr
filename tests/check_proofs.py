@@ -363,26 +363,32 @@ def write(part, deep=0, out=None, where=None, owner=None):
     return out, where
 
 
-def attempt(seed):
-    maker = Maker(seed)
-    top = maker.program()
+def accepted(top):
+    """Takes out what frc refuses until it takes the rest. Gives how it ended, what frc prints, the source, and how many statements were taken out."""
     removed = 0
     for _ in range(60):
         lines, where = write(top, 0, [], [])
         src = "\n".join(lines) + "\n"
         status, out = check_frc.run("hol", "a.fahr", src)
         if status == 0:
-            break
+            return None, out, src, removed
         m = re.match(r"a\.fahr:(\d+):\d+: error: ", out)
         if not m:
-            return seed, "frc fails", out[:300], src, removed
+            return "frc fails", out[:300], src, removed
         part, k = where[int(m[1]) - 1]
         if part is top or k >= len(part):
-            return seed, None, "refused", src, removed
+            return "refused", "", src, removed
         del part[k]
         removed += 1
-    else:
+    return "refused", "", src, removed
+
+
+def attempt(seed):
+    end, out, src, removed = accepted(Maker(seed).program())
+    if end == "refused":
         return seed, None, "refused", src, removed
+    if end:
+        return seed, end, out, src, removed
     try:
         run_hol.run(out, steps=300_000)
     except run_hol.Rejected as e:

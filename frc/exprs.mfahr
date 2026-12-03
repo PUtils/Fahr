@@ -733,6 +733,7 @@ void want_arguments(i64 in 0..NODES call) {
                 if (part_pass[p] == P_EDIT and sym_pass[v] == P_READ) { complain(a, "this was lent to read, so it cannot be lent to edit"); }
                 if (not lends(a, node_type[a], part_type[p], part_pass[p] == P_EDIT)) { ret; }
                 lent[a] = true;
+                if (sort_of(a) == K_NAME) { sym_lent[v] = true; }
                 node_want[a] = node_type[a];
             }
             a = next_argument(a);

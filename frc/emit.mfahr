@@ -1,0 +1,450 @@
+// Writing nanoFahr assembly: single instructions, where things are in memory, and the routines that some operations call.
+//
+// The registers are used as mfc uses them: r0 gives a result back, r1 to r5 are free between instructions, r14 is the stack, and r15 is where to go back to. r6 to r10 have
+// the values an expression is working with, r11 is always 0, and r12 and r13 are free.
+
+@ZR (11)
+@SA (12)
+@SB (13)
+@SP (14)
+@RA (15)
+@UNDEF (9223372036854775808)
+
+// What an operation can call
+@N_ADD_S (0)
+@N_ADD_U (1)
+@N_SUB_S (2)
+@N_SUB_U (3)
+@N_MUL_S (4)
+@N_MUL_U (5)
+@N_DIV_S (6)
+@N_WRAP (7)
+@N_CLAMP (8)
+@N_PANIC (9)
+@N_ASSERT (10)
+@N_COPY (11)
+@N_CLEAR (12)
+
+void say_reg(i64 in 0..16 r) {
+    put('r');
+    if (r >= 10) {
+        put('1');
+        put((38 + r) as u8);
+    } else {
+        put((48 + r) as u8);
+    }
+}
+
+void op3(read u8[] name, i64 in 0..16 a, i64 in 0..16 b, i64 in 0..16 c) {
+    say("    ");
+    say(name);
+    put(' ');
+    say_reg(a);
+    say(", ");
+    say_reg(b);
+    say(", ");
+    say_reg(c);
+    put('\n');
+}
+
+void op2(read u8[] name, i64 in 0..16 a, i64 in 0..16 b) {
+    say("    ");
+    say(name);
+    put(' ');
+    say_reg(a);
+    say(", ");
+    say_reg(b);
+    put('\n');
+}
+
+void move(i64 in 0..16 a, i64 in 0..16 b) {
+    if (a != b) { op2("mov", a, b); }
+}
+
+void li(i64 in 0..16 r, i64 in LOW..HIGH v) {
+    say("    li ");
+    say_reg(r);
+    say(", ");
+    say_value(v);
+    put('\n');
+}
+
+void mem(read u8[] name, i64 in 0..16 a, i64 in 0..16 b, i64 in LOW..HIGH off) {
+    say("    ");
+    say(name);
+    put(' ');
+    say_reg(a);
+    say(", ");
+    say_reg(b);
+    say(", ");
+    say_value(off);
+    put('\n');
+}
+
+i64 in 0..MEM new_label() {
+    if (labels < MEM - 1) { labels = labels + 1; }
+    ret labels;
+}
+
+void say_label(i64 in 0..MEM l) {
+    put('L');
+    say_value(l);
+}
+
+void put_label(i64 in 0..MEM l) {
+    say_label(l);
+    say(":\n");
+}
+
+void jump(i64 in 0..MEM l) {
+    say("    jmp ");
+    say_label(l);
+    put('\n');
+}
+
+void jump_if(i64 in 0..16 r, i64 in 0..MEM l) {
+    say("    bnz ");
+    say_reg(r);
+    say(", ");
+    say_label(l);
+    put('\n');
+}
+
+void jump_if_not(i64 in 0..16 r, i64 in 0..MEM l) {
+    op3("eq", SB, r, ZR);
+    jump_if(SB, l);
+}
+
+void call_routine(i64 in 0..16 which) {
+    needs[which] = true;
+    say("    jal r15, N");
+    say_value(which);
+    put('\n');
+}
+
+// Any 64 bits. Those that an instruction has no room for are kept at the start of memory.
+void constant_to(i64 in 0..16 r, u64 v) {
+    if (v < 2147483648) {
+        i64 w = v as i64 else { ret; };
+        if (w in 0..2147483648) { li(r, w); }
+        ret;
+    }
+    modulo u64 minus = 0;
+    minus = minus - v;
+    if (minus <= 2147483648) {
+        i64 w = minus as i64 else { ret; };
+        if (w in 0..2147483649) { li(r, 0 - w); }
+        ret;
+    }
+    i64 in 0..CONSTS c = 0;
+    bool found = false;
+    for (i64 i = 0; i < CONSTS; i++) {
+        if (i >= consts) { break; }
+        if (const_value[i] == v) {
+            c = i;
+            found = true;
+            break;
+        }
+    }
+    if (not found) {
+        if (consts >= CONSTS - 1) {
+            too_big("too many large numbers");
+            ret;
+        }
+        c = consts;
+        const_value[c] = v;
+        consts = c + 1;
+    }
+    mem("load64", r, ZR, c * 8);
+}
+
+void number_to(i64 in 0..16 r, i64 in LOW..HIGH v) {
+    constant_to(r, v as u64);
+}
+
+// ---- Where things are ----
+
+i64 in 0..MEM plus(i64 in 0..MEM a, i64 in 0..MEM b) {
+    i64 s = a + b;
+    if (s in 0..MEM) { ret s; }
+    too_big("over a billion bytes of memory");
+    ret 0;
+}
+
+i64 in 0..MEM times(i64 in 0..MEM a, i64 in 0..MEM b) {
+    i64 s = a * b;
+    if (s in 0..MEM) { ret s; }
+    too_big("over a billion bytes of memory");
+    ret 0;
+}
+
+i64 in 0..MEM round_up(i64 in 0..MEM a, i64 in 0..MEM to) {
+    if (to < 1) { ret a; }
+    i64 more = (to - a % to) % to;
+    if (more in 0..MEM) { ret plus(a, more); }
+    ret a;
+}
+
+i64 in 1..9 int_size(i64 in 0..8 width) {
+    if (width == 0 or width == 4) { ret 1; }
+    if (width == 1 or width == 5) { ret 2; }
+    if (width == 2 or width == 6) { ret 4; }
+    ret 8;
+}
+
+// A type's elements, if it is an array, and how many there are.
+i64 in 0..TYPES innermost(i64 in 0..TYPES type, edit i64 in 0..MEM count) {
+    i64 in 0..TYPES t = type;
+    count = 1;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { ret t; }
+        count = times(count, ty_len[t]);
+        t = ty_elem[t];
+    }
+    ret t;
+}
+
+i64 in 0..MEM align_of(i64 in 0..TYPES type) {
+    i64 in 0..MEM count = 0;
+    i64 in 0..TYPES t = innermost(type, count);
+    if (ty_form[t] == F_STRUCT) { ret sym_align[ty_struct[t]]; }
+    if (ty_form[t] == F_INT) { ret int_size(ty_int[t]); }
+    ret 1;
+}
+
+i64 in 0..MEM bytes_of(i64 in 0..TYPES type) {
+    i64 in 0..MEM count = 0;
+    i64 in 0..TYPES t = innermost(type, count);
+    if (ty_form[t] == F_STRUCT) { ret times(count, sym_size[ty_struct[t]]); }
+    if (ty_form[t] == F_INT) { ret times(count, int_size(ty_int[t])); }
+    ret count;
+}
+
+// A struct's fields are in the order they are written, each where its size says it can be. A struct only has those declared before it.
+void lay_out_structs() {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms or failed) { ret; }
+        if (sym_kind[s] == S_STRUCT) {
+            i64 in 0..MEM at = 0;
+            i64 in 0..MEM most = 1;
+            i64 in 0..PARTS from = sym_first[s];
+            for (i64 p = 0; p < PARTS; p++) {
+                if (p >= from) {
+                    if (p - from >= sym_count[s]) { break; }
+                    i64 in 0..MEM a = align_of(part_type[p]);
+                    if (a > most) { most = a; }
+                    at = round_up(at, a);
+                    part_at[p] = at;
+                    at = plus(at, bytes_of(part_type[p]));
+                }
+            }
+            sym_size[s] = round_up(at, most);
+            sym_align[s] = most;
+        }
+    }
+}
+
+bool is_big(i64 in 0..TYPES t) { ret ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT; }
+
+i64 in 0..MEM room_for(i64 in 0..MEM size) {
+    i64 in 0..MEM at = frame_used;
+    frame_used = plus(at, round_up(size, 8));
+    ret at;
+}
+
+// ---- Values kept while an expression is worked out ----
+
+// The register value t is in, or spare, where it is loaded if it has none of its own.
+i64 in 0..16 taken(i64 in 0..DEEP t, i64 in 0..16 spare) {
+    if (t < 5) { ret t + 6; }
+    mem("load64", spare, SP, 8 + t * 8);
+    ret spare;
+}
+
+// The register to work value t out in, which hold then puts in its place.
+i64 in 0..16 into(i64 in 0..DEEP t, i64 in 0..16 spare) {
+    if (t >= DEEP - 1) { too_big("too much in one expression"); }
+    if (t >= temps and t < DEEP - 1) { temps = t + 1; }
+    if (t < 5) { ret t + 6; }
+    ret spare;
+}
+
+void hold(i64 in 0..DEEP t, i64 in 0..16 r) {
+    if (t < 5) { ret; }
+    mem("store64", r, SP, 8 + t * 8);
+}
+
+i64 in 0..DEEP above(i64 in 0..DEEP t) {
+    if (t < DEEP - 1) { ret t + 1; }
+    ret t;
+}
+
+// ---- Between memory and registers ----
+
+// In a register a number is a whole word, and Undefined is the lowest one. In memory a type has its own size, and its own lowest number is Undefined.
+
+void load(i64 in 0..TYPES t, i64 in 0..16 r, i64 in 0..16 base, i64 in 0..MEM off) {
+    i64 in 0..8 w = ty_int[t];
+    if (ty_form[t] != F_INT or int_size(w) == 1) { mem("load8", r, base, off); }
+    if (ty_form[t] != F_INT) { ret; }
+    if (int_size(w) == 2) { mem("load16", r, base, off); }
+    if (int_size(w) == 4) { mem("load32", r, base, off); }
+    if (int_size(w) == 8) { mem("load64", r, base, off); }
+    if (w >= 3) { ret; }
+    if (w == 0) { op2("sext8", r, r); }
+    if (w == 1) { op2("sext16", r, r); }
+    if (w == 2) { op2("sext32", r, r); }
+    if (can_be_undefined(t)) {
+        // Moved down, the type's lowest number is the word's, which checked arithmetic leaves as it is. The others come back up.
+        modulo u64 by = UNDEF;
+        by = by - smallest(w) as u64;
+        constant_to(5, by);
+        op3("add", r, r, 5);
+        op3("csub", r, r, 5);
+    }
+}
+
+void store(i64 in 0..TYPES t, i64 in 0..16 value, i64 in 0..16 base, i64 in 0..MEM off) {
+    i64 in 0..8 w = ty_int[t];
+    i64 in 0..16 r = value;
+    if (ty_form[t] != F_INT) {
+        mem("store8", r, base, off);
+        ret;
+    }
+    if (can_be_undefined(t) and w < 3) {
+        li(3, smallest(w));
+        op3("slt", 3, r, 3);
+        li(4, int_size(w) * 8 - 1);
+        op3("shl", 3, 3, 4);
+        op3("or", 3, r, 3);
+        r = 3;
+    }
+    if (int_size(w) == 1) { mem("store8", r, base, off); }
+    if (int_size(w) == 2) { mem("store16", r, base, off); }
+    if (int_size(w) == 4) { mem("store32", r, base, off); }
+    if (int_size(w) == 8) { mem("store64", r, base, off); }
+}
+
+// Copies size bytes from where r2 is to where r1 is.
+void copy_bytes(i64 in 0..MEM size) {
+    if (size > 64) {
+        li(3, size);
+        call_routine(N_COPY);
+        ret;
+    }
+    i64 in 0..MEM at = 0;
+    for (i64 i = 0; i < 64; i++) {
+        if (size - at >= 8) {
+            mem("load64", 3, 2, at);
+            mem("store64", 3, 1, at);
+            at = plus(at, 8);
+        } else if (size - at >= 4) {
+            mem("load32", 3, 2, at);
+            mem("store32", 3, 1, at);
+            at = plus(at, 4);
+        } else if (size - at >= 1) {
+            mem("load8", 3, 2, at);
+            mem("store8", 3, 1, at);
+            at = plus(at, 1);
+        } else {
+            ret;
+        }
+    }
+}
+
+// The same with zeros.
+void clear_bytes(i64 in 0..MEM size) {
+    if (size > 64) {
+        li(3, size);
+        call_routine(N_CLEAR);
+        ret;
+    }
+    i64 in 0..MEM at = 0;
+    for (i64 i = 0; i < 64; i++) {
+        if (size - at >= 8) {
+            mem("store64", ZR, 1, at);
+            at = plus(at, 8);
+        } else if (size - at >= 1) {
+            mem("store8", ZR, 1, at);
+            at = plus(at, 1);
+        } else {
+            ret;
+        }
+    }
+}
+
+// The address of a place in this function's frame.
+void frame_address(i64 in 0..16 r, i64 in 0..MEM at) {
+    li(r, at);
+    op3("add", r, r, SP);
+}
+
+// ---- The routines ----
+
+// Exact arithmetic on 64 bits gives 128: the low ones in r1 and the high ones in r2. Then a routine for the mode puts that between r3 and r4, both in it. r5 is 1 if those are
+// signed. Only what a program needs is written.
+
+void exact_routines() {
+    if (needs[N_ADD_S]) {
+        say("N0:\n    add r0, r1, r2\n    ltu r12, r0, r1\n    li r13, 63\n    sra r1, r1, r13\n    sra r2, r2, r13\n    add r2, r1, r2\n    add r2, r2, r12\n    mov r1, r0\n    jr r15\n");
+    }
+    if (needs[N_ADD_U]) { say("N1:\n    add r0, r1, r2\n    ltu r2, r0, r1\n    mov r1, r0\n    jr r15\n"); }
+    if (needs[N_SUB_S]) {
+        say("N2:\n    sub r0, r1, r2\n    ltu r12, r1, r2\n    li r13, 63\n    sra r1, r1, r13\n    sra r2, r2, r13\n    sub r2, r1, r2\n    sub r2, r2, r12\n    mov r1, r0\n    jr r15\n");
+    }
+    if (needs[N_SUB_U]) { say("N3:\n    sub r0, r1, r2\n    ltu r12, r1, r2\n    sub r2, r11, r12\n    mov r1, r0\n    jr r15\n"); }
+    if (needs[N_MUL_S]) {
+        say("N4:\n    mulhu r12, r1, r2\n    li r0, 63\n    sra r13, r1, r0\n    and r13, r13, r2\n    sub r12, r12, r13\n    sra r13, r2, r0\n    and r13, r13, r1\n    sub r12, r12, r13\n");
+        say("    mul r1, r1, r2\n    mov r2, r12\n    jr r15\n");
+    }
+    if (needs[N_MUL_U]) { say("N5:\n    mulhu r12, r1, r2\n    mul r1, r1, r2\n    mov r2, r12\n    jr r15\n"); }
+    if (needs[N_DIV_S]) {
+        // Two negative numbers give one that is not, and only the lowest one divided by -1 looks negative in 64 bits.
+        say("N6:\n    divs r0, r1, r2\n    and r13, r1, r2\n    li r12, 63\n    sra r13, r13, r12\n    sra r2, r0, r12\n    li r12, -1\n    xor r13, r13, r12\n    and r2, r2, r13\n");
+        say("    mov r1, r0\n    jr r15\n");
+    }
+}
+
+// How far the number is above the lowest one, in r0 and r2, and how far the highest one is, in r4.
+void above_lowest() {
+    say("    li r12, 63\n    sra r13, r3, r12\n    sub r12, r11, r5\n    and r13, r13, r12\n    sub r4, r4, r3\n    sub r0, r1, r3\n    ltu r12, r1, r3\n    sub r2, r2, r13\n    sub r2, r2, r12\n");
+}
+
+void mode_routines() {
+    if (needs[N_WRAP]) {
+        // What is left of the distance after dividing by how many numbers there are. If it is below 0, the same is done with the distance turned over.
+        say("N7:\n");
+        above_lowest();
+        say("    li r5, 1\n    add r5, r4, r5\n    li r12, 63\n    sra r4, r2, r12\n    xor r0, r0, r4\n    xor r2, r2, r4\n    bnz r5, N7a\n    mov r2, r0\n    jmp N7d\n");
+        say("N7a:\n    bnz r2, N7b\n    remu r2, r0, r5\n    jmp N7d\nN7b:\n    remu r2, r2, r5\n    li r1, 64\n");
+        say("N7c:\n    li r13, 63\n    shr r12, r2, r13\n    shr r13, r0, r13\n    add r2, r2, r2\n    or r2, r2, r13\n    add r0, r0, r0\n    ltu r13, r2, r5\n    eq r13, r13, r11\n    or r13, r13, r12\n");
+        say("    sub r13, r11, r13\n    and r13, r13, r5\n    sub r2, r2, r13\n    li r13, -1\n    add r1, r1, r13\n    bnz r1, N7c\n");
+        say("N7d:\n    xor r2, r2, r4\n    and r5, r5, r4\n    add r2, r2, r5\n    add r1, r2, r3\n    jr r15\n");
+    }
+    if (needs[N_CLAMP]) {
+        say("N8:\n");
+        above_lowest();
+        say("    slt r12, r2, r11\n    bnz r12, N8a\n    bnz r2, N8b\n    ltu r12, r4, r0\n    bnz r12, N8b\n    jr r15\nN8a:\n    mov r1, r3\n    jr r15\nN8b:\n    add r1, r4, r3\n    jr r15\n");
+    }
+    if (needs[N_PANIC]) {
+        say("N9:\n");
+        above_lowest();
+        say("    bnz r2, N9a\n    ltu r12, r4, r0\n    bnz r12, N9a\n    jr r15\nN9a:\n    li r1, 1\n    li r12, 63\n    shl r1, r1, r12\n    jr r15\n");
+    }
+    if (needs[N_ASSERT]) {
+        say("N10:\n");
+        above_lowest();
+        say("    bnz r2, N10a\n    ltu r12, r4, r0\n    bnz r12, N10a\n    jr r15\nN10a:\n    li r1, 126\n    halt r1\n");
+    }
+}
+
+void memory_routines() {
+    if (needs[N_COPY]) {
+        say("N11:\n    li r4, 8\nN11a:\n    ltu r5, r3, r4\n    bnz r5, N11b\n    load64 r5, r2, 0\n    store64 r5, r1, 0\n    add r1, r1, r4\n    add r2, r2, r4\n    sub r3, r3, r4\n    jmp N11a\n");
+        say("N11b:\n    li r4, 1\n    bnz r3, N11c\n    jr r15\nN11c:\n    load8 r5, r2, 0\n    store8 r5, r1, 0\n    add r1, r1, r4\n    add r2, r2, r4\n    sub r3, r3, r4\n    jmp N11b\n");
+    }
+    if (needs[N_CLEAR]) {
+        say("N12:\n    li r4, 8\nN12a:\n    ltu r5, r3, r4\n    bnz r5, N12b\n    store64 r11, r1, 0\n    add r1, r1, r4\n    sub r3, r3, r4\n    jmp N12a\n");
+        say("N12b:\n    li r4, 1\n    bnz r3, N12c\n    jr r15\nN12c:\n    store8 r11, r1, 0\n    add r1, r1, r4\n    sub r3, r3, r4\n    jmp N12b\n");
+    }
+}

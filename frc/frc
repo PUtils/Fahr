@@ -1,12 +1,52 @@
 #!/bin/sh
-# frc, the Fahr compiler. So far it reads and checks a program, and says where its first mistake is.
+# frc, the Fahr compiler. So far it compiles the core of the language, and says where a program's first mistake is.
 #
-#   frc check FILE    checks FILE's names and types, and says nothing if they are right
-#   frc read FILE     checks only how FILE is written, for all of Fahr
-#   frc tree FILE     prints FILE's tree
-#   frc hol FILE      prints FILE as the definition in HOL4 has it
-case "$1" in check|read|tree|hol) ;; *) sed -n 's/^#   /usage: /p' "$0" >&2; exit 2 ;; esac
-[ $# -eq 2 ] && [ -f "$2" ] || { echo "frc: no such file: $2" >&2; exit 2; }
-exe=$(dirname "$0")/../build/frc
+#   frc build FILE [-o OUT]   makes a program from FILE
+#   frc check FILE            checks FILE's names, types and proofs, and says nothing if they are right
+#   frc asm FILE              prints FILE as nanoFahr assembly
+#   frc read FILE             checks only how FILE is written, for all of Fahr
+#   frc tree FILE             prints FILE's tree
+#   frc hol FILE              prints FILE as the definition in HOL4 has it
+#
+# build uses microFahr's assembler and runner. MFAHR is where they are, and otherwise they are looked for in microFahr/build next to this repository.
+here=$(dirname "$0")
+usage() { sed -n 's/^#   /usage: /p' "$0" >&2; exit 2; }
+case "$1" in build|check|asm|read|tree|hol) ;; *) usage ;; esac
+command=$1 file=$2
+out=$(basename "$file" .fahr)
+if [ "$command" = build ] && [ $# -eq 4 ] && [ "$3" = -o ]; then out=$4; elif [ $# -ne 2 ]; then usage; fi
+[ -f "$file" ] || { echo "frc: no such file: $file" >&2; exit 2; }
+exe=$here/../build/frc
 [ -x "$exe" ] || { echo "frc: not built yet: run python3 tests/check_frc.py" >&2; exit 2; }
-{ printf '%s\n%s\n' "$1" "$2"; cat "$2"; } | "$exe"
+ask() { { printf '%s\n%s\n' "$1" "$file"; cat "$file"; } | "$exe"; }
+[ "$command" = build ] || { ask "$command"; exit; }
+
+tools=${MFAHR:-$here/../../microFahr/build}
+[ -x "$tools/nfas" ] && [ -x "$tools/mfrun" ] || { echo "frc: microFahr's nfas and mfrun are not in $tools: build microFahr, or say where they are with MFAHR" >&2; exit 2; }
+dir=$(mktemp -d) || exit 2
+trap 'rm -rf "$dir"' EXIT
+ask asm > "$dir/a.nfahr" || { cat "$dir/a.nfahr" >&2; exit 1; }
+"$tools/nfas" "$dir/a.nfahr" -o "$dir/a.nfb" || exit 1
+runner=$tools/mfrun
+hosts=$(sed -n 's/^    host\(io\)\{0,1\} //p' "$dir/a.nfahr" | sort -un)
+for n in $hosts; do
+    case $n in
+        1|2) ;;
+        3|4|5) runner=${tools}/mfrun_window ;;
+        *) echo "frc: this program asks for capability $n, and the runner only offers 1 to 5" >&2; exit 1 ;;
+    esac
+done
+# A program is the runner, the bytecode, its length in 8 bytes with the low ones first, and a word that the runner looks for.
+n=$(wc -c < "$dir/a.nfb")
+{
+    cat "$runner" "$dir/a.nfb"
+    for i in 1 2 3 4 5 6 7 8; do
+        printf "\\$(printf '%03o' $((n % 256)))"
+        n=$((n / 256))
+    done
+    printf MFAHRBIN
+} > "$dir/out"
+chmod +x "$dir/out"
+# A new file, since macOS stops a program whose file was written over.
+rm -f "$out"
+mv "$dir/out" "$out"

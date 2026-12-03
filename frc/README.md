@@ -1,17 +1,21 @@
 <h1><img src="../docs/logo/fahr-mark.svg" alt="" height="32"> frc, the Fahr compiler</h1>
 
-**Status: begun, 2026-12-03. It reads all of Fahr, and checks [its core](#what-it-checks): names, types, and everything that has to be proved. It does not compile yet.**
+**Status: begun, 2026-12-03. It reads all of Fahr, and checks and compiles [its core](#what-it-checks). Life and the fire run.**
 
 frc is [written in microFahr](../docs/design.md#the-compiler-and-the-prover) and built with `mfc`, so it runs in nanoFahr's sandbox: a bug in it can read a program wrongly,
-but cannot touch anything else on the machine.
+but cannot touch anything else on the machine. What it makes is nanoFahr bytecode, which runs in the same sandbox.
 
 ```bash
 python3 tests/check_frc.py      # builds it, and tests it. mfc is looked for in ../microFahr/build, or where MFC says
+frc/frc build examples/life.fahr    # makes a program, ./life. -o says another name
 frc/frc check examples/life.fahr    # names, types and proofs
+frc/frc asm examples/life.fahr      # its nanoFahr assembly
 frc/frc read examples/life.fahr     # only how it is written
 frc/frc tree examples/life.fahr     # its tree
 frc/frc hol examples/life.fahr      # the program as the definition in HOL4 has it
 ```
+
+`frc build` takes microFahr's assembler and runner from `../microFahr/build`, or from where `MFAHR` says.
 
 ```
 a.fahr:1:16: error: this does not say what happens to a number that does not fit: write panic, clamp, modulo, assertive or wassertive in front of i64, or a range after it
@@ -60,6 +64,26 @@ Anything else is refused with "frc cannot compile this yet".
 | [`follow.mfahr`](follow.mfahr) | The same for statements, in the order they run |
 | [`hol.mfahr`](hol.mfahr) | Prints the program in the form of [the definition](../hol/fahrScript.sml), with what each comparison, index and cast works in |
 
+## The code it writes
+
+The registers, the calls and the way a program is packed are [`mfc`'s](https://github.com/PUtils/microFahr), so a Fahr program runs on the same runner.
+
+- **Where values are.** In a register a number is a whole word, and `Undefined` is the lowest one. In memory each type has its own size, and its own lowest number is
+  `Undefined`. A struct's fields are in the order they are written.
+- **Each step in its own mode,** as [the definition](../hol/fahrScript.sml) has it. Where frc proved that a number fits, there is no check. `panic` on `i64` is one
+  instruction of nanoFahr's. For `clamp`, `assertive`, and ranges that wrap, arithmetic on 64 bits gives the exact result in 128, and a routine puts that in the type.
+- **No check on an index or a divisor,** since each is proved. If frc were wrong there, the program could read or write another of its own variables, and not leave the sandbox.
+- **The stack is as large as it has to be,** worked out from the calls, since there is no recursion yet.
+- **Not decided yet:** a `wassertive` number wraps and says nothing, and an `assertive` one that does not fit ends the program with code 126, saying nothing.
+- **Not yet:** `&&`, `^`, `||`, `~` and shifts, which the definition does not have yet either, `implies` and `iff`, a `main` with parameters, and lending a host a
+  `bool` to edit.
+
+| File | What it does |
+|---|---|
+| [`emit.mfahr`](emit.mfahr) | Single instructions, where things are in memory, and the routines that some operations call |
+| [`gen.mfahr`](gen.mfahr) | Expressions, places and calls |
+| [`code.mfahr`](code.mfahr) | Statements, functions and the whole program. It is gone through twice: first to see how much room everything takes, then to write it |
+
 ## How it is tested
 
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
@@ -75,6 +99,11 @@ definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) h
 refuses a statement, it is taken out, until frc takes the program. The program is then run by the definition, as [`run_hol.py`](../tests/run_hol.py) has it in Python, with values at the
 ends of their types, and must never do what the definition has no meaning for. This is a test and not a proof.
 
+**The code does what the definition says.** [`check_code.py`](../tests/check_code.py) compiles each operation, cast and comparison, in each mode, on each integer type and on
+ranges, and runs it with numbers at the ends of the types and past them. It does the same with the made-up programs, which print what their functions give back and what is in
+their variables, and with [`structs.fahr`](../tests/structs.fahr). All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
+have to be what `mfc` makes of them. These are tests and not proofs, and nothing relates the code to the definition in HOL4 yet.
+
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.
 
@@ -84,4 +113,5 @@ A million bytes of source, 262,143 tokens and 65,535 different names. A file tha
 
 ## What comes next
 
-1. nanoFahr bytecode, until Life and the fire run, and give what [the definition in HOL4](../hol/README.md) gives.
+1. `fahr.config`, contracts, and recursion where it allows it.
+2. The rest of the language: `f64`, bits, `enum` and `match`, strings, pointers, `gc`, modules. Each needs its meaning in [the definition](../hol/README.md) first.

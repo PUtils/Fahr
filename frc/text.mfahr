@@ -31,6 +31,12 @@ void flush() {
 }
 
 void put(u8 c) {
+    if (mute) { ret; }
+    // An error is one line, and what comes after it is of no use.
+    if (failed) {
+        if (told) { ret; }
+        if (c == '\n') { told = true; }
+    }
     if (out_len >= 65536) { flush(); }
     if (out_len < 65536) {
         out[out_len] = c;
@@ -78,6 +84,7 @@ void say_source(i64 in 0..SRC1 from, i64 in 0..SRC1 end) {
 bool error_at(i64 in 0..SRC1 at) {
     if (failed) { ret false; }
     failed = true;
+    mute = false;
     out_len = 0;                        // what was being printed is not whole
     i64 in 1..(SRC + 2) line = 1;
     i64 in 0..SRC1 start = 0;

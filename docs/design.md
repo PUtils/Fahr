@@ -1,6 +1,6 @@
 <h1><img src="logo/fahr-mark.svg" alt="" height="32"> Fahr</h1>
 
-**Status: designed, 2026-12-03. [The compiler](../frc/README.md) reads and checks Fahr's core, and does not compile it yet.** This page is what is decided about Fahr: its syntax, what it means, its library and its tools. The shape of a
+**Status: designed, 2026-12-03. [The compiler](../frc/README.md) compiles Fahr's core, and not yet the rest.** This page is what is decided about Fahr: its syntax, what it means, its library and its tools. The shape of a
 program is in [the grammar](grammar.md), and [the core's meaning](../hol) is being defined in HOL4. A few questions are [still open](#what-is-still-open).
 
 Links to nanoFahr go to its `main` branch. Links to microFahr's proof work go to its `pr1nted/prover-in-mfc` branch, where it is.
@@ -1892,6 +1892,7 @@ The language was decided from 2026-11-22 to 2026-12-03. These are left, and none
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
 | **Which sort methods have no stable version,** if any | [Sort](#sort) |
 | **How `hot` functions are proved** | [Language](#language) |
+| **Where a `wassertive` warning goes,** and what an `assertive` stop says. A host call for messages is needed. Until then the first says nothing, and the second ends the program with code 126 | [Overflow modes](#overflow-modes) |
 
 ## Order
 
@@ -1905,4 +1906,4 @@ The language was decided from 2026-11-22 to 2026-12-03. These are left, and none
 5. **Memory:** decided, see [memory](#memory). The measurements fahr-memory.md lists first are made, with `mfc`
    programs as the workload.
 6. **The first compiler,** [`frc` in microFahr](#the-compiler-and-the-prover), is built on the core, and Life and the
-   fire compile as Fahr.
+   fire compile as Fahr. Done 2026-12-03.
