@@ -31,6 +31,11 @@ void flush() {
 }
 
 void put(u8 c) {
+    if (held) { write_held(); }
+    raw_put(c);
+}
+
+void raw_put(u8 c) {
     if (mute) { ret; }
     // An error is one line, and what comes after it is of no use.
     if (failed) {
@@ -119,6 +124,7 @@ bool error_at(i64 in 0..SRC1 at) {
     if (failed) { ret false; }
     failed = true;
     mute = false;
+    held = false;
     out_len = 0;                        // what was being printed is not whole
     say_place(at);
     say(": error: ");

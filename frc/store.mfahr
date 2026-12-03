@@ -22,6 +22,8 @@
 @HIGH (2305843009213693952)
 @LONG (1073741824)  // the longest array
 @MEM (1073741824)   // bytes of memory a program can have, and the numbers of labels in its code
+@NUMBERS (64)       // numbers in one function that could be kept in a register
+@WEIGHT (1000000000)
 @CONSTS (16384)     // numbers too large for an instruction
 
 // What a type is
@@ -295,6 +297,7 @@ global {
     i64 in 0..CONSTS consts;
     i64 in 0..NODES[CONSTS] text_node;
     i64 in 0..CONSTS texts;
+    i64 in 0..MEM[CONSTS] text_at;
     i64 in 0..MEM text_end;
     i64 in 0..MEM text_start;
     i64 in 0..MEM labels;
@@ -304,9 +307,54 @@ global {
     i64 in 0..MEM frame_used;
     i64 in 0..MEM[DEEP] open_label;
 
+    // What is in registers for all of a function: variables that loops use most, numbers, and addresses. A register is given as its number + 1, and 0 is none.
+    i64 in 0..17[SYMS] sym_reg;
+    i64 in 0..WEIGHT[SYMS] sym_used;    // how often a variable is read or written, with each loop counting as 8 turns
+    bool[SYMS] sym_leaf;                // the function calls nothing, so r15 stays as it is
+    i64 in LOW..HIGH[NUMBERS] num_value;
+    i64 in 0..WEIGHT[NUMBERS] num_used;
+    i64 in 0..17[NUMBERS] num_reg;
+    i64 in 0..NUMBERS nums;
+    i64 in 0..17[SYMS * 8] fn_num_reg;  // the numbers that each function keeps
+    i64 in LOW..HIGH[SYMS * 8] fn_num;
+    i64 in 0..17[SYMS * 2] fn_keeper;
+    bool[16] touched;                   // a register is written for something that does not last
+    i64 in 0..WEIGHT used_by;           // what one use counts here
+    i64 in 0..WEIGHT call_weight;
+    bool calls_out;
+    i64 in 0..17[DEEP] temp_in;         // the register a value is in, if that is not its own
+    i64 in 0..WEIGHT[DEEP] open_used;
+    i64 in 0..SYMS last_local;          // of the function being written
+    i64 in 0..SYMS[SYMS] sym_last;      // a function's last local
+    bool held_spoils;                   // whether its register was already written for something that does not last
+
+    // Addresses worth keeping: each a sum of variables times numbers, in a register of its own
+    i64 in 0..17[2] keeper_reg;
+    i64 in 0..WEIGHT[2] keeper_used;
+    i64 in 0..5[2] keeper_terms;        // 0 is nothing kept
+    i64 in 0..SYMS[8] keeper_sym;
+    i64 in LOW..HIGH[8] keeper_by;
+    i64 in 0..2 next_keeper;
+
+    // The last instruction, which is not written yet, as what it gives may be better off in another register
+    bool held;
+    u8[8] held_name;
+    i64 in 0..9 held_len;
+    u8 held_form;                       // how many registers it has, or 4 for one and a number, and 5 for two and a number
+    i64 in 0..16 held_a;
+    i64 in 0..16 held_b;
+    i64 in 0..16 held_c;
+    i64 in LOW..HIGH held_number;
+
+    u8[NODES] fit_made;                 // whether what an operator gives is proved to fit: 1 it is, 2 it is not
+    u8[NODES] fit_put;                  // the same for putting a value where it goes
+    bool term_strict;                   // only sums that are worked out with nothing going past the ends
+
     // The place being worked with: a variable, or part of one
     u8 pl_kind;
-    i64 in 0..MEM pl_off;
+    i64 in LOW..HIGH pl_off;
+    bool pl_sum;                        // its indexes are a sum of variables, in term_sym
+    i64 in 0..SYMS pl_sym;
     i64 in 0..MEM pl_slot;              // where the address is, if it is far
     i64 in 0..TYPES pl_type;
     bool pl_moves;                      // an index is not known yet

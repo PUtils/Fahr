@@ -15,12 +15,16 @@ void open_code(i64 in 0..NODES after, u8 what, i64 in 0..NODES n, i64 in 0..MEM 
     open_up(after, what, 0);
     open_node_of[deep] = n;
     open_label[deep] = l;
+    open_used[deep] = used_by;
 }
 
+// The function is over, so what is written here spoils nothing.
 void leave_function() {
-    mem("load64", RA, SP, 0);
+    bool was = touched[SA];
+    if (not sym_leaf[fn]) { mem("load64", RA, SP, 0); }
     li(SA, sym_size[fn]);
     op3("add", SP, SP, SA);
+    touched[SA] = was;
     say("    jr r15\n");
 }
 
@@ -32,7 +36,7 @@ void give_back(i64 in 0..DEEP temp) {
         if (sym_size[fn] >= 8) { mem("load64", 1, SP, sym_size[fn] - 8); } else { mem("load64", 1, SP, 0); }
         copy_bytes(bytes_of(t));
     } else {
-        move(0, taken(temp, SA));
+        keep_in(0, taken(temp, SA));
     }
     leave_function();
 }
@@ -42,10 +46,12 @@ i64 in 0..NODES code_handler(i64 in 0..NODES h, i64 in 0..NODES after, i64 in 0.
     if (h == 0) { ret 0; }
     i64 in 0..MEM end = new_label();
     constant_to(3, UNDEF);
-    op3("eq", 3, 3, taken(temp, SA));
-    jump_if_not(3, end);
+    op3("xor", 3, 3, taken(temp, SA));
+    jump_if(3, end);
     if (sort_of(h) == K_SKIP) {
+        bool was = touched[0];
         constant_to(0, UNDEF);
+        touched[0] = was;
         leave_function();
         put_label(end);
         ret 0;
@@ -70,7 +76,7 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     i64 in 0..DEEP temp = 0;
     if (is_big(t)) { temp = 1; }
     evaluate(value, t, temp);
-    do_store(name, 0, temp);
+    do_store(name, 0, temp, fit_put[value] == 1);
     ret code_handler(node_next[value], after, temp);
 }
 
@@ -99,19 +105,28 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
             ret 0;
         }
         evaluate(value, t, temp);
-        do_store(place, 0, temp);
+        do_store(place, 0, temp, fit_put[value] == 1);
         ret code_handler(node_next[value], after, temp);
     }
     bool up = sort_of(a) == K_UP or sort_of(b) == K_UP;
+    // The indexes are in the first value, if they are not a sum.
     look_at(place);
-    reach(0);
-    i64 in 0..16 r = into(temp, SA);
-    if (pl_word) { mem("load64", r, pl_base, pl_off); } else { load(pl_type, r, pl_base, pl_off); }
-    i64 in 0..16 one = into(above(temp), SB);
-    li(one, 1);
+    if (pl_word) {
+        do_load(place, temp);
+    } else {
+        if (pl_sum) { reach(temp); } else { reach(0); }
+        i64 in 0..16 r = into(temp, SA);
+        load(pl_type, r, pl_base, pl_off);
+        hold(temp, r);
+    }
+    i64 in 0..16 home = into(above(temp), SB);
+    i64 in 0..16 one = number_in(1, home);
+    if (one != home) { is_in(above(temp), one); }
     i64 in 0..TYPES way = on_the_way(t);
-    if (up) { operate(K_PLUS, temp, way, true, 0, false, 0, false); } else { operate(K_MINUS, temp, way, true, 0, false, 0, false); }
-    do_store(place, 0, temp);
+    bool fits = fit_made[place] == 1;
+    if (up) { operate(K_PLUS, temp, way, true, 0, false, 0, false, fits); } else { operate(K_MINUS, temp, way, true, 0, false, 0, false, fits); }
+    if (not fits or fit_put[place] != 1) { put_word(temp, ty_int[t], t); }
+    do_store(place, 0, temp, fits);
     ret 0;
 }
 
@@ -131,8 +146,7 @@ void code_return(i64 in 0..NODES n) {
             if (sort_of(p) == K_LPAREN) {
                 i64 in 0..MEM other = new_label();
                 p = node_next[p];
-                evaluate(p, t_bool, 0);
-                jump_if_not(taken(0, SA), other);
+                jump_on(p, false, other);
                 p = node_next[node_next[p]];
                 evaluate(p, t, 0);
                 give_back(0);
@@ -198,8 +212,7 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         i64 in 0..NODES other = kid(n, 6);
         i64 in 0..MEM past = new_label();
         i64 in 0..MEM end = new_label();
-        evaluate(cond, t_bool, 0);
-        jump_if_not(taken(0, SA), past);
+        jump_on(cond, false, past);
         if (other != 0) {
             open_code(after, X_END, 0, end);
             open_code(other, X_THEN, 0, past);
@@ -221,13 +234,11 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         i64 in 0..MEM again = new_label();
         i64 in 0..MEM end = new_label();
         i64 in 0..NODES cond = loop_part(l, 1);
-        if (cond != 0) {
-            // The condition is at the end of the loop, so that each turn jumps once. The first time, it is here too.
-            evaluate(cond, t_bool, 0);
-            jump_if_not(taken(0, SA), end);
-        }
+        // The condition is at the end of the loop, so that each turn jumps once. The first time, it is here too.
+        if (cond != 0) { jump_on(cond, false, end); }
         put_label(body);
         open_code(after, X_LOOP, l, body);
+        if (used_by < WEIGHT / 8) { used_by = used_by * 8; }
         if (again != plus(body, 1) or end != plus(body, 2)) { too_big("labels"); }
         ret node_next[node_child[last_kid(l)]];
     }
@@ -269,29 +280,45 @@ i64 in 0..NODES code_close() {
             i64 in 0..NODES ignored = code_simple(last, 0);
             if (ignored != 0) { not_yet(last, "else inside for"); }
         }
-        if (cond != 0) {
-            evaluate(cond, t_bool, 0);
-            jump_if(taken(0, SA), at);
-        } else {
-            jump(at);
-        }
+        if (cond != 0) { jump_on(cond, true, at); } else { jump(at); }
+        used_by = open_used[d];
         put_label(plus(at, 2));
     }
     ret after;
 }
 
-void write_function(i64 in 0..SYMS s) {
-    fn = s;
+// Writes the body of fn with the registers it has been given.
+void write_body() {
+    i64 in 0..SYMS s = fn;
     deep = 0;
     temps = 0;
+    used_by = 1;
+    call_weight = 0;
+    calls_out = false;
+    forget_kept();
+    for (i64 i = 0; i < 16; i++) {
+        touched[i] = false;
+        temp_in[i] = 0;
+    }
+    last_local = sym_last[s];
+    for (i64 v = sym_locals[s]; v < SYMS; v++) {
+        if (v > last_local) { break; }
+        sym_used[v] = 0;
+    }
+    for (i64 i = 0; i < NUMBERS; i++) { num_used[i] = 0; }
+    keeper_used[0] = 0;
+    keeper_used[1] = 0;
+    next_keeper = 0;
     frame_used = 8 + sym_temps[s] * 8;
     say("\nF");
     say_value(s);
     say(": ; ");
     say_name(sym_name[s]);
-    say("\n    li r12, ");
-    say_value(sym_size[s]);
-    say("\n    sub r14, r14, r12\n    store64 r15, r14, 0\n");
+    put('\n');
+    li(SA, sym_size[s]);
+    op3("sub", SP, SP, SA);
+    if (not sym_leaf[s]) { mem("store64", RA, SP, 0); }
+    touched[SA] = false;
     i64 in 0..SYMS v = sym_locals[s];
     i64 in 0..MEM word = 1;
     if (is_big(sym_type[s])) { word = 2; }
@@ -304,11 +331,17 @@ void write_function(i64 in 0..SYMS s) {
         sym_far[v] = part_pass[p] != P_COPY or is_big(t);
         if (not sym_far[v] and sym_lent[v]) {
             mem("load64", 1, SP, sym_slot[v]);
-            store(t, 1, SP, sym_slot[v]);
+            store(t, 1, SP, sym_slot[v], false);
+        }
+        if (sym_reg[v] != 0) {
+            i64 in 0..16 r = reg_of(sym_reg[v]);
+            mem("load64", r, SP, sym_slot[v]);
+            touched[r] = false;
         }
         word = plus(word, words_of(p, false));
         if (v < SYMS - 1) { v = v + 1; }
     }
+    load_numbers();
     i64 in 0..NODES n = node_next[node_child[last_kid(sym_node[s])]];
     while (not failed) {
         if (n == 0 or sort_of(n) == K_RBRACE) {
@@ -320,11 +353,138 @@ void write_function(i64 in 0..SYMS s) {
     }
     if (sym_type[s] == t_void) { leave_function(); }
     if (mute) {
-        // The first time there was no room for values yet.
         sym_temps[s] = temps;
-        sym_size[s] = plus(plus(frame_used, temps * 8), times(word, 8));
+        sym_size[s] = plus(plus(frame_used, 0), times(word, 8));
         if (failed) { mute = false; }
     }
+}
+
+// Gives registers to what is used most, out of those that are free: not[r] says that r is not. A variable saves a load or a store each time, and costs two at each call.
+// A number saves one instruction, and an address as many as it takes.
+void give_registers(read bool[16] not_free) {
+    i64 in 0..SYMS s = fn;
+    bool[16] gone = not_free;
+    for (i64 v = sym_locals[s]; v < SYMS; v++) {
+        if (v > last_local) { break; }
+        sym_reg[v] = 0;
+    }
+    for (i64 i = 0; i < NUMBERS; i++) { num_reg[i] = 0; }
+    keeper_reg[0] = 0;
+    keeper_reg[1] = 0;
+    i64 in 0..9 given = 0;              // numbers
+    for (i64 r = 0; r < 16; r++) {
+        if (not gone[r] and r != ZR and r != SP and r != RA) {
+            i64 in LOW..HIGH best = 1;
+            u8 kind = 0;
+            i64 in 0..SYMS which_sym = 0;
+            i64 in 0..NUMBERS which = 0;
+            for (i64 v = sym_locals[s]; v < SYMS; v++) {
+                if (v > last_local) { break; }
+                if (sym_reg[v] == 0 and (sym_far[v] or not sym_lent[v] and not is_big(sym_type[v]))) {
+                    i64 in LOW..HIGH saves = sym_used[v] - call_weight * 2 - 1;
+                    if (sym_far[v]) { saves = sym_used[v] - call_weight - 1; }
+                    if (saves > best) {
+                        best = saves;
+                        kind = 1;
+                        which_sym = v;
+                    }
+                }
+            }
+            for (i64 i = 0; i < NUMBERS; i++) {
+                if (i >= nums) { break; }
+                i64 in LOW..HIGH saves = num_used[i] - call_weight - 1;
+                if (num_reg[i] == 0 and given < 8 and saves > best) {
+                    best = saves;
+                    kind = 2;
+                    which = i;
+                }
+            }
+            for (i64 k = 0; k < 2; k++) {
+                if (keeper_reg[k] == 0 and keeper_used[k] > best) {
+                    best = keeper_used[k];
+                    kind = 3;
+                    which = k;
+                }
+            }
+            if (kind == 1) { sym_reg[which_sym] = r + 1; }
+            if (kind == 2) {
+                num_reg[which] = r + 1;
+                if (given < 8) { given = given + 1; }
+            }
+            if (kind == 3 and which < 2) { keeper_reg[which] = r + 1; }
+        }
+    }
+}
+
+// Goes through fn until what is in registers is settled: the code for it changes with them, and then so do the registers that are free.
+void plan_function() {
+    bool[16] not_free = 0;
+    i64 in 0..SYMS s = fn;
+    nums = 0;
+    keeper_reg[0] = 0;
+    keeper_reg[1] = 0;
+    sym_leaf[s] = false;
+    write_body();
+    for (i64 i = 0; i < 16; i++) { not_free[i] = touched[i]; }
+    for (i64 round = 0; round < 20; round++) {
+        if (failed) { ret; }
+        sym_leaf[s] = not calls_out;
+        give_registers(not_free);
+        write_body();
+        bool spoilt = false;
+        for (i64 r = 0; r < 16; r++) {
+            if (touched[r] and in_use(r)) { spoilt = true; }
+        }
+        if (not spoilt and round >= 4) { break; }
+        for (i64 r = 0; r < 16; r++) {
+            // In the first rounds a register can become free again, and later only the other way round, so that it ends.
+            if (round < 4) { not_free[r] = touched[r]; }
+            if (touched[r]) { not_free[r] = true; }
+        }
+        if (round == 19) { too_big("no way found to give registers to a function"); }
+    }
+    for (i64 i = 0; i < 8; i++) { fn_num_reg[s * 8 + i] = 0; }
+    i64 in 0..9 at = 0;
+    for (i64 i = 0; i < NUMBERS; i++) {
+        if (num_reg[i] != 0 and at < 8) {
+            fn_num_reg[s * 8 + at] = num_reg[i];
+            fn_num[s * 8 + at] = num_value[i];
+            at = at + 1;
+        }
+    }
+    fn_keeper[s * 2] = keeper_reg[0];
+    fn_keeper[s * 2 + 1] = keeper_reg[1];
+}
+
+bool in_use(i64 in 0..16 r) {
+    for (i64 v = sym_locals[fn]; v < SYMS; v++) {
+        if (v > last_local) { break; }
+        if (sym_reg[v] == r + 1) { ret true; }
+    }
+    for (i64 i = 0; i < NUMBERS; i++) {
+        if (i >= nums) { break; }
+        if (num_reg[i] == r + 1) { ret true; }
+    }
+    ret keeper_reg[0] == r + 1 or keeper_reg[1] == r + 1;
+}
+
+void write_function(i64 in 0..SYMS s) {
+    fn = s;
+    if (mute) {
+        plan_function();
+        ret;
+    }
+    nums = 0;
+    for (i64 i = 0; i < 8; i++) {
+        if (fn_num_reg[s * 8 + i] != 0) {
+            num_value[nums] = fn_num[s * 8 + i];
+            num_reg[nums] = fn_num_reg[s * 8 + i];
+            if (nums < NUMBERS - 1) { nums = nums + 1; }
+        }
+    }
+    keeper_reg[0] = fn_keeper[s * 2];
+    keeper_reg[1] = fn_keeper[s * 2 + 1];
+    write_body();
 }
 
 // What each function needs on the stack. They come after those that they call.
@@ -345,10 +505,8 @@ void find_needs() {
 
 void write_functions() {
     i64 in 0..SYMS end = globals_end;
-    consts = 0;
-    texts = 0;
-    text_end = 0;
     labels = 0;
+    for (i64 i = 0; i < 16; i++) { needs[i] = false; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= end or failed) { break; }
         if (sym_kind[s] == S_FUNCTION) { write_function(s); }
@@ -364,7 +522,7 @@ void start_globals() {
             bool nothing = node_type[first] == t_number and node_known[first] and node_value[first] == 0 or sort_of(first) == K_FALSE;
             if (not nothing) {
                 evaluate(first, sym_type[s], 0);
-                store(sym_type[s], taken(0, SA), ZR, sym_slot[s]);
+                store(sym_type[s], taken(0, SA), ZR, sym_slot[s], false);
             }
         }
     }
@@ -404,6 +562,8 @@ void write_program(i64 in 0..NODES root) {
     if (failed) { ret; }
     mute = true;
     write_functions();
+    nums = 0;
+    for (i64 i = 0; i < 16; i++) { temp_in[i] = 0; }
     start_globals();
     end_undefined(main_is);
     if (failed) { ret; }
@@ -424,6 +584,7 @@ void write_program(i64 in 0..NODES root) {
     i64 in 0..CONSTS numbers = consts;
     i64 in 0..CONSTS all_texts = texts;
     mute = false;
+    held = false;
 
     say("; ");
     for (i64 i = 0; i < 256; i++) {
@@ -449,6 +610,7 @@ void write_program(i64 in 0..NODES root) {
     say_value(top);
     put('\n');
     frame_used = 8;
+    nums = 0;
     start_globals();
     if (main_is != 0) {
         say("    jal r15, F");

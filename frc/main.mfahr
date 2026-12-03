@@ -96,6 +96,7 @@ i64 main() {
             if (command == 'a' and not failed) { write_program(root); }
         }
     }
+    if (held) { write_held(); }
     flush();
     if (failed) { ret 1; }
     ret 0;

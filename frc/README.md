@@ -97,6 +97,11 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **Each step in its own mode,** as [the definition](../hol/fahrScript.sml) has it. Where frc proved that a number fits, there is no check. `panic` on `i64` is one
   instruction of nanoFahr's. For `clamp`, `assertive`, and ranges that wrap, arithmetic on 64 bits gives the exact result in 128, and a routine puts that in the type.
 - **No check on an index or a divisor,** since each is proved. If frc were wrong there, the program could read or write another of its own variables, and not leave the sandbox.
+- **Variables and numbers in registers.** The variables, numbers and addresses that a function uses most are kept in the registers it has no other use for. A use in a loop counts as
+  8, and in a loop inside it as 64. frc goes through each function until what is kept and what is free agree. Around a call, what is kept is put away.
+- **Sums.** Arithmetic on variables where nothing can go past the ends is only a sum, so `((y + 1) * 2 + row - 2) * 1280` is `y * 2560 + row * 1280`. The numbers in an index, as in
+  `heat[y + 1][x - 1]`, go into the instruction that reads it, so five neighbours need one address.
+- **Comparisons** and the jumps after them are one or two instructions, as `x <= 5` is `x < 6`.
 - **The stack is as large as it has to be,** worked out from the calls, and from how deep recursion can go.
 - **Not decided yet:** a `wassertive` number wraps and says nothing, and an `assertive` one that does not fit ends the program with code 126, saying nothing.
 - **Not yet:** `&&`, `^`, `||`, `~` and shifts, which the definition does not have yet either, `implies` and `iff`, a `main` with parameters, and lending a host a
@@ -113,7 +118,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types and 57 about proofs, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types and 63 about proofs, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -125,7 +130,7 @@ ends of their types, and must never do what the definition has no meaning for. T
 
 **The code does what the definition says.** [`check_code.py`](../tests/check_code.py) compiles each operation, cast and comparison, in each mode, on each integer type and on
 ranges, and runs it with numbers at the ends of the types and past them. It does the same with the made-up programs, which print what their functions give back and what is in
-their variables, and with [`structs.fahr`](../tests/structs.fahr). All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
+their variables, and with [`structs.fahr`](../tests/structs.fahr) and [`kept.fahr`](../tests/kept.fahr), about what is kept in registers. All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
 have to be what `mfc` makes of them. These are tests and not proofs, and nothing relates the code to the definition in HOL4 yet.
 
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
@@ -134,6 +139,18 @@ what microFahr takes and refuse what it refuses, but for a list of differences t
 ## Limits
 
 A million bytes of source, 262,143 tokens and 65,535 different names. A file that is larger is refused, and says so.
+
+## How fast it is
+
+60 frames of [the fire](../examples/fire.fahr), 320 by 200, without its window, in processor time on an M1 Pro, 2026-12-03:
+
+| | nanoFahr's first interpreter | Its [prepared interpreter](https://github.com/PUtils/nanoFahr/blob/main/docs/design/speed.md) |
+|---|---|---|
+| `mfc` | 24.6 s | 6.7 s |
+| frc before it kept anything in registers | 17.7 s | |
+| frc | 5.6 s | 0.66 s |
+
+The last is 11 ms a frame. microFahr's runner has to be built with the prepared interpreter, which nanoFahr has had since 2026-11-25.
 
 ## What comes next
 

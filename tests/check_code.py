@@ -3,7 +3,7 @@
 
 - Each operation, cast and comparison, in each mode, on each integer type and on some ranges, with numbers at the ends of the types and past them.
 - The programs that check_proofs.py makes up, each printing what its functions give back and what is in its variables.
-- tests/structs.fahr, with structs, arrays and texts going everywhere they can.
+- tests/structs.fahr, with structs, arrays and texts going everywhere they can, and tests/kept.fahr, about what is kept in registers.
 - tests/recursion.fahr checks itself, and ends with Undefined.
 - Life, the fire and tests/shared.fahr have to give what microFahr's compiler makes of the same source, and tests/own.fahr checks itself.
 
@@ -25,6 +25,8 @@ import run_hol
 ROOT = check_frc.ROOT
 sys.path.insert(0, os.path.join(ROOT, "hol"))
 TOOLS = os.environ.get("MFAHR", os.path.join(ROOT, "..", "microFahr", "build"))
+
+LIMIT = int(os.environ.get("LIMIT", "60"))      # seconds for one program
 
 # Prints a number as 9 bytes: whether it is one, and its low 64 bits.
 SHOW = """host void print(read panic u8[] text) = 1;
@@ -66,7 +68,7 @@ def run_code(src, options=""):
             f.write(data + code + len(code).to_bytes(8, "little") + b"MFAHRBIN")
         os.chmod(path, 0o755)
         try:
-            r = subprocess.run([path], capture_output=True, timeout=60, check=False)
+            r = subprocess.run([path], capture_output=True, timeout=LIMIT, check=False)
         except subprocess.TimeoutExpired:
             return None, b"", "it does not end"
     return r.returncode, r.stdout, r.stderr.decode(errors="replace")
@@ -241,12 +243,13 @@ def programs():
         code, _, said = run_code(f.read())
     if code != 0:
         wrong.append(f"tests/own.fahr: its check number {code} fails. {said}")
-    with open(os.path.join(ROOT, "tests", "structs.fahr"), encoding="utf8") as f:
-        src = f.read()
-    status, hol = check_frc.run("hol", "structs.fahr", src)
-    end, differs = (hol, True) if status else compare(src, hol)
-    if differs:
-        wrong.append(f"tests/structs.fahr: {end}")
+    for name in ("structs.fahr", "kept.fahr"):
+        with open(os.path.join(ROOT, "tests", name), encoding="utf8") as f:
+            src = f.read()
+        status, hol = check_frc.run("hol", name, src)
+        end, differs = (hol, True) if status else compare(src, hol)
+        if differs:
+            wrong.append(f"tests/{name}: {end}")
     with open(os.path.join(ROOT, "tests", "recursion.fahr"), encoding="utf8") as f:
         code, out, said = run_code(f.read(), "r2u70")
     if (code, out) != (70, b"Undefined\n"):

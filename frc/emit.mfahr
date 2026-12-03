@@ -35,50 +35,103 @@ void say_reg(i64 in 0..16 r) {
     }
 }
 
-void op3(read u8[] name, i64 in 0..16 a, i64 in 0..16 b, i64 in 0..16 c) {
-    say("    ");
-    say(name);
-    put(' ');
-    say_reg(a);
-    say(", ");
-    say_reg(b);
-    say(", ");
-    say_reg(c);
-    put('\n');
+// An instruction is held back until the next thing is written.
+
+void hold_back(read u8[] name, u8 form, i64 in 0..16 a, i64 in 0..16 b, i64 in 0..16 c, i64 in LOW..HIGH number) {
+    if (held) { write_held(); }
+    if (mute and failed) { ret; }
+    held = true;
+    held_len = 0;
+    for (i64 i = 0; i < 8; i++) {
+        if (i < name.len) {
+            held_name[i] = name[i];
+            held_len = i + 1;
+        }
+    }
+    held_form = form;
+    held_a = a;
+    held_b = b;
+    held_c = c;
+    held_number = number;
+    held_spoils = touched[a];
+    if (held_name[0] != 's' or form != 5) { touched[a] = true; }
 }
 
-void op2(read u8[] name, i64 in 0..16 a, i64 in 0..16 b) {
-    say("    ");
-    say(name);
-    put(' ');
-    say_reg(a);
-    say(", ");
-    say_reg(b);
-    put('\n');
+void raw_reg(i64 in 0..16 r) {
+    raw_put('r');
+    if (r >= 10) {
+        raw_put('1');
+        raw_put((38 + r) as u8);
+    } else {
+        raw_put((48 + r) as u8);
+    }
 }
+
+void raw_number(i64 in LOW..HIGH v) {
+    i64 in 0..2305843009213693953 left = 0;
+    u8[20] digits = 0;
+    bool started = false;
+    if (v < 0) {
+        raw_put('-');
+        left = 0 - v;
+    } else {
+        left = v;
+    }
+    for (i64 i = 19; i >= 0; i--) {
+        digits[i] = (48 + left % 10) as u8;
+        left = left / 10;
+    }
+    for (i64 i = 0; i < 20; i++) {
+        if (digits[i] != '0' or i == 19) { started = true; }
+        if (started) { raw_put(digits[i]); }
+    }
+}
+
+void write_held() {
+    held = false;
+    if (mute) { ret; }
+    for (i64 i = 0; i < 4; i++) { raw_put(' '); }
+    for (i64 i = 0; i < 8; i++) {
+        if (i < held_len) { raw_put(held_name[i]); }
+    }
+    raw_put(' ');
+    raw_reg(held_a);
+    if (held_form != 4 and held_form >= 2) {
+        raw_put(',');
+        raw_put(' ');
+        raw_reg(held_b);
+    }
+    if (held_form == 3) {
+        raw_put(',');
+        raw_put(' ');
+        raw_reg(held_c);
+    }
+    if (held_form >= 4) {
+        raw_put(',');
+        raw_put(' ');
+        raw_number(held_number);
+    }
+    raw_put('\n');
+}
+
+void op3(read u8[] name, i64 in 0..16 a, i64 in 0..16 b, i64 in 0..16 c) { hold_back(name, 3, a, b, c, 0); }
+
+void op2(read u8[] name, i64 in 0..16 a, i64 in 0..16 b) { hold_back(name, 2, a, b, 0, 0); }
 
 void move(i64 in 0..16 a, i64 in 0..16 b) {
     if (a != b) { op2("mov", a, b); }
 }
 
-void li(i64 in 0..16 r, i64 in LOW..HIGH v) {
-    say("    li ");
-    say_reg(r);
-    say(", ");
-    say_value(v);
-    put('\n');
-}
+void li(i64 in 0..16 r, i64 in LOW..HIGH v) { hold_back("li", 4, r, 0, 0, v); }
 
-void mem(read u8[] name, i64 in 0..16 a, i64 in 0..16 b, i64 in LOW..HIGH off) {
-    say("    ");
-    say(name);
-    put(' ');
-    say_reg(a);
-    say(", ");
-    say_reg(b);
-    say(", ");
-    say_value(off);
-    put('\n');
+void mem(read u8[] name, i64 in 0..16 a, i64 in 0..16 b, i64 in LOW..HIGH off) { hold_back(name, 5, a, b, 0, off); }
+
+// The same for a register that is kept for all of the function, so that writing it spoils nothing.
+void keep_in(i64 in 0..16 r, i64 in 0..16 from) {
+    if (r == from) { ret; }
+    bool was = touched[r];
+    op2("mov", r, from);
+    touched[r] = was;
 }
 
 i64 in 0..MEM new_label() {
@@ -92,6 +145,7 @@ void say_label(i64 in 0..MEM l) {
 }
 
 void put_label(i64 in 0..MEM l) {
+    forget_kept();
     say_label(l);
     say(":\n");
 }
@@ -117,6 +171,10 @@ void jump_if_not(i64 in 0..16 r, i64 in 0..MEM l) {
 
 void call_routine(i64 in 0..16 which) {
     needs[which] = true;
+    calls_out = true;
+    for (i64 i = 0; i < 6; i++) { touched[i] = true; }
+    touched[SA] = true;
+    touched[SB] = true;
     say("    jal r15, N");
     say_value(which);
     put('\n');
@@ -160,6 +218,56 @@ void constant_to(i64 in 0..16 r, u64 v) {
 
 void number_to(i64 in 0..16 r, i64 in LOW..HIGH v) {
     constant_to(r, v as u64);
+}
+
+// A register, from how it is kept: its number + 1
+i64 in 0..16 reg_of(i64 in 0..17 one_more) {
+    if (one_more > 0) { ret one_more - 1; }
+    ret 0;
+}
+
+// A register that has the number v: one that is kept, or spare, where it is put now.
+i64 in 0..16 number_in(i64 in LOW..HIGH v, i64 in 0..16 spare) {
+    if (v == 0) { ret ZR; }
+    for (i64 i = 0; i < NUMBERS; i++) {
+        if (i >= nums) { break; }
+        if (num_value[i] == v) {
+            num_used[i] = more_used(num_used[i]);
+            if (num_reg[i] != 0) { ret reg_of(num_reg[i]); }
+            number_to(spare, v);
+            ret spare;
+        }
+    }
+    if (nums < NUMBERS - 1) {
+        num_value[nums] = v;
+        num_used[nums] = used_by;
+        num_reg[nums] = 0;
+        nums = nums + 1;
+    }
+    number_to(spare, v);
+    ret spare;
+}
+
+i64 in 0..WEIGHT more_used(i64 in 0..WEIGHT used) {
+    i64 sum = used + used_by;
+    if (sum in 0..WEIGHT) { ret sum; }
+    ret used;
+}
+
+// ---- Addresses that are kept ----
+
+void forget_kept() {
+    keeper_terms[0] = 0;
+    keeper_terms[1] = 0;
+}
+
+// Variable s is written, so a sum with it is another one.
+void forget_sums_of(i64 in 0..SYMS s) {
+    for (i64 k = 0; k < 2; k++) {
+        for (i64 i = 0; i < 4; i++) {
+            if (i < keeper_terms[k] and keeper_sym[k * 4 + i] == s) { keeper_terms[k] = 0; }
+        }
+    }
 }
 
 // ---- Where things are ----
@@ -254,17 +362,31 @@ i64 in 0..MEM room_for(i64 in 0..MEM size) {
 
 // ---- Values kept while an expression is worked out ----
 
-// The register value t is in, or spare, where it is loaded if it has none of its own.
+// The register value t is in, or spare, where it is loaded if it has none.
 i64 in 0..16 taken(i64 in 0..DEEP t, i64 in 0..16 spare) {
+    if (temp_in[t] != 0) { ret reg_of(temp_in[t]); }
     if (t < 5) { ret t + 6; }
     mem("load64", spare, SP, 8 + t * 8);
     ret spare;
+}
+
+// Value t is what register r has, and r stays as it is for as long as t is of use.
+void is_in(i64 in 0..DEEP t, i64 in 0..16 r) { temp_in[t] = r + 1; }
+
+// Puts value t in its own register, as two ways meet and it has to be in the same place on both.
+void bring_home(i64 in 0..DEEP t) {
+    if (temp_in[t] == 0) { ret; }
+    i64 in 0..16 from = reg_of(temp_in[t]);
+    i64 in 0..16 r = into(t, SA);
+    move(r, from);
+    hold(t, r);
 }
 
 // The register to work value t out in, which hold then puts in its place.
 i64 in 0..16 into(i64 in 0..DEEP t, i64 in 0..16 spare) {
     if (t >= DEEP - 1) { too_big("too much in one expression"); }
     if (t >= temps and t < DEEP - 1) { temps = t + 1; }
+    temp_in[t] = 0;
     if (t < 5) { ret t + 6; }
     ret spare;
 }
@@ -283,7 +405,7 @@ i64 in 0..DEEP above(i64 in 0..DEEP t) {
 
 // In a register a number is a whole word, and Undefined is the lowest one. In memory a type has its own size, and its own lowest number is Undefined.
 
-void load(i64 in 0..TYPES t, i64 in 0..16 r, i64 in 0..16 base, i64 in 0..MEM off) {
+void load(i64 in 0..TYPES t, i64 in 0..16 r, i64 in 0..16 base, i64 in LOW..HIGH off) {
     i64 in 0..8 w = ty_int[t];
     if (ty_form[t] != F_INT or int_size(w) == 1) { mem("load8", r, base, off); }
     if (ty_form[t] != F_INT) { ret; }
@@ -304,14 +426,14 @@ void load(i64 in 0..TYPES t, i64 in 0..16 r, i64 in 0..16 base, i64 in 0..MEM of
     }
 }
 
-void store(i64 in 0..TYPES t, i64 in 0..16 value, i64 in 0..16 base, i64 in 0..MEM off) {
+void store(i64 in 0..TYPES t, i64 in 0..16 value, i64 in 0..16 base, i64 in LOW..HIGH off, bool known) {
     i64 in 0..8 w = ty_int[t];
     i64 in 0..16 r = value;
     if (ty_form[t] != F_INT) {
         mem("store8", r, base, off);
         ret;
     }
-    if (can_be_undefined(t) and w < 3) {
+    if (can_be_undefined(t) and w < 3 and not known) {
         li(3, smallest(w));
         op3("slt", 3, r, 3);
         li(4, int_size(w) * 8 - 1);

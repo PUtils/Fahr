@@ -1,0 +1,163 @@
+// What is kept in registers: addresses that are wanted again, sums, and more variables than there are registers.
+host void print(read panic u8[] text) = 1;
+
+global {
+    ngc clamp i64[8][8] grid;
+    ngc modulo i64 wrapped;
+}
+
+ngc void put(panic i64 v) {
+    panic u8[9] line = 0;
+    if (v is Undefined) {
+        print("Undefined");
+        ret;
+    }
+    modulo u64 left = v as modulo u64;
+    for (panic i64 i = 0; i < 9; i++) {
+        line[i] = (left % 256) as modulo u8;
+        left = left / 256;
+    }
+    print(line);
+}
+
+// The variables in an address change between two uses of it, straight on, in a branch and in a loop.
+ngc void addresses(i64 in 0..7 a, i64 in 0..7 b, bool c) {
+    i64 in 0..8 y = a;
+    i64 in 0..8 x = b;
+    put(grid[y][x]);
+    y = y + 1;
+    put(grid[y][x]);
+    put(grid[y - 1][x]);
+    if (c) { x = x + 1; }
+    put(grid[y][x]);
+    put(grid[y][x]);
+    if (c) { put(grid[x][y]); } else { y = 0; }
+    put(grid[x][y]);
+    for (panic i64 k = 0; k < 3; k++) {
+        grid[y][x] = 100 + k;
+        put(grid[y][x]);
+        if (k == 1) { y = 7 - y; }
+        put(grid[y][x]);
+    }
+}
+
+// The same with no call in between, so that the address stays.
+ngc void quiet(i64 in 0..7 a, i64 in 0..7 b, edit clamp i64[6] to) {
+    i64 in 0..8 y = a;
+    i64 in 0..8 x = b;
+    for (panic i64 k = 0; k < 3; k++) {
+        to[0] = to[0] + grid[y][x];
+        x = x / 2;
+        to[1] = to[1] + grid[y][x];
+        y = 7 - y;
+        to[2] = to[2] + grid[y][x];
+        to[3] = to[3] * 3 + grid[y][x];
+        if (x > 1) { x = x - 1; }
+        to[4] = to[4] * 3 + grid[y][x];
+        x = (x + 5) % 8;
+        to[5] = to[5] * 3 + grid[y][x];
+    }
+}
+
+// Only one way gets to the first use of the address.
+ngc void joined(i64 in 0..8 y, i64 in 0..8 x, bool c) {
+    panic i64 s = 0;
+    if (c) { s = grid[y][x]; }
+    s = s + grid[y][x];
+    put(s);
+    s = c ? grid[x][y] : 3;
+    put(s);
+    put(grid[x][y] + 1);
+    unbound while (true) {
+        if (c or grid[y][x] > 1000000) { break; }
+        s = grid[y][x];
+        break;
+    }
+    put(s + grid[y][x]);
+}
+
+// Each of these is a sum only if nothing in it goes past the ends.
+ngc void sums(panic i64 a, panic i64 b, clamp i64 c, modulo i64 d, panic i8 e) {
+    if (a is Undefined or b is Undefined) { ret; }
+    put(a * 2 + b - a - a);
+    put(a * 3 * 5 - b * 2 - b);
+    put(-a + b + a);
+    put(-(a * 4) + a * 4);
+    put(a * 4 / 4);
+    clamp i64 f = c * 2 - c + 1;
+    put(f as panic i64);
+    f = -c - 1 + c;
+    put(f as panic i64);
+    f = -c + 0 + 0;
+    put(f as panic i64);
+    modulo i64 g = d * 4 - d * 2 - d * 2;
+    put(g as panic i64);
+    g = -d - 1;
+    put(g as panic i64);
+    panic i8 h = e * 2 - e;
+    put(h as panic i64);
+    h = -e + 1 + e;
+    put(h as panic i64);
+}
+
+// More variables and numbers than registers, with calls and steps that need registers of their own.
+ngc panic i64 crowd(i64 in 0..100 a, i64 in 0..100 b, clamp i64 top) {
+    i64 in 0..100 c = b;
+    i64 in 0..100 d = a;
+    clamp i64 e = top;
+    clamp i64 f = 0 - top;
+    modulo i64 g = 11;
+    modulo i64 in 0..1000 h = 13;
+    clamp i64 i = 0;
+    clamp i64 j = 5;
+    clamp i64 k = 7;
+    clamp i64 l = 9;
+    panic i64 m = 0;
+    for (panic i64 n = 0; n < 20; n++) {
+        e = e + 1234567890123;
+        f = f * 3;
+        g = g * 31 + a + n;
+        h = h * 77 - g;
+        c = (c + d * 2 + 1) % 100;
+        d = (d * 3 + c) % 100;
+        i = i + c * d;
+        j = j + c + 17;
+        k = k + d + 19;
+        l = l + 23 * c - 29 * d;
+        if (j > 300 and k < 900 or l < 0) { m = m + 31; } else { m = m - 37; }
+        if (n % 7 == 3) { put(m); }
+        m = m + (h as panic i64);
+    }
+    put(e as panic i64);
+    put(f as panic i64);
+    put(g as panic i64);
+    put(i);
+    put(j + k);
+    put(l);
+    ret m;
+}
+
+ngc panic i64 main() {
+    for (panic i64 y = 0; y < 8; y++) {
+        for (panic i64 x = 0; x < 8; x++) { grid[y][x] = y * 10 + x; }
+    }
+    addresses(2, 3, true);
+    addresses(6, 0, false);
+    addresses(0, 6, true);
+    joined(3, 4, true);
+    joined(5, 2, false);
+    clamp i64[6] sums_of = 0;
+    quiet(1, 6, sums_of);
+    quiet(5, 3, sums_of);
+    for (panic i64 i = 0; i < 6; i++) { put(sums_of[i]); }
+    wrapped = 9223372036854775807;
+    clamp i64 lowest = 9223372036854775807;
+    lowest = -lowest;
+    sums(5, 7, 100, 9, 100);
+    sums(9223372036854775807, 3, 9223372036854775807, wrapped, 127);
+    sums(-9, 9223372036854775807, lowest - 1, wrapped + 1, -127);
+    sums(4611686018427387904, 4611686018427387904, 4611686018427387904, 4611686018427387904, 64);
+    put(crowd(3, 99, 9223372036854770000));
+    put(crowd(50, 1, 12));
+    ret 0;
+}

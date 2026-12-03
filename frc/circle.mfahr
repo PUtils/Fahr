@@ -88,7 +88,8 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
             }
             add_rest(node_value[n] * by);
         } else if (sort_of(n) == K_NAME) {
-            if (sym_kind[node_sym[n]] != S_LOCAL) {
+            i64 in 0..SYMS v = node_sym[n];
+            if (sym_kind[v] != S_LOCAL or term_strict and (sym_lent[v] or sym_far[v] or ty_form[sym_type[v]] != F_INT)) {
                 term_bad = true;
                 ret;
             }
@@ -100,6 +101,10 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
                 if (sort_of(a) == K_MINUS) { minus = true; }
                 if (sort_of(a) == K_PLUS) { minus = false; }
                 if (starts_value(a)) {
+                    if (term_strict and a != node_child[n] and fit_made[a] != 1) {
+                        term_bad = true;
+                        ret;
+                    }
                     if (top >= 63) {
                         term_bad = true;
                         ret;
@@ -111,7 +116,16 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
                 }
                 a = node_next[a];
             }
+        } else if (is_rule(n, R_UNARY) and sort_of(a) == K_MINUS) {
+            if (term_strict and fit_made[last_kid(n)] != 1) { term_bad = true; }
+            if (top < 63) { top = top + 1; }
+            pile[top] = last_kid(n);
+            pile_by[top] = 0 - by;
         } else if (is_rule(n, R_PRODUCT) and is_half(n)) {
+            if (term_strict) {
+                term_bad = true;
+                ret;
+            }
             // x / 2 is at most x - 1 if x is at least 1. That is only of use where it is taken away.
             if (by >= 0 or part_from[a] < 1 or not part_known[a]) {
                 term_bad = true;
@@ -122,21 +136,30 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
             pile[top] = a;
             pile_by[top] = by;
         } else if (is_rule(n, R_PRODUCT)) {
-            // A number times something
-            i64 in 0..NODES o = node_next[a];
-            i64 in 0..NODES b = node_next[o];
-            i64 in 0..NODES number = b;
-            i64 in 0..NODES other = a;
-            if (node_type[a] == t_number) {
-                number = a;
-                other = b;
+            // Numbers times something
+            i64 in 0..NODES other = 0;
+            bool fine = true;
+            i64 product = by;
+            for (i64 j = 0; j < NODES; j++) {
+                if (a == 0) { break; }
+                if (starts_value(a)) {
+                    if (term_strict and a != node_child[n] and fit_made[a] != 1) { fine = false; }
+                    if (node_type[a] == t_number and node_known[a]) {
+                        product = product * node_value[a];
+                    } else {
+                        if (other != 0 or node_type[a] == t_number) { fine = false; }
+                        other = a;
+                    }
+                } else if (sort_of(a) != K_STAR) {
+                    fine = false;
+                }
+                a = node_next[a];
             }
-            bool fine = sort_of(o) == K_STAR and node_next[b] == 0 and node_type[number] == t_number and node_known[number];
-            i64 product = node_value[number] * by else {
+            if (product is Undefined) {
                 term_bad = true;
                 ret;
-            };
-            if (product in -999999999..1000000000 and fine) {
+            }
+            if (product in -999999999..1000000000 and fine and other != 0) {
                 if (top < 63) { top = top + 1; }
                 pile[top] = other;
                 pile_by[top] = product;

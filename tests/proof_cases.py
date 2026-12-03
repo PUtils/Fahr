@@ -77,4 +77,12 @@ PROOFS = {
     "ngc void g(panic u8 a) { panic u8 b = a << 8; }": "this amount is not proved to be smaller",
     "ngc void g(panic i64 n, modulo u8 a) { if (n is Undefined) { ret; } a = a << n; }": "this amount is not proved",
     "ngc void g(panic i64 n, modulo u8 a) { if (n is Undefined) { ret; } if (n in 0..8) { a = a << n; } }": "",
+
+    # A u64 can be past an i64
+    "ngc void g(modulo u64 a) { panic i64 b = a as panic i64; if (b < 3) { ret; } }": "this could be Undefined, and is used in a comparison",
+    "ngc void g(modulo u64 a) { if (a < 5000000000000000000) { panic i64 b = a as panic i64; if (b < 3) { ret; } } }": "this could be Undefined",
+    "ngc void g(modulo u64 a) { if (a < 1000) { panic i64 b = a as panic i64; if (b < 3) { ret; } } }": "",
+    "ngc void g(modulo u64 a) { panic u8[4] x = 0; modulo i64 b = a as modulo i64; if (b < 4) { x[b] = 1; } }": INSIDE,
+    "ngc void g(modulo u64 a) { panic u8[4] x = 0; clamp i64 b = a as clamp i64; if (b < 4) { x[b] = 1; } }": "",
+    "ngc void g(modulo i64 a) { if (a >= 0) { panic u64 b = a as panic u64; b = b / 2; } }": "",
 }

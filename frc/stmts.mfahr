@@ -526,6 +526,7 @@ void check_body(i64 in 0..SYMS s) {
             n = check_statement(n);
         }
     }
+    sym_last[s] = syms;
     leave_scope(mark);
 }
 

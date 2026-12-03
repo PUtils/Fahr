@@ -242,6 +242,16 @@ void put_value(i64 in 0..NODES n, i64 in 0..TYPES t, bool made) {
     i64 in LOW..HIGH low = lowest(t);
     i64 in LOW..HIGH high = highest(t);
     i64 in 0..7 m = ty_mode[t];
+    // HIGH - 1 stands for all that is as large or larger, which in a u64 can be past an i64.
+    bool too_far = ty_int[t] == 3 and ty_int[node_type[n]] == 7 and ty_form[node_type[n]] == F_INT and no_high(v_to);
+    bool fits = v_known and v_from >= low and v_to <= high and not (made and v_out) and not too_far;
+    u8 verdict = 2;
+    if (fits) { verdict = 1; }
+    if (made) {
+        if (fit_made[n] != 2) { fit_made[n] = verdict; }
+    } else if (fit_put[n] != 2) {
+        fit_put[n] = verdict;
+    }
     if (not v_known) {
         if (can_be_undefined(t)) {
             // If it is found not to be Undefined later, it is some number of its type.
@@ -257,7 +267,7 @@ void put_value(i64 in 0..NODES n, i64 in 0..TYPES t, bool made) {
         ret;
     }
     bool past = v_from < low or v_to > high;
-    if (made and v_out) { past = true; }
+    if (made and v_out or too_far) { past = true; }
     v_out = false;
     if (not past) { ret; }
     if (m == M_MODULO or m == M_WASSERTIVE) {
