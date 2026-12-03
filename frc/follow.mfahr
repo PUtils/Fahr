@@ -633,7 +633,10 @@ void prove_program() {
             }
             trying = false;
         }
+        vows_changed = false;
         follow_function(s);
+        // What is left held the last time, with the same facts.
+        if (vows_changed) { complain(sym_node[s], "frc is wrong about a contract here, so it does not compile this"); }
         sym_shown[s] = true;
         if (not failed) { tell_vows(s); }
     }
