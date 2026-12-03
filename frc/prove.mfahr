@@ -1,0 +1,931 @@
+// What is proved: that an index is inside its array, a divisor is not 0, a value that is used is not Undefined, unsigned arithmetic in panic does not wrap, and a range is
+// kept. Each function is followed once, in the order it runs, with what is known about each variable. A call can change any global, so it ends what is known about them.
+
+// ---- Facts about variables, and going back ----
+
+void set_fact(i64 in 0..SYMS s, bool known, i64 in LOW..HIGH from, i64 in LOW..HIGH to, i64 in 0..SYMS below, bool has) {
+    if (trail >= TRAIL - 1) {
+        too_big("too much in one function");
+        ret;
+    }
+    i64 in 0..TRAIL t = trail;
+    trail_sym[t] = s;
+    trail_known[t] = fact_known[s];
+    trail_from[t] = fact_from[s];
+    trail_to[t] = fact_to[s];
+    trail_below[t] = fact_below[s];
+    trail_has[t] = fact_has[s];
+    trail = t + 1;
+    fact_known[s] = known;
+    fact_from[s] = from;
+    fact_to[s] = to;
+    fact_below[s] = below;
+    fact_has[s] = has;
+}
+
+void go_back(i64 in 0..TRAIL mark) {
+    i64 in 0..TRAIL t = trail;
+    while (t > mark) {
+        if (t > 0) { t = t - 1; }
+        i64 in 0..SYMS s = trail_sym[t];
+        fact_known[s] = trail_known[t];
+        fact_from[s] = trail_from[t];
+        fact_to[s] = trail_to[t];
+        fact_below[s] = trail_below[t];
+        fact_has[s] = trail_has[t];
+    }
+    trail = t;
+}
+
+// Only what the type says is known.
+void forget(i64 in 0..SYMS s) {
+    i64 in 0..TYPES t = sym_type[s];
+    if (ty_form[t] == F_INT) {
+        set_fact(s, not can_be_undefined(t), lowest(t), highest(t), 0, fact_has[s]);
+    }
+}
+
+void forget_globals() {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end) { ret; }
+        if (sym_kind[s] == S_GLOBAL) { forget(s); }
+    }
+}
+
+bool is_call(i64 in 0..NODES n) {
+    if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret false; }
+    ret sort_of(node_child[n]) == K_NAME;
+}
+
+// The variables a call's edit parameters can write.
+void forget_lent(i64 in 0..NODES call) {
+    i64 in 0..SYMS f = node_sym[call];
+    i64 in 0..NODES a = first_argument(call);
+    for (i64 p = sym_first[f]; p < PARTS; p++) {
+        if (a == 0) { ret; }
+        if (part_pass[p] == P_EDIT) { forget(node_sym[a]); }
+        a = next_argument(a);
+    }
+}
+
+// Forgets what the code in part n can change, before a loop or after an if.
+void forget_written(i64 in 0..NODES n) {
+    i64 in 0..NODES end = node_end[n];
+    bool calls = false;
+    for (i64 k = n; k < NODES; k++) {
+        if (k >= end) { break; }
+        if (is_rule(k, R_SIMPLE)) {
+            i64 in 0..NODES a = node_child[k];
+            i64 in 0..NODES b = node_next[a];
+            if (sort_of(a) == K_UP or sort_of(a) == K_DOWN) { a = b; }
+            if (sort_of(a) == K_NAME) { forget(node_sym[a]); }
+        } else if (is_call(k)) {
+            forget_lent(k);
+            calls = true;
+        }
+    }
+    if (calls) { forget_globals(); }
+}
+
+bool has_call(i64 in 0..NODES n) {
+    i64 in 0..NODES end = node_end[n];
+    for (i64 k = n; k < NODES; k++) {
+        if (k >= end) { ret false; }
+        if (is_call(k)) { ret true; }
+    }
+    ret false;
+}
+
+// ---- Numbers between two ends ----
+
+bool no_low(i64 in LOW..HIGH v) { ret v <= LOW + 1; }
+
+bool no_high(i64 in LOW..HIGH v) { ret v >= HIGH - 1; }
+
+i64 in LOW..HIGH into_low(i64 v) {
+    i64 w = v else { ret LOW; };
+    if (w in LOW..HIGH) { ret w; }
+    if (w < 0) { ret LOW; }
+    ret HIGH - 1;
+}
+
+i64 in LOW..HIGH into_high(i64 v) {
+    i64 w = v else { ret HIGH - 1; };
+    if (w in LOW..HIGH) { ret w; }
+    if (w < 0) { ret LOW; }
+    ret HIGH - 1;
+}
+
+i64 in LOW..HIGH least(i64 in LOW..HIGH a, i64 in LOW..HIGH b) {
+    if (a < b) { ret a; }
+    ret b;
+}
+
+i64 in LOW..HIGH most_of(i64 in LOW..HIGH a, i64 in LOW..HIGH b) {
+    if (a > b) { ret a; }
+    ret b;
+}
+
+// The size of a number, as far as frc counts.
+i64 in 0..2305843009213693953 size_of(i64 in LOW..HIGH v) {
+    if (v < 0) { ret 0 - v; }
+    ret v;
+}
+
+// The ends of a op b. v_out says that it can be past the ends of 64 bits.
+void combine(i64 in 0..KINDS o, i64 in LOW..HIGH af, i64 in LOW..HIGH at, i64 in LOW..HIGH bf, i64 in LOW..HIGH bt) {
+    i64 in LOW..HIGH from = LOW;
+    i64 in LOW..HIGH to = HIGH - 1;
+    bool past = false;
+    if (o == K_PLUS) {
+        if (no_low(af) or no_low(bf)) {
+            if (no_low(af) and bf < 0 or no_low(bf) and af < 0) { past = true; }
+        } else {
+            from = into_low(af + bf);
+        }
+        if (no_high(at) or no_high(bt)) {
+            if (no_high(at) and bt > 0 or no_high(bt) and at > 0) { past = true; }
+        } else {
+            to = into_high(at + bt);
+        }
+    } else if (o == K_MINUS) {
+        if (no_low(af) or no_high(bt)) {
+            if (no_low(af) and bt > 0 or no_high(bt) and af < 0) { past = true; }
+        } else {
+            from = into_low(af - bt);
+        }
+        if (no_high(at) or no_low(bf)) {
+            if (no_high(at) and bf < 0 or no_low(bf) and at >= 0) { past = true; }
+        } else {
+            to = into_high(at - bf);
+        }
+    } else if (o == K_STAR) {
+        bool far_a = no_low(af) or no_high(at);
+        bool far_b = no_low(bf) or no_high(bt);
+        if (af == 0 and at == 0 or bf == 0 and bt == 0) {
+            from = 0;
+            to = 0;
+        } else if (bf == 1 and bt == 1) {
+            from = af;
+            to = at;
+        } else if (af == 1 and at == 1) {
+            from = bf;
+            to = bt;
+        } else if (far_a or far_b) {
+            past = true;
+            if (af >= 0 and bf >= 0) { from = 0; }
+        } else {
+            i64 p = af * bf;
+            i64 q = af * bt;
+            i64 r = at * bf;
+            i64 s = at * bt;
+            if (p is Undefined or q is Undefined or r is Undefined or s is Undefined) {
+                past = true;
+                if (af >= 0 and bf >= 0) { from = 0; }
+            } else {
+                from = least(least(into_low(p), into_low(q)), least(into_low(r), into_low(s)));
+                to = most_of(most_of(into_high(p), into_high(q)), most_of(into_high(r), into_high(s)));
+            }
+        }
+    } else if (o == K_SLASH) {
+        if (af >= 0 and bf > 0) {
+            from = 0;
+            if (not no_high(bt) and bt > 0) { from = into_low(af / bt); }
+            if (not no_high(at)) { to = into_high(at / bf); }
+        } else {
+            // The result is no larger than the first one, in either direction.
+            if (no_low(af) and bf <= -1 and bt >= -1 and af == LOW) { past = true; }
+            if (not no_low(af) and not no_high(at)) {
+                i64 in 0..2305843009213693953 most = size_of(af);
+                if (size_of(at) > most) { most = size_of(at); }
+                from = into_low(0 - most);
+                to = into_high(most);
+            }
+        }
+    } else {
+        // The remainder has the first one's sign, and is smaller than the second one.
+        i64 in 0..2305843009213693953 most = size_of(bf);
+        if (size_of(bt) > most) { most = size_of(bt); }
+        from = 0;
+        to = 0;
+        if (af < 0) {
+            from = into_low(1 - most);
+            if (not no_low(af) and af > from) { from = af; }
+        }
+        if (at > 0) {
+            to = into_high(most - 1);
+            if (at < to) { to = at; }
+        }
+        if (no_high(bt) or no_low(bf)) {
+            if (af < 0) { from = af; }
+            if (at > 0) { to = at; }
+        }
+    }
+    v_from = from;
+    v_to = to;
+    v_out = past;
+}
+
+// ---- Putting a value somewhere ----
+
+void could_be_undefined(i64 in 0..NODES n, read u8[] use) {
+    if (wrong(n)) {
+        say("this could be Undefined, and ");
+        say(use);
+        say(". Test it first with is Undefined, or use else or skip\n");
+    }
+}
+
+// The value in v goes to type t, and v becomes what is there then. made says it comes from arithmetic, so a 64-bit type's own ends do not stop it.
+void put_value(i64 in 0..NODES n, i64 in 0..TYPES t, bool made) {
+    if (ty_form[t] != F_INT or failed) { ret; }
+    i64 in LOW..HIGH low = lowest(t);
+    i64 in LOW..HIGH high = highest(t);
+    i64 in 0..7 m = ty_mode[t];
+    if (not v_known) {
+        if (can_be_undefined(t)) { ret; }
+        if (wrong(n)) {
+            say("this could be Undefined, and goes to ");
+            say_type(t);
+            say(", which cannot hold it. Test it first with is Undefined, or use else or skip\n");
+        }
+        ret;
+    }
+    bool past = v_from < low or v_to > high;
+    if (made and v_out) { past = true; }
+    v_out = false;
+    if (not past) { ret; }
+    if (m == M_MODULO or m == M_WASSERTIVE) {
+        v_from = low;
+        v_to = high;
+    } else if (m == M_CLAMP or m == M_ASSERTIVE) {
+        // What is past the ends is cut to them, or stops the program. If all of it is, one end is left.
+        if (v_from < low) { v_from = low; }
+        if (v_to > high) { v_to = high; }
+        if (v_from > high) { v_from = high; }
+        if (v_to < low) { v_to = low; }
+    } else if (can_be_undefined(t)) {
+        v_known = false;
+        v_from = low;
+        v_to = high;
+    } else if (ty_ranged[t]) {
+        if (wrong(n)) {
+            say("this is not proved to be inside ");
+            say_type(t);
+            say(". Test it first, like if (x in ");
+            say_value(ty_from[t]);
+            say("..");
+            say_value(ty_to[t]);
+            say(")\n");
+        }
+    } else if (wrong(n)) {
+        say("this could go past the ends of ");
+        say_type(t);
+        say(". Test it first, like if (x < 100), or use another overflow mode\n");
+    }
+}
+
+void take(i64 in 0..NODES n) {
+    v_known = part_known[n];
+    v_from = part_from[n];
+    v_to = part_to[n];
+    v_out = false;
+}
+
+void keep(i64 in 0..NODES n) {
+    part_known[n] = v_known;
+    part_from[n] = v_from;
+    part_to[n] = v_to;
+}
+
+void of_type(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    part_below[n] = 0;
+    part_len[n] = 0;
+    part_known[n] = not can_be_undefined(t);
+    if (ty_form[t] == F_INT) {
+        part_from[n] = lowest(t);
+        part_to[n] = highest(t);
+    }
+}
+
+// What operations are done in on the way to t. A range with no mode, or with panic, is proved only at the end.
+i64 in 0..TYPES on_the_way(i64 in 0..TYPES t) {
+    if (ty_form[t] == F_INT and ty_ranged[t] and (ty_mode[t] == M_NONE or ty_mode[t] == M_PANIC)) { ret without_range(t); }
+    ret t;
+}
+
+// ---- What a condition says ----
+
+i64 in 0..NODES no_parens(i64 in 0..NODES n) {
+    i64 in 0..NODES k = n;
+    for (i64 i = 0; i < NODES; i++) {
+        if (not is_rule(k, R_PRIMARY)) { ret k; }
+        if (sort_of(node_child[k]) != K_LPAREN) { ret k; }
+        k = node_next[node_child[k]];
+    }
+    ret k;
+}
+
+// a o b holds, where a is a variable.
+void learn_one(i64 in 0..NODES side, i64 in 0..KINDS o, i64 in 0..NODES other) {
+    i64 in 0..NODES a = no_parens(side);
+    if (sort_of(a) != K_NAME) { ret; }
+    i64 in 0..SYMS s = node_sym[a];
+    if (s == 0 or ty_form[sym_type[s]] != F_INT) { ret; }
+    i64 in LOW..HIGH from = fact_from[s];
+    i64 in LOW..HIGH to = fact_to[s];
+    i64 in LOW..HIGH f = part_from[other];
+    i64 in LOW..HIGH t = part_to[other];
+    i64 in 0..SYMS below = fact_below[s];
+    if (o == K_LESS) {
+        if (part_len[other] != 0) { below = part_len[other]; }
+        if (not no_high(t) and t > LOW) {
+            if (t - 1 < to) { to = t - 1; }
+        }
+    }
+    if (o == K_AT_MOST and t < to) { to = t; }
+    if (o == K_MORE) {
+        if (not no_low(f) and f < HIGH - 1) {
+            if (f + 1 > from) { from = f + 1; }
+        }
+    }
+    if (o == K_AT_LEAST and f > from and not no_low(f)) { from = f; }
+    if (o == K_SAME) {
+        if (f > from and not no_low(f)) { from = f; }
+        if (t < to) { to = t; }
+    }
+    // It cannot be both: the code here never runs.
+    if (from > to) { to = from; }
+    set_fact(s, fact_known[s], from, to, below, fact_has[s]);
+}
+
+i64 in 0..KINDS turned(i64 in 0..KINDS o) {
+    if (o == K_LESS) { ret K_MORE; }
+    if (o == K_MORE) { ret K_LESS; }
+    if (o == K_AT_MOST) { ret K_AT_LEAST; }
+    if (o == K_AT_LEAST) { ret K_AT_MOST; }
+    ret o;
+}
+
+i64 in 0..KINDS opposite(i64 in 0..KINDS o) {
+    if (o == K_LESS) { ret K_AT_LEAST; }
+    if (o == K_MORE) { ret K_AT_MOST; }
+    if (o == K_AT_MOST) { ret K_MORE; }
+    if (o == K_AT_LEAST) { ret K_LESS; }
+    if (o == K_SAME) { ret K_DIFFERENT; }
+    if (o == K_DIFFERENT) { ret K_SAME; }
+    ret 0;
+}
+
+void learn_comparison(i64 in 0..NODES n, bool sense) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..KINDS o = sort_of(node_next[a]);
+    i64 in 0..NODES b = node_next[node_next[a]];
+    if (o == K_IS) {
+        i64 in 0..NODES x = no_parens(a);
+        if (not sense and sort_of(x) == K_NAME) {
+            i64 in 0..SYMS s = node_sym[x];
+            set_fact(s, true, fact_from[s], fact_to[s], fact_below[s], fact_has[s]);
+        }
+    } else if (o == K_IN) {
+        if (sense) {
+            learn_one(a, K_AT_LEAST, b);
+            learn_one(a, K_LESS, last_kid(n));
+        }
+    } else if (ty_form[node_over[n]] == F_INT) {
+        if (not sense) { o = opposite(o); }
+        learn_one(a, o, b);
+        learn_one(b, turned(o), a);
+    }
+}
+
+// A condition, already worked out, holds, or does not if sense is false.
+void learn(i64 in 0..NODES cond, bool sense) {
+    i64 in 0..DEEP waiting = 1;
+    learn_node[1] = cond;
+    learn_sense[1] = sense;
+    for (i64 i = 0; i < NODES; i++) {
+        if (waiting < 1) { ret; }
+        i64 in 0..NODES n = no_parens(learn_node[waiting]);
+        bool s = learn_sense[waiting];
+        waiting = waiting - 1;
+        if (is_rule(n, R_COMPARISON) and not has_call(n)) {
+            learn_comparison(n, s);
+        } else if (is_rule(n, R_NOT) or is_rule(n, R_UNARY)) {
+            if (waiting < DEEP - 1) {
+                waiting = waiting + 1;
+                learn_node[waiting] = last_kid(n);
+                learn_sense[waiting] = not s;
+            }
+        } else if (is_rule(n, R_AND) and s or is_rule(n, R_OR) and not s) {
+            // All of them hold, or none of them does. They go on the pile backwards, so that the first is learnt first.
+            i64 in 0..DEEP count = waiting;
+            i64 in 0..NODES k = node_child[n];
+            i64 in 0..DEEP parts_of = 0;
+            for (i64 j = 0; j < NODES; j++) {
+                if (k == 0) { break; }
+                if (starts_value(k) and parts_of < DEEP - 1) { parts_of = parts_of + 1; }
+                k = node_next[k];
+            }
+            i64 top = count + parts_of;
+            if (top >= DEEP) { ret; }
+            k = node_child[n];
+            i64 in 0..DEEP at = count;
+            if (top < DEEP) { at = top; }
+            for (i64 j = 0; j < NODES; j++) {
+                if (k == 0) { break; }
+                if (starts_value(k) and at >= 1) {
+                    learn_node[at] = k;
+                    learn_sense[at] = s;
+                    at = at - 1;
+                }
+                k = node_next[k];
+            }
+            if (top < DEEP) { waiting = top; }
+        } else if (has_call(n)) {
+            // A call in a later part of the condition can change what an earlier part was about.
+            forget_written(n);
+        }
+    }
+}
+
+// ---- Expressions ----
+
+// What is still to be done, the last one first
+@T_VISIT (0)
+@T_DO (1)
+@T_LEARN (2)        // the part holds
+@T_LEARN_NOT (3)    // it does not
+@T_MARK (4)         // facts from here on are taken back
+@T_BACK (5)         // to the last mark, and what the part can change is forgotten
+
+void visit(i64 in 0..NODES n, i64 in 0..TYPES way, edit i64 in 0..FRAMES waiting) {
+    part_in[n] = way;
+    later(n, T_VISIT, waiting);
+}
+
+// Puts the parts of n on the pile, the one to be worked out first on top.
+void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..TYPES way = part_in[n];
+    later(n, T_DO, waiting);
+    if (node_rule[n] == 0 or node_type[n] == t_number and not chosen_number(n)) { ret; }
+    if (is_rule(n, R_AND) or is_rule(n, R_OR) or is_rule(n, R_IMPLICATION)) {
+        // a and b and c: c is worked out only if a and b hold.
+        i64 in 0..NODES k = last_kid(n);
+        i64 in 0..NODES last = k;
+        later(n, T_BACK, waiting);
+        u8 how = T_LEARN;
+        if (is_rule(n, R_OR)) { how = T_LEARN_NOT; }
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { break; }
+            if (starts_value(k)) {
+                if (k != last) { later(k, how, waiting); }
+                visit(k, t_bool, waiting);
+            }
+            k = part_before(n, k);
+        }
+        later(n, T_MARK, waiting);
+        ret;
+    }
+    if (is_rule(n, R_CHOICE)) {
+        i64 in 0..NODES a = kid(n, 2);
+        i64 in 0..NODES b = kid(n, 4);
+        later(b, T_BACK, waiting);
+        visit(b, way, waiting);
+        later(first, T_LEARN_NOT, waiting);
+        later(b, T_MARK, waiting);
+        later(a, T_BACK, waiting);
+        visit(a, way, waiting);
+        later(first, T_LEARN, waiting);
+        later(a, T_MARK, waiting);
+        visit(first, t_bool, waiting);
+        ret;
+    }
+    if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
+        visit(node_next[first], way, waiting);
+        ret;
+    }
+    if (is_call(n)) {
+        i64 in 0..NODES args = node_next[first];
+        i64 in 0..NODES k = last_kid(args);
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { ret; }
+            if (starts_value(k)) { visit(k, on_the_way(node_want[k]), waiting); }
+            k = part_before(args, k);
+        }
+        ret;
+    }
+    if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
+        i64 in 0..NODES k = last_kid(n);
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == first or k == 0) { break; }
+            i64 in 0..NODES bracket = node_child[k];
+            if (sort_of(bracket) == K_LBRACKET) { visit(node_next[bracket], node_over[k], waiting); }
+            k = part_before(n, k);
+        }
+        visit(first, way, waiting);
+        ret;
+    }
+    if (is_rule(n, R_CAST)) {
+        visit(first, node_want[first], waiting);
+        ret;
+    }
+    if (is_rule(n, R_UNARY) and sort_of(first) == K_LPAREN) {
+        visit(last_kid(n), node_want[last_kid(n)], waiting);
+        ret;
+    }
+    if (is_rule(n, R_COMPARISON)) { way = node_over[n]; }
+    i64 in 0..NODES k = last_kid(n);
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret; }
+        bool test = is_rule(n, R_COMPARISON) and sort_of(k) == K_UNDEFINED;
+        if (starts_value(k) and not test) {
+            if (is_rule(n, R_SHIFT) and k != first) { visit(k, node_want[k], waiting); } else { visit(k, way, waiting); }
+        }
+        k = part_before(n, k);
+    }
+}
+
+// The part of n in front of k.
+i64 in 0..NODES part_before(i64 in 0..NODES n, i64 in 0..NODES k) {
+    i64 in 0..NODES p = node_child[n];
+    if (p == k) { ret 0; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (node_next[p] == k or p == 0) { ret p; }
+        p = node_next[p];
+    }
+    ret 0;
+}
+
+void do_place(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..TYPES t = node_type[first];
+    i64 in 0..NODES k = node_next[first];
+    i64 in 0..SYMS s = node_sym[first];
+    bool whole = true;                  // nothing between the variable and this index
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or failed) { break; }
+        i64 in 0..NODES bracket = node_child[k];
+        i64 in 0..NODES x = node_next[bracket];
+        if (sort_of(bracket) == K_LBRACKET) {
+            take(x);
+            put_value(x, node_over[k], false);
+            if (failed) { ret; }
+            if (not v_known) {
+                could_be_undefined(x, "is used as an index");
+                ret;
+            }
+            bool inside = v_from >= 0;
+            if (ty_open[t]) {
+                if (not whole or part_below[x] != s) { inside = false; }
+                if (inside == false and wrong(x)) { say("this index is not proved to be inside the array. Test it first, like if (i in 0..a.len)\n"); }
+            } else {
+                if (v_to >= ty_len[t]) { inside = false; }
+                if (inside == false and wrong(x)) {
+                    say("this index is not proved to be inside the array, whose length is ");
+                    say_value(ty_len[t]);
+                    say(". Test it first, like if (i in 0..");
+                    say_value(ty_len[t]);
+                    say(")\n");
+                }
+            }
+            t = ty_elem[t];
+        } else if (node_over[k] != 0) {
+            // .len
+            of_type(n, t_i64);
+            part_known[n] = true;
+            if (ty_open[t]) {
+                part_from[n] = 0;
+                if (whole) { part_len[n] = s; }
+            } else {
+                part_from[n] = ty_len[t];
+                part_to[n] = ty_len[t];
+            }
+            ret;
+        } else {
+            i64 in 0..SYMS st = ty_struct[t];
+            for (i64 p = sym_first[st]; p < PARTS; p++) {
+                if (p - sym_first[st] >= sym_count[st]) { break; }
+                if (part_name[p] == name_at_node(x)) { t = part_type[p]; break; }
+            }
+        }
+        whole = false;
+        k = node_next[k];
+    }
+    of_type(n, t);
+}
+
+void do_call(i64 in 0..NODES n) {
+    i64 in 0..SYMS f = node_sym[n];
+    i64 in 0..NODES a = first_argument(n);
+    for (i64 p = sym_first[f]; p < PARTS; p++) {
+        if (a == 0 or failed) { break; }
+        if (part_pass[p] == P_COPY) {
+            if (ty_form[part_type[p]] == F_INT) {
+                take(a);
+                put_value(a, part_type[p], false);
+                if (sym_kind[f] == S_HOST and not v_known) { could_be_undefined(a, "goes to a host call"); }
+            }
+        } else if (node_type[a] != t_text) {
+            // The same variable lent twice is all right only if neither can write it.
+            i64 in 0..NODES b = first_argument(n);
+            for (i64 q = sym_first[f]; q < PARTS; q++) {
+                if (b == a or b == 0) { break; }
+                if (part_pass[q] != P_COPY and node_type[b] != t_text and node_sym[b] == node_sym[a] and (part_pass[q] == P_EDIT or part_pass[p] == P_EDIT)) {
+                    complain(a, "this is lent twice, and one of the two can write it: lend it once, or give a copy");
+                }
+                b = next_argument(b);
+            }
+            if (sym_kind[node_sym[a]] == S_GLOBAL and sym_kind[f] == S_FUNCTION) { check_lent_global(a, node_sym[a], f, part_pass[p] == P_EDIT); }
+        }
+        a = next_argument(a);
+    }
+    forget_lent(n);
+    forget_globals();
+    of_type(n, node_type[n]);
+}
+
+void do_comparison(i64 in 0..NODES n) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..KINDS o = sort_of(node_next[a]);
+    i64 in 0..NODES b = node_next[node_next[a]];
+    i64 in 0..TYPES t = node_over[n];
+    of_type(n, t_bool);
+    if (ty_form[t] != F_INT) { ret; }
+    if (o == K_IS) {
+        if (not can_be_undefined(node_type[a])) {
+            if (wrong(a)) {
+                say("this is never Undefined, as ");
+                say_type(node_type[a]);
+                say(" cannot hold it\n");
+            }
+        }
+        ret;
+    }
+    i64 in 0..NODES k = a;
+    for (i64 i = 0; i < 5; i++) {
+        if (k == 0 or failed) { ret; }
+        if (starts_value(k)) {
+            take(k);
+            put_value(k, t, false);
+            if (not v_known and not failed) { could_be_undefined(k, "is used in a comparison"); }
+        }
+        k = node_next[k];
+    }
+}
+
+void do_arithmetic(i64 in 0..NODES n) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..TYPES way = part_in[n];
+    take(a);
+    bool known = v_known;
+    i64 in LOW..HIGH from = v_from;
+    i64 in LOW..HIGH to = v_to;
+    for (i64 i = 0; i < NODES; i++) {
+        i64 in 0..NODES o = node_next[a];
+        if (o == 0 or failed) { break; }
+        i64 in 0..NODES b = node_next[o];
+        i64 in 0..KINDS k = sort_of(o);
+        if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT)) {
+            if (k == K_SLASH or k == K_PERCENT) {
+                if (not part_known[b]) {
+                    could_be_undefined(b, "is a divisor");
+                    ret;
+                }
+                if (part_from[b] <= 0 and part_to[b] >= 0) {
+                    complain(b, "this divisor is not proved to be other than 0. Test it first, like if (d > 0)");
+                    ret;
+                }
+            }
+            combine(k, from, to, part_from[b], part_to[b]);
+            v_known = known and part_known[b];
+            if (not v_known) {
+                v_from = lowest(way);
+                v_to = highest(way);
+            }
+            put_value(b, way, true);
+        } else {
+            // Bits. A shift's amount has to be smaller than the type.
+            if (is_rule(n, R_SHIFT)) {
+                i64 in 0..8 w = ty_int[way];
+                i64 in 0..65 bits = 64;
+                if (w == 0 or w == 4) { bits = 8; }
+                if (w == 1 or w == 5) { bits = 16; }
+                if (w == 2 or w == 6) { bits = 32; }
+                b = last_kid(n);
+                if (not part_known[b]) { could_be_undefined(b, "is a shift's amount"); }
+                if (part_from[b] < 0 or part_to[b] >= bits) { complain(b, "this amount is not proved to be smaller than the number of bits"); }
+            }
+            v_known = known and part_known[b] and not can_be_undefined(way);
+            v_from = lowest(way);
+            v_to = highest(way);
+        }
+        known = v_known;
+        from = v_from;
+        to = v_to;
+        a = b;
+    }
+    v_known = known;
+    v_from = from;
+    v_to = to;
+    part_below[n] = 0;
+    part_len[n] = 0;
+    keep(n);
+}
+
+void do_part(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    part_below[n] = 0;
+    part_len[n] = 0;
+    part_known[n] = true;
+    if (node_type[n] == t_number and not chosen_number(n)) {
+        part_from[n] = HIGH - 1;
+        part_to[n] = HIGH - 1;
+        if (node_known[n]) {
+            part_from[n] = node_value[n];
+            part_to[n] = node_value[n];
+        }
+        ret;
+    }
+    if (node_rule[n] == 0) {
+        if (sort_of(n) != K_NAME) { ret; }
+        i64 in 0..SYMS s = node_sym[n];
+        if (not fact_has[s]) {
+            if (wrong(n)) {
+                say("this does not have a value on every way to here: ");
+                say_name(sym_name[s]);
+                put('\n');
+            }
+            ret;
+        }
+        part_known[n] = fact_known[s];
+        part_from[n] = fact_from[s];
+        part_to[n] = fact_to[s];
+        part_below[n] = fact_below[s];
+        ret;
+    }
+    if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
+        i64 in 0..NODES x = node_next[first];
+        part_known[n] = part_known[x];
+        part_from[n] = part_from[x];
+        part_to[n] = part_to[x];
+        part_below[n] = part_below[x];
+        part_len[n] = part_len[x];
+    } else if (is_call(n)) {
+        do_call(n);
+    } else if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
+        do_place(n);
+    } else if (is_rule(n, R_COMPARISON)) {
+        do_comparison(n);
+    } else if (is_rule(n, R_CAST) or is_rule(n, R_UNARY) and sort_of(first) == K_LPAREN) {
+        i64 in 0..NODES x = first;
+        if (is_rule(n, R_UNARY)) { x = last_kid(n); }
+        take(x);
+        put_value(x, node_want[x], false);
+        put_value(x, node_over[n], false);
+        keep(n);
+        if (node_want[x] == node_over[n]) { part_below[n] = part_below[x]; }
+    } else if (is_rule(n, R_UNARY)) {
+        i64 in 0..NODES x = last_kid(n);
+        if (sort_of(first) == K_MINUS) {
+            take(x);
+            bool known = v_known;
+            combine(K_MINUS, 0, 0, part_from[x], part_to[x]);
+            v_known = known;
+            put_value(x, part_in[n], true);
+            keep(n);
+        } else if (sort_of(first) == K_TILDE) {
+            of_type(n, part_in[n]);
+        }
+    } else if (is_rule(n, R_CHOICE)) {
+        i64 in 0..NODES a = kid(n, 2);
+        i64 in 0..NODES b = kid(n, 4);
+        part_known[n] = part_known[a] and part_known[b];
+        part_from[n] = part_from[a];
+        part_to[n] = part_to[a];
+        if (part_from[b] < part_from[a]) { part_from[n] = part_from[b]; }
+        if (part_to[b] > part_to[a]) { part_to[n] = part_to[b]; }
+        if (part_below[a] == part_below[b]) { part_below[n] = part_below[a]; }
+    } else if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_SHIFT) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) {
+        do_arithmetic(n);
+    }
+}
+
+// Follows an expression that goes to a place of type dest. What is left in v is what is there then.
+void prove(i64 in 0..NODES root, i64 in 0..TYPES dest) {
+    i64 in 0..FRAMES waiting = 0;
+    i64 in 0..DEEP marks = 0;
+    if (failed) { ret; }
+    visit(root, on_the_way(dest), waiting);
+    for (i64 i = 0; i < LOG; i++) {
+        if (waiting < 1 or failed) { break; }
+        i64 in 0..NODES n = open_last[waiting];
+        u8 what = later_what[waiting];
+        waiting = waiting - 1;
+        if (what == T_VISIT) { visit_parts(n, waiting); }
+        if (what == T_DO) { do_part(n); }
+        if (what == T_LEARN) { learn(n, true); }
+        if (what == T_LEARN_NOT) { learn(n, false); }
+        if (what == T_MARK) {
+            if (marks >= DEEP - 1) { too_big("too much in one expression"); }
+            if (marks < DEEP - 1) { marks = marks + 1; }
+            mark_trail[marks] = trail;
+        }
+        if (what == T_BACK) {
+            go_back(mark_trail[marks]);
+            if (marks > 0) { marks = marks - 1; }
+            forget_written(n);
+        }
+    }
+    take(root);
+    if (ty_form[dest] == F_INT and node_type[root] != t_text) { put_value(root, dest, false); }
+}
+
+// ---- Calls that come back to the same function, and globals that are lent ----
+
+// Goes on from node at to the next call of a function, inside s's body. 0 if there is none.
+i64 in 0..NODES next_call(i64 in 0..SYMS s, i64 in 0..NODES from) {
+    i64 in 0..NODES end = node_end[sym_node[s]];
+    for (i64 k = from; k < NODES; k++) {
+        if (k >= end) { ret 0; }
+        if (is_call(k) and node_sym[k] != 0) {
+            if (sym_kind[node_sym[k]] == S_FUNCTION) { ret k; }
+        }
+    }
+    ret 0;
+}
+
+void find_recursion() {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms or failed) { ret; }
+        if (sym_kind[s] == S_FUNCTION and sym_colour[s] == 0) {
+            i64 in 0..SYMS top = 1;
+            sym_stack[1] = s;
+            sym_at[1] = sym_node[s];
+            sym_colour[s] = 1;
+            for (i64 i = 0; i < LOG; i++) {
+                if (top < 1 or failed) { break; }
+                i64 in 0..SYMS f = sym_stack[top];
+                i64 in 0..NODES k = next_call(f, sym_at[top]);
+                if (k == 0) {
+                    sym_colour[f] = 2;
+                    top = top - 1;
+                } else {
+                    if (k < NODES - 1) { sym_at[top] = k + 1; }
+                    i64 in 0..SYMS g = node_sym[k];
+                    if (sym_colour[g] == 1) {
+                        complain(k, "this call can lead back to the same function, and recursion is off unless fahr.config allows it");
+                    } else if (sym_colour[g] == 0 and top < SYMS - 1) {
+                        top = top + 1;
+                        sym_stack[top] = g;
+                        sym_at[top] = sym_node[g];
+                        sym_colour[g] = 1;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Global g is lent to f at node a. With edit, nothing that f calls may use its name, and with read nothing may write it.
+void check_lent_global(i64 in 0..NODES a, i64 in 0..SYMS g, i64 in 0..SYMS f, bool edits) {
+    i64 in 0..SYMS top = 1;
+    i64 in 0..SYMS found = 0;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end) { break; }
+        sym_colour[s] = 0;
+    }
+    sym_stack[1] = f;
+    sym_colour[f] = 1;
+    for (i64 i = 0; i < LOG; i++) {
+        if (top < 1 or found != 0) { break; }
+        i64 in 0..SYMS s = sym_stack[top];
+        top = top - 1;
+        i64 in 0..NODES end = node_end[sym_node[s]];
+        for (i64 k = sym_node[s]; k < NODES; k++) {
+            if (k >= end) { break; }
+            if (node_rule[k] == 0 and node_sym[k] == g and sort_of(k) == K_NAME) {
+                if (edits or written[k]) {
+                    found = s;
+                    break;
+                }
+            }
+            if (is_call(k)) {
+                i64 in 0..SYMS h = node_sym[k];
+                if (h != 0 and sym_kind[h] == S_FUNCTION and sym_colour[h] == 0 and top < SYMS - 1) {
+                    sym_colour[h] = 1;
+                    top = top + 1;
+                    sym_stack[top] = h;
+                }
+            }
+        }
+    }
+    if (found != 0 and wrong(a)) {
+        say("this global is lent to ");
+        say_name(sym_name[f]);
+        say(", and ");
+        say_name(sym_name[found]);
+        if (edits) { say(" uses it by its own name too\n"); } else { say(" writes it by its own name\n"); }
+    }
+}

@@ -644,7 +644,37 @@ bool goes(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to) {
     ret false;
 }
 
-// Whether what is lent fits the parameter. With edit the types have to be the same. With read, the integers inside can have any mode and range.
+// Whether a type keeps its lowest number for Undefined.
+bool can_be_undefined(i64 in 0..TYPES t) {
+    ret ty_form[t] == F_INT and ty_int[t] < 4 and ty_mode[t] == M_PANIC and not ty_ranged[t];
+}
+
+// The lowest and the highest number of a type.
+i64 in LOW..HIGH lowest(i64 in 0..TYPES t) {
+    if (ty_ranged[t]) { ret ty_from[t]; }
+    i64 in LOW..HIGH v = smallest(ty_int[t]);
+    if (can_be_undefined(t) and v < HIGH - 1) { ret v + 1; }
+    ret v;
+}
+
+i64 in LOW..HIGH highest(i64 in 0..TYPES t) {
+    i64 in LOW..HIGH v = too_large(ty_int[t]);
+    if (ty_ranged[t]) {
+        v = ty_to[t];
+    } else if (ty_int[t] == 3 or ty_int[t] == 7) {
+        ret HIGH - 1;
+    }
+    if (v > LOW) { ret v - 1; }
+    ret v;
+}
+
+// Whether every value of integer type a is one of type b.
+bool holds_all(i64 in 0..TYPES b, i64 in 0..TYPES a) {
+    if (can_be_undefined(a) and not can_be_undefined(b)) { ret false; }
+    ret lowest(b) <= lowest(a) and highest(b) >= highest(a);
+}
+
+// Whether what is lent fits the parameter. With edit the types have to be the same. With read, each integer inside has to be one that the parameter's type holds.
 bool lends(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to, bool edits) {
     i64 in 0..TYPES a = from;
     i64 in 0..TYPES b = to;
@@ -654,7 +684,9 @@ bool lends(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to, bool edi
             a = ty_elem[a];
             b = ty_elem[b];
         } else {
-            if (not edits and ty_form[a] == F_INT and ty_form[b] == F_INT and ty_int[a] == ty_int[b]) { ret true; }
+            if (not edits and ty_form[a] == F_INT and ty_form[b] == F_INT and ty_int[a] == ty_int[b]) {
+                if (holds_all(b, a)) { ret true; }
+            }
             break;
         }
     }
@@ -666,6 +698,12 @@ bool lends(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to, bool edi
         put('\n');
     }
     ret false;
+}
+
+// The variable's name in a place.
+i64 in 0..NODES variable_of(i64 in 0..NODES n) {
+    if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) { ret node_child[n]; }
+    ret n;
 }
 
 void want_arguments(i64 in 0..NODES call) {
@@ -691,8 +729,10 @@ void want_arguments(i64 in 0..NODES call) {
                     complain(a, "only a variable, or part of one, can be lent");
                     ret;
                 }
+                if (part_pass[p] == P_EDIT) { written[variable_of(a)] = true; }
                 if (part_pass[p] == P_EDIT and sym_pass[v] == P_READ) { complain(a, "this was lent to read, so it cannot be lent to edit"); }
                 if (not lends(a, node_type[a], part_type[p], part_pass[p] == P_EDIT)) { ret; }
+                lent[a] = true;
                 node_want[a] = node_type[a];
             }
             a = next_argument(a);
@@ -881,6 +921,11 @@ i64 in 0..TYPES read_base(i64 in 0..NODES n) {
 i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
     if (not is_rule(n, R_TYPE)) { ret read_base(n); }
     i64 in 0..NODES b = node_child[n];
+    i64 in 0..NODES last = last_kid(n);
+    if (sort_of(last) == K_STAR or sort_of(last) == K_PTR or sort_of(last) == K_RPAREN) {
+        not_yet(n, "pointers and functions as values");
+        ret 0;
+    }
     i64 in 0..TYPES t = read_base(b);
     i64 in 0..1000 dims = 0;
     i64 in 0..NODES k = node_next[b];

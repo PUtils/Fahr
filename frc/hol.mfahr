@@ -263,6 +263,12 @@ void hol_text(i64 in 0..NODES n) {
 void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     i64 in 0..KINDS k = sort_of(n);
     i64 in 0..NODES first = node_child[n];
+    if (saved[n]) {
+        say("(Var (Local ");
+        hol_saved(n);
+        say("))");
+        ret;
+    }
     if (node_type[n] == t_number and not chosen_number(n)) {
         i64 in 0..TYPES w = node_want[n];
         if (ty_form[w] == F_ARRAY or ty_form[w] == F_STRUCT) {
@@ -410,22 +416,145 @@ void hol_call(i64 in 0..NODES n) {
     put(']');
 }
 
-// The calls inside an expression, in the order they are done. skipped is one that its statement does itself.
-void hol_calls(i64 in 0..NODES root, i64 in 0..NODES skipped) {
-    bool decides = false;
-    put_in_order(root, false);
-    for (i64 i = 0; i < NODES; i++) {
-        if (i >= ordered) { break; }
-        i64 in 0..NODES n = order[i];
-        if (is_rule(n, R_AND) or is_rule(n, R_OR) or is_rule(n, R_CHOICE)) { decides = true; }
+// Whether the code from node a up to b has a call that can change variable s, leaving out calls that n is inside.
+bool call_changes(i64 in 0..NODES a, i64 in 0..NODES b, i64 in 0..SYMS s, i64 in 0..NODES n) {
+    for (i64 c = a; c < NODES; c++) {
+        if (c >= b) { ret false; }
+        bool around = n >= c and n < node_end[c];
+        if (is_call(c) and not around) {
+            if (sym_kind[s] == S_GLOBAL) { ret true; }
+            i64 in 0..SYMS f = node_sym[c];
+            i64 in 0..NODES x = first_argument(c);
+            for (i64 p = sym_first[f]; p < PARTS; p++) {
+                if (x == 0) { break; }
+                if (part_pass[p] == P_EDIT and node_sym[x] == s) { ret true; }
+                x = next_argument(x);
+            }
+        }
     }
-    i64 in 0..NODES left = ordered;
-    while (left > 0) {
-        left = left - 1;
-        if (not failed) {
-            i64 in 0..NODES n = order[left];
+    ret false;
+}
+
+// Whether n reads a variable that a call after it changes. Everything is worked out from left to right, so what was read first is kept.
+bool reads_too_early(i64 in 0..NODES n, i64 in 0..NODES root) {
+    bool variable = sort_of(n) == K_NAME or is_rule(n, R_POSTFIX);
+    i64 in 0..SYMS s = node_sym[n];
+    i64 in 0..TYPES t = node_type[n];
+    if (not variable or s == 0 or lent[n] or node_want[n] == t_skip) { ret false; }
+    if (ty_form[t] != F_INT and ty_form[t] != F_BOOL) { ret false; }
+    if (sym_kind[s] != S_GLOBAL and sym_kind[s] != S_LOCAL) { ret false; }
+    if (call_changes(node_end[n], node_end[root], s, n)) { ret true; }
+    if (hol_then == 0) { ret false; }
+    ret call_changes(hol_then, node_end[hol_then], s, n);
+}
+
+void hol_saved(i64 in 0..NODES n) {
+    say("\"read ");
+    say_value(n);
+    put('"');
+}
+
+// What is still to be done for the calls inside an expression, the last one first
+@C_VISIT (0)
+@C_DO (1)           // a call, or a variable that is read before one
+@C_KEEP (2)         // what the part is so far, in the variable that stands for its and, or, or choice
+@C_IF (3)           // the rest is done only if that variable holds
+@C_IF_NOT (4)
+@C_END (5)
+@C_ELSE (6)
+@C_LAST (7)         // from here on the variable stands for the whole
+
+void call_later(i64 in 0..NODES n, i64 in 0..NODES of, u8 what, edit i64 in 0..FRAMES waiting) {
+    if (waiting >= FRAMES - 1) {
+        too_big("too much in one expression");
+        ret;
+    }
+    waiting = waiting + 1;
+    call_node[waiting] = n;
+    call_of[waiting] = of;
+    call_what[waiting] = what;
+}
+
+// What is inside n, the part that is worked out first on top.
+void call_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    if (node_rule[n] == 0) { ret; }
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..NODES k = last_kid(n);
+    if (is_rule(n, R_CAST) or is_rule(n, R_COMPARISON) and sort_of(node_next[first]) == K_IS) { k = first; }
+    if (is_rule(n, R_SUFFIX)) {
+        if (sort_of(first) == K_LBRACKET) { call_later(node_next[first], 0, C_VISIT, waiting); }
+        ret;
+    }
+    if (is_rule(n, R_UNARY)) {
+        call_later(k, 0, C_VISIT, waiting);
+        ret;
+    }
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret; }
+        if (starts_value(k) and not (is_call(n) and k == first)) { call_later(k, 0, C_VISIT, waiting); }
+        k = part_before(n, k);
+    }
+}
+
+// The calls inside an expression, in the order they are done. skipped is one that its statement does itself. a and f() does f only if a holds, so there the parts
+// are put in a variable one after the other.
+void hol_calls(i64 in 0..NODES root, i64 in 0..NODES skipped) {
+    i64 in 0..FRAMES waiting = 0;
+    if (not has_call(root) and hol_then == 0) { ret; }
+    call_later(root, 0, C_VISIT, waiting);
+    for (i64 i = 0; i < LOG; i++) {
+        if (waiting < 1 or failed) { ret; }
+        i64 in 0..NODES n = call_node[waiting];
+        i64 in 0..NODES of = call_of[waiting];
+        u8 what = call_what[waiting];
+        waiting = waiting - 1;
+        if (what == C_VISIT) {
+            bool decides = is_rule(n, R_AND) or is_rule(n, R_OR) or is_rule(n, R_CHOICE);
+            if (is_rule(n, R_IMPLICATION) and has_call(n)) { not_yet(n, "a call in an implication, in HOL4's form"); }
+            if (decides and has_call(n) and is_rule(n, R_CHOICE)) {
+                i64 in 0..NODES a = kid(n, 2);
+                i64 in 0..NODES b = kid(n, 4);
+                call_later(n, 0, C_LAST, waiting);
+                call_later(b, n, C_END, waiting);
+                call_later(b, n, C_KEEP, waiting);
+                call_later(b, 0, C_VISIT, waiting);
+                call_later(b, n, C_ELSE, waiting);
+                call_later(a, n, C_KEEP, waiting);
+                call_later(a, 0, C_VISIT, waiting);
+                call_later(node_child[n], n, C_IF, waiting);
+                call_later(node_child[n], 0, C_VISIT, waiting);
+            } else if (decides and has_call(n)) {
+                i64 in 0..NODES k = last_kid(n);
+                u8 how = C_IF;
+                if (is_rule(n, R_OR)) { how = C_IF_NOT; }
+                call_later(n, 0, C_LAST, waiting);
+                for (i64 j = 0; j < NODES; j++) {
+                    if (k == 0) { break; }
+                    if (starts_value(k)) {
+                        bool one = k == node_child[n];
+                        if (not one) { call_later(k, n, C_END, waiting); }
+                        call_later(k, n, C_KEEP, waiting);
+                        call_later(k, 0, C_VISIT, waiting);
+                        if (not one) { call_later(n, n, how, waiting); }
+                    }
+                    k = part_before(n, k);
+                }
+            } else {
+                call_later(n, 0, C_DO, waiting);
+                call_parts(n, waiting);
+            }
+        } else if (what == C_DO) {
+            if (reads_too_early(n, root)) {
+                hol_next();
+                say("Assign ");
+                hol_saved(n);
+                put(' ');
+                hol_type(node_type[n]);
+                put(' ');
+                hol_expression(n);
+                saved[n] = true;
+            }
             if (is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_NAME and n != skipped) {
-                if (decides) { not_yet(n, "a call that may not be done, in HOL4's form"); }
                 hol_next();
                 say("Call (SOME (");
                 hol_result(n);
@@ -434,17 +563,44 @@ void hol_calls(i64 in 0..NODES root, i64 in 0..NODES skipped) {
                 say(")) ");
                 hol_call(n);
             }
+        } else if (what == C_KEEP) {
+            hol_next();
+            say("Assign ");
+            hol_saved(of);
+            put(' ');
+            if (is_rule(of, R_CHOICE)) { hol_type(kept_type(of)); } else { say("Truth"); }
+            put(' ');
+            hol_expression(n);
+        } else if (what == C_IF or what == C_IF_NOT) {
+            hol_next();
+            say("If ");
+            if (n == of) {
+                if (what == C_IF_NOT) { say("(Not "); }
+                say("(Var (Local ");
+                hol_saved(of);
+                say("))");
+                if (what == C_IF_NOT) { put(')'); }
+            } else {
+                hol_expression(n);
+            }
+            say(" (block [");
+            hol_first = true;
+        } else if (what == C_ELSE) {
+            say("]) (block [");
+            hol_first = true;
+        } else if (what == C_END) {
+            if (is_rule(of, R_CHOICE)) { say("])"); } else { say("]) Skip"); }
+            hol_first = false;
+        } else {
+            saved[n] = true;
         }
     }
 }
 
-void hol_no_calls(i64 in 0..NODES root) {
-    put_in_order(root, false);
-    for (i64 i = 0; i < NODES; i++) {
-        if (i >= ordered) { ret; }
-        i64 in 0..NODES n = order[i];
-        if (is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_NAME) { not_yet(n, "a call in a loop's condition, in HOL4's form"); }
-    }
+// The type that a choice's value is kept in: what it goes to, whose range is for the end.
+i64 in 0..TYPES kept_type(i64 in 0..NODES n) {
+    if (ty_form[node_want[n]] == F_INT) { ret without_range(node_want[n]); }
+    ret node_type[n];
 }
 
 // Puts a value in a local, declared as type t or already there.
@@ -515,12 +671,7 @@ i64 in 0..NODES hol_simple(i64 in 0..NODES n) {
     i64 in 0..NODES a = node_child[n];
     i64 in 0..NODES b = node_next[a];
     if (is_rule(n, R_CALL)) {
-        i64 in 0..NODES arg = first_argument(n);
-        for (i64 i = 0; i < PARTS; i++) {
-            if (arg == 0) { break; }
-            hol_calls(arg, 0);
-            arg = next_argument(arg);
-        }
+        hol_calls(n, n);
         hol_next();
         say("Call NONE ");
         hol_call(n);
@@ -533,7 +684,9 @@ i64 in 0..NODES hol_simple(i64 in 0..NODES n) {
         if (sort_of(a) == K_NAME and sym_kind[s] == S_LOCAL) {
             hol_assign(s, t, value);
         } else {
+            hol_then = value;
             hol_calls(a, 0);
+            hol_then = 0;
             hol_calls(value, 0);
             hol_next();
             say("Store ");
@@ -580,7 +733,7 @@ void hol_return(i64 in 0..NODES n) {
             if (p == 0 or failed) { break; }
             if (sort_of(p) == K_LPAREN) {
                 p = node_next[p];
-                if (depth == 0) { hol_calls(p, 0); } else { hol_no_calls(p); }
+                hol_calls(p, 0);
                 hol_next();
                 say("If ");
                 hol_expression(p);
@@ -673,7 +826,9 @@ i64 in 0..NODES hol_statement(i64 in 0..NODES n) {
             if (sort_of(cond) == K_SEMI) { cond = 0; } else { step = node_next[step]; }
             if (sort_of(step) == K_RPAREN) { step = 0; }
         }
-        if (cond != 0) { hol_no_calls(cond); }
+        // With a call in its condition, the loop goes on for ever, and its body starts by working the condition out and leaving if it does not hold.
+        bool inside = false;
+        if (cond != 0) { inside = has_call(cond); }
         hol_next();
         say("Loop ");
         if (node_sym[l] != 0) {
@@ -683,12 +838,19 @@ i64 in 0..NODES hol_statement(i64 in 0..NODES n) {
         } else {
             say("NONE ");
         }
-        if (cond != 0) { hol_expression(cond); } else { say("(BoolConst T)"); }
+        if (cond != 0 and not inside) { hol_expression(cond); } else { say("(BoolConst T)"); }
         say(" (block [");
         hol_first = true;
         if (step != 0) { hol_simple(step); }
         say("]) (block [");
         hol_first = true;
+        if (inside) {
+            hol_calls(cond, 0);
+            hol_next();
+            say("If (Not ");
+            hol_expression(cond);
+            say(") (block [Break NONE]) Skip");
+        }
         open_up(after, E_BLOCK, 0);
         ret node_next[node_child[last_kid(l)]];
     }

@@ -377,6 +377,7 @@ i64 in 0..NODES build() {
         for (i64 k = 0; k < TOKENS; k++) {
             if (pos >= log_pos[i] or pos >= TOKENS - 1) { break; }
             attach(depth, new_node(0, pos));
+            if (nodes < NODES - 1) { node_end[nodes] = nodes + 1; }
             pos = pos + 1;
         }
         if (log_rule[i] != 0) {
@@ -391,9 +392,14 @@ i64 in 0..NODES build() {
         } else if (depth > 0) {
             i64 in 0..NODES n = open_node[depth];
             if (node_rule[n] == R_WORDS + 1) { check_words(node_tok[n], pos); }
+            if (nodes < NODES - 1) { node_end[n] = nodes + 1; }
             i64 in 0..NODES only = node_child[n];
             if (only != 0 and depth > 1) {
-                if (node_next[only] == 0) { n = only; }
+                if (node_next[only] == 0) {
+                    // This rule is no part of the tree, so nothing should find it there.
+                    node_rule[n] = 255;
+                    n = only;
+                }
             }
             depth = depth - 1;
             if (depth == 0) { root = n; } else { attach(depth, n); }

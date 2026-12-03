@@ -153,7 +153,44 @@ ngc void places() {
     print("a\tb\"c\\ ");
 }
 
+// Prints its number, so that the order of calls shows.
+ngc i64 in 0..100 told(i64 in 0..100 n) {
+    show(n);
+    digit = 9;
+    ret n;
+}
+
+ngc bool odd(i64 in 0..100 n) { ret told(n) % 2 == 1; }
+
+ngc i64 in 0..10 up(edit i64 in 0..10 n) {
+    if (n < 9) { n++; }
+    ret n;
+}
+
+// Everything is worked out from left to right, and the second side of and and or only where it is needed.
+ngc void orders() {
+    digit = 1;
+    show(digit + told(20) + digit);
+    digit = 2;
+    grid[1][1] = 0;
+    grid[2][2] = 0;
+    if (digit < 3) { grid[digit][digit] = told(21); }
+    show(grid[2][2]);
+    if (odd(1) and odd(2) and odd(3)) { print("a "); } else { print("b "); }
+    if (odd(4) or odd(5) or odd(6)) { print("c "); } else { print("d "); }
+    if (not (odd(7) and (odd(8) or odd(9))) or odd(10)) { print("e "); } else { print("f "); }
+    i64 in 0..10 n = 0;
+    while (up(n) < 4) { show(n); }
+    for (panic i64 i = 0; up(n) < 8; i++) {
+        if (n == 6) { continue; }
+        show(n);
+    }
+    show(n * up(n) + n);
+    show(told((told(3) + told(4)) / 2));
+}
+
 ngc panic i64 main() {
+    orders();
     numbers();
     places();
     show(loops());

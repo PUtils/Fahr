@@ -79,7 +79,10 @@ i64 main() {
         if (command == 't' and not failed) { dump(root); }
         if ((command == 'c' or command == 'h') and not failed) {
             make_types();
-            if (is_rule(root, R_PROGRAM)) { check_program(root); }
+            if (is_rule(root, R_PROGRAM)) {
+                check_program(root);
+                if (not failed) { prove_program(); }
+            }
             if (command == 'h' and not failed) { hol_program(); }
         }
     }

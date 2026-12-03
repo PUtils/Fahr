@@ -13,6 +13,8 @@
 @LOG (2097152)
 @NODES (1048576)
 @SYMS (16384)
+@TRAIL (262144)     // facts to take back
+@GAINS (65536)
 @TYPES (4096)
 @PARTS (16384)      // parameters, and the fields of structs
 @DEEP (1024)        // statements inside each other
@@ -129,6 +131,7 @@ global {
     i64 in 0..TOKENS[NODES] node_tok;   // the token, or the rule's first one
     i64 in 0..NODES[NODES] node_child;
     i64 in 0..NODES[NODES] node_next;
+    i64 in 0..NODES[NODES] node_end;    // a rule and all its parts are the nodes from its own number up to this one
     i64 in 0..NODES[FRAMES] open_node;  // the rules that are open while the tree is made or printed
     i64 in 0..NODES[FRAMES] open_last;  // and the last part of each so far
 
@@ -162,7 +165,9 @@ global {
     i64 in 0..PARTS[SYMS] sym_first;    // the first of its parameters or fields
     i64 in 0..PARTS[SYMS] sym_count;
     i64 in 0..SYMS[NAMES] name_sym;     // what a name is at the moment
+    i64 in 0..SYMS[SYMS] sym_locals;    // a function's first local: its parameters, and then the rest
     bool[SYMS] sym_clear;               // a struct that can be cleared with = 0
+    bool[SYMS] sym_ranged;              // a struct with a range in it
     i64 in 0..PARTS parts;
     i64 in 0..NAMES[PARTS] part_name;
     i64 in 0..TYPES[PARTS] part_type;
@@ -173,6 +178,7 @@ global {
     i64 in 0..TYPES[NODES] node_want;   // the type it goes to
     i64 in 0..TYPES[NODES] node_over;   // what a comparison, an index or a cast works in
     i64 in 0..SYMS[NODES] node_sym;
+    bool[NODES] written;                // a variable's name where it, or part of it, is written or lent to edit
     bool[NODES] node_known;             // a number worked out already
     i64 in LOW..HIGH[NODES] node_value;
     i64 in 0..NODES[NODES] order;       // an expression's parts, each before what is inside it
@@ -186,7 +192,56 @@ global {
     u8[DEEP] open_kind;
     i64 in 0..SYMS[DEEP] open_mark;     // the symbols there were before
 
+    // What is proved. A variable's facts: it is not Undefined, it is between two numbers, it is below an array's length, and it has a value. LOW and LOW + 1 stand for a
+    // 64-bit type's lowest number, and HIGH - 1 for its highest.
+    bool[SYMS] fact_known;
+    i64 in LOW..HIGH[SYMS] fact_from;
+    i64 in LOW..HIGH[SYMS] fact_to;
+    i64 in 0..SYMS[SYMS] fact_below;
+    bool[SYMS] fact_has;
+    i64 in 0..SYMS globals_end;         // the globals are symbols before this one
+    i64 in 0..TRAIL trail;              // what each fact was, to go back to
+    i64 in 0..SYMS[TRAIL] trail_sym;
+    bool[TRAIL] trail_known;
+    i64 in LOW..HIGH[TRAIL] trail_from;
+    i64 in LOW..HIGH[TRAIL] trail_to;
+    i64 in 0..SYMS[TRAIL] trail_below;
+    bool[TRAIL] trail_has;
+    i64 in 0..GAINS gains;              // variables that got their first value in the first branch of an if
+    i64 in 0..SYMS[GAINS] gain;
+
+    // The same about the parts of an expression
+    bool[NODES] part_known;
+    i64 in LOW..HIGH[NODES] part_from;
+    i64 in LOW..HIGH[NODES] part_to;
+    i64 in 0..SYMS[NODES] part_below;
+    i64 in 0..SYMS[NODES] part_len;     // it is this array's length
+    i64 in 0..TYPES[NODES] part_in;     // what its operations are done in
+
+    // The value being worked with
+    bool v_known;
+    i64 in LOW..HIGH v_from;
+    i64 in LOW..HIGH v_to;
+    bool v_out;                         // it may be past the ends of 64 bits
+
+    // Statements that are open while a function is proved
+    i64 in 0..NODES[DEEP] open_node_of;
+    i64 in 0..TRAIL[DEEP] open_trail;
+    i64 in 0..GAINS[DEEP] open_gains;
+    i64 in 0..NODES[DEEP] learn_node;
+    bool[DEEP] learn_sense;
+    i64 in 0..TRAIL[DEEP] mark_trail;   // where to go back to inside an expression
+    u8[SYMS] sym_colour;                // while the calls are followed
+    i64 in 0..SYMS[SYMS] sym_stack;
+    i64 in 0..NODES[SYMS] sym_at;
+
     // While a program is printed in HOL4's form
+    bool[NODES] lent;                   // a place given to a read or edit parameter
+    bool[NODES] saved;                  // a variable read before a call that can change it, and kept
+    i64 in 0..NODES hol_then;           // what is worked out after the expression being printed
+    i64 in 0..NODES[FRAMES] call_node;
+    i64 in 0..NODES[FRAMES] call_of;
+    u8[FRAMES] call_what;
     bool hol_first;                     // no statement is printed yet in this list
     u8[FRAMES] later_what;
 

@@ -12,12 +12,13 @@ import subprocess
 import sys
 
 import check_grammar as grammar
+from proof_cases import PROOFS
 
 ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "exprs", "stmts", "hol", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "exprs", "stmts", "hol", "prove", "follow", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
@@ -69,7 +70,7 @@ WRONG = {
     "$ panic i64 a = 1; panic u8 b = 2; bool c = a < b; }": "these two do not go together: panic i64 and panic u8. Cast one with as", "$ panic i64 a = 1; if (a) { } }": "a condition is a bool, and this is panic i64",
     "$ if (1) { } }": "a condition is a bool, and this is a number", "$ bool a = true + 1; }": "this has to be an integer, and is bool", "$ bool a = not 1; }": "this has to be a bool, and is a number", "$ bool a = 1 and true; }": "this has to be a bool, and is a number",
     "$ panic u8 a = 256; }": "this number does not fit in panic u8", "$ panic i8 a = -128; }": "does not fit in panic i8", "$ modulo i8 a = -128; }": "", "$ modulo u8 a = 256; }": "does not fit in modulo u8", "$ panic u8 a = -1; }": "does not fit",
-    "$ i64 in 0..10 a = 10; }": "does not fit in i64 in 0..10", "$ i64 in 0..10 a = 9; a = a + 100; }": "", "$ panic i64 a = 9223372036854775808; }": "does not fit in panic i64", "$ modulo u64 a = 18446744073709551615; }": "",
+    "$ i64 in 0..10 a = 10; }": "does not fit in i64 in 0..10", "$ i64 in 0..10 a = 9; a = a + 100 - 100; }": "", "$ i64 in 0..10 a = 9; a = a + 100; }": "this is not proved to be inside i64 in 0..10", "$ panic i64 a = 9223372036854775808; }": "does not fit in panic i64", "$ modulo u64 a = 18446744073709551615; }": "",
     "$ modulo u64 a = 18446744073709551616; }": "does not fit in 64 bits", "$ panic u8 a = 1; a = a + 300; }": "1:40: error: this number does not fit in panic u8", "$ panic i64 a = 5 / 0; }": "this divides by zero",
     "$ clamp i16 a = 1; modulo i16 b = 2; bool c = a + b > 0; }": "these have different overflow modes, and nothing says which one to use", "$ clamp i16 a = 1; modulo i16 b = 2; panic i16 c = a + b; }": "",
     "$ clamp i16 a = 1; modulo i16 b = 2; bool c = a < b; }": "different overflow modes", "$ clamp i16 a = 1; modulo i16 b = 2; panic u8[9] x = 0; x[a + b] = 1; }": "different overflow modes",
@@ -84,7 +85,7 @@ WRONG = {
     "$ break; }": "this is not inside a loop", "$ while (true) { break a; } }": "no loop around this has that name", "$ a: while (true) { } while (true) { break a; } }": "no loop around this has that name", "$ a: while (true) { a: while (true) { } } }": "already taken: a",
     "$ while (true) { if (true) { continue; } } }": "", "$ panic u8 a = 1 else { ret; }; }": "panic u8 is never Undefined", "$ panic i64 a = 1 skip; }": "which this function's type does not have", "ngc panic i64 g() { panic i64 a = 1 skip; ret a; }": "",
     "ngc void g(panic i64 a) { } $ g(); }": "g takes 1 argument, and is given 0", "ngc void g(panic i64 a) { } $ g(true); }": "this is bool, and goes to panic i64", "ngc void g(panic i64 a) { } $ panic i64 x = g(1); }": "this is void, and goes to panic i64",
-    "ngc void g(edit panic i64 a) { } $ g(1); }": "only a variable, or part of one, can be lent", "ngc void g(edit panic i64 a) { } $ clamp i64 x = 1; g(x); }": "this is clamp i64, and is lent as panic i64", "ngc void g(read panic i64 a) { } $ clamp i64 x = 1; g(x); }": "",
+    "ngc void g(edit panic i64 a) { } $ g(1); }": "only a variable, or part of one, can be lent", "ngc void g(edit panic i64 a) { } $ clamp i64 x = 1; g(x); }": "this is clamp i64, and is lent as panic i64", "ngc void g(read panic i64 a) { } $ clamp i64 x = 1; g(x); }": "this is clamp i64, and is lent as panic i64", "ngc void g(read clamp i64 a) { } $ panic i64 in 0..9 x = 1; g(x); }": "",
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
@@ -254,7 +255,7 @@ def main():
     fixed = len(cases)
     cases += made_up(rules, count, random.Random(seed))
     bad, refusals = [], 0
-    for code, part in WRONG.items():
+    for code, part in [*WRONG.items(), *PROOFS.items()]:
         status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
         if status != int(part != "") or part not in out or part and (not out.startswith("a.fahr:") or out.count("\n") != 1):
             bad.append(f"{code!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
@@ -284,7 +285,7 @@ def main():
             bad.append(f"{where}: part {d} of the tree differs: frc has {a[d - 3:d + 3]}, and the grammar {b[d - 3:d + 3]}")
     if bad:
         sys.exit("\n".join(bad[:10] + [f"{len(bad)} of {len(cases)} are wrong"]))
-    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types")
+    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, and {len(PROOFS)} of proofs")
 
 
 if __name__ == "__main__":

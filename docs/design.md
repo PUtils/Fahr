@@ -1,6 +1,6 @@
 <h1><img src="logo/fahr-mark.svg" alt="" height="32"> Fahr</h1>
 
-**Status: designed, 2026-12-03. [The compiler](../frc/README.md) reads Fahr and checks its names and types, and does not compile it yet.** This page is what is decided about Fahr: its syntax, what it means, its library and its tools. The shape of a
+**Status: designed, 2026-12-03. [The compiler](../frc/README.md) reads and checks Fahr's core, and does not compile it yet.** This page is what is decided about Fahr: its syntax, what it means, its library and its tools. The shape of a
 program is in [the grammar](grammar.md), and [the core's meaning](../hol) is being defined in HOL4. A few questions are [still open](#what-is-still-open).
 
 Links to nanoFahr go to its `main` branch. Links to microFahr's proof work go to its `pr1nted/prover-in-mfc` branch, where it is.
@@ -1561,6 +1561,12 @@ ngc panic i64 f(edit panic i64[4] p) {
 microFahr accepts this, and both names then reach the same memory. Here nothing changes a parameter behind its function's back, so what is
 proved about it stays true. The compiler sees every call, so the rule costs nothing while a program runs. Lending part of a global counts as
 lending all of it. [The definition](../hol/fahrScript.sml) has it as `run_keeps_fixed` and `edited_is_gone`.
+
+### The order things are worked out
+
+**As in microFahr.** An expression is worked out from left to right, and in an assignment the place before the value: in `a[i] = f();` the index `i` is read before `f` runs. What was read
+stays as it was, even if a later call changes the variable, so with `f` setting `g` to 3, `g + f()` uses the `g` from before. The second side of `and`, `or` and `?:` is worked out only
+where it is needed.
 
 ### Loops and contracts
 

@@ -51,9 +51,12 @@ ngc panic i64 main() {
     assertive i8 s = 127;
     s = s - 1;
     if (s != 126) { ret 10; }
-    if (named() != 6) { ret 11; }
-    if (sign(-5) != -1) { ret 12; }
-    if (sign(0) != 0) { ret 13; }
+    panic i64 loops = named() else { ret 11; };
+    panic i64 minus = sign(-5) else { ret 12; };
+    panic i64 none = sign(0) else { ret 13; };
+    if (loops != 6) { ret 11; }
+    if (minus != -1) { ret 12; }
+    if (none != 0) { ret 13; }
     panic i64 x = a > b ? 1 : a == b ? 2 : 3;
     if (x != 2) { ret 14; }
     panic i64 big = 300;

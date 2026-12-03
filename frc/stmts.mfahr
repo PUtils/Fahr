@@ -16,6 +16,17 @@ bool clears(i64 in 0..TYPES type) {
     ret true;
 }
 
+// Whether there is a range anywhere in a type. A struct knows whether it has one.
+bool has_range(i64 in 0..TYPES type) {
+    i64 in 0..TYPES t = type;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        t = ty_elem[t];
+    }
+    if (ty_form[t] == F_STRUCT) { ret sym_ranged[ty_struct[t]]; }
+    ret ty_ranged[t];
+}
+
 bool no_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
     if (t != t_void) { ret false; }
     complain(n, "void is only for a function that gives nothing back");
@@ -47,6 +58,7 @@ void read_struct(i64 in 0..NODES n) {
         k = node_next[k];
         add_part(s, k, t, P_COPY);
         if (not clears(t)) { sym_clear[s] = false; }
+        if (has_range(t)) { sym_ranged[s] = true; }
         k = node_next[node_next[k]];
     }
     name_sym[sym_name[s]] = s;
@@ -114,6 +126,8 @@ void read_host(i64 in 0..NODES n) {
     i64 in 0..NODES k = node_next[node_child[n]];
     i64 in 0..TYPES t = read_type(k, false);
     if (failed) { ret; }
+    if (has_range(t)) { complain(k, "a host cannot keep a range, so what it gives has none"); }
+    if (ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT) { complain(k, "a host gives one number, a bool or nothing: lend it the rest with edit"); }
     k = node_next[k];
     i64 in 0..SYMS s = declare(k, S_HOST, t, n);
     if (s == 0) { ret; }
@@ -139,7 +153,7 @@ void read_host(i64 in 0..NODES n) {
     i64 in 0..PARTS from = sym_first[s];
     for (i64 p = 0; p < PARTS; p++) {
         if (p >= parts) { ret; }
-        if (p >= from and ty_ranged[part_type[p]]) { complain(n, "a host cannot keep a range, so its parameters have none"); }
+        if (p >= from and has_range(part_type[p])) { complain(n, "a host cannot keep a range, so its parameters have none"); }
     }
 }
 
@@ -247,6 +261,7 @@ i64 in 0..TYPES check_target(i64 in 0..NODES n) {
     if (failed) { ret 0; }
     send(n, t);
     i64 in 0..SYMS s = node_sym[n];
+    written[variable_of(n)] = true;
     if (s == 0) {
         complain(n, "this is not a variable");
     } else if (sym_pass[s] == P_READ) {
@@ -453,6 +468,7 @@ i64 in 0..NODES check_part(i64 in 0..NODES n) {
 void check_body(i64 in 0..SYMS s) {
     i64 in 0..SYMS mark = syms;
     fn = s;
+    if (syms < SYMS - 1) { sym_locals[s] = syms + 1; }
     deep = 0;
     loop_name = 0;
     i64 in 0..PARTS from = sym_first[s];
@@ -506,6 +522,7 @@ void check_program(i64 in 0..NODES root) {
         n = node_next[n];
     }
     i64 in 0..SYMS declared = syms;
+    if (syms < SYMS - 1) { globals_end = syms + 1; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s > declared or failed) { ret; }
         if (sym_kind[s] == S_FUNCTION) { check_body(s); }
