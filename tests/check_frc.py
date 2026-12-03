@@ -12,13 +12,14 @@ import subprocess
 import sys
 
 import check_grammar as grammar
+from config_cases import CASES, OPTIONS
 from proof_cases import PROOFS
 
 ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "exprs", "stmts", "hol", "prove", "follow", "emit", "gen", "code", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "stmts", "hol", "prove", "follow", "emit", "circle", "gen", "code", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
@@ -259,6 +260,14 @@ def main():
         status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
         if status != int(part != "") or part not in out or part and (not out.startswith("a.fahr:") or out.count("\n") != 1):
             bad.append(f"{code!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
+    for config, name, part in OPTIONS:
+        status, out = run(f"options {name}", "fahr.config", config + "\n")
+        if out != part + "\n" if status == 0 else part not in out or not out.startswith("fahr.config:"):
+            bad.append(f"fahr.config {config!r} for {name}: should give {part!r}, and gives {status} and {out!r}")
+    for options, code, part in CASES:
+        status, out = run(f"check {options}", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
+        if status != int(part != "") or part not in out:
+            bad.append(f"{code!r} with {options!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
     for code, part in TOLD.items():
         status, out = run("read", "a.fahr", code + "\n")
         if status != 1 or part not in out or not out.startswith("a.fahr:") or out.count("\n") != 1:
@@ -285,7 +294,7 @@ def main():
             bad.append(f"{where}: part {d} of the tree differs: frc has {a[d - 3:d + 3]}, and the grammar {b[d - 3:d + 3]}")
     if bad:
         sys.exit("\n".join(bad[:10] + [f"{len(bad)} of {len(cases)} are wrong"]))
-    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, and {len(PROOFS)} of proofs")
+    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, and {len(OPTIONS) + len(CASES)} of fahr.config and recursion")
 
 
 if __name__ == "__main__":

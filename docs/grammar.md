@@ -861,6 +861,11 @@ access {
 }
 ```
 
+```fahr-config
+recursion enable file all { "src/tree.fahr"; }
+recursion enable file function { "src/parse.fahr"; "src/walk.fahr"; }
+```
+
 ```fahr-config-refused
 memory ngc all;
 ```

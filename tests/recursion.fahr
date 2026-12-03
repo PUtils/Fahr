@@ -1,0 +1,70 @@
+// Recursion. tests/check_code.py runs it with recursion enable all function; and underentry print 70; in fahr.config.
+host void print(read panic u8[] text) = 1;
+struct P { panic i64 a; panic i64 b; }
+recursive ngc panic i64 fact(i64 in 0..21 n)
+    decreases n
+{
+    ret if (n == 0) 1 else n * fact(n - 1);
+}
+recursive ngc panic i64 sum(panic i64 n, panic i64 so_far)
+    decreases n
+{
+    ret if (n is Undefined) 0 else if (n <= 0) so_far else sum(n - 1, so_far + n);
+}
+recursive ngc bool even(i64 in 0..1000000 n) decreases n { ret if (n == 0) true else odd(n - 1); }
+recursive ngc bool odd(i64 in 0..1000000 n) decreases n { ret if (n == 0) false else even(n - 1); }
+recursive ngc panic i64 fib(i64 in 0..25 n) decreases n {
+    if (n < 2) { ret n; }
+    ret fib(n - 1) + fib(n - 2);
+}
+recursive ngc P walk(i64 in 0..10 n, P p) decreases n {
+    if (n == 0) { ret p; }
+    P q = p;
+    q.a = p.b;
+    q.b = p.a + p.b;
+    ret walk(n - 1, q);
+}
+recursive ngc panic i64 log(i64 in 0..100000 n) decreases n { ret if (n < 1) 0 else log(n / 2) + 1; }
+recursive unbound ngc void count(panic i64 n, edit panic i64 to) {
+    if (n is Undefined) { ret; }
+    if (n > 0) {
+        to = to + 2;
+        count(n - 1, to);
+    }
+}
+global { ngc panic i64[4] guard; }      // just below the stack
+recursive ngc panic i64 total(i64 in 0..1000 n) decreases n {
+    panic i64[6] own = 0;
+    own[5] = n;
+    if (n == 0) { ret 0; }
+    panic i64 rest = total(n - 1);
+    ret rest + own[5];
+}
+ngc panic i64 main() {
+    panic i64 t = total(999) else { ret 8; };
+    if (t != 499500) { ret 8; }
+    for (panic i64 i = 0; i < 4; i++) {
+        panic i64 g_i = guard[i] else { ret 9; };
+        if (g_i != 0) { ret 9; }
+    }
+    panic i64 f = fact(10) else { ret 1; };
+    if (f != 3628800) { ret 1; }
+    panic i64 big = sum(1000000, 0) else { ret 2; };
+    if (big != 500000500000) { ret 2; }
+    if (not even(999998) or odd(10)) { ret 3; }
+    panic i64 g = fib(20) else { ret 4; };
+    if (g != 6765) { ret 4; }
+    P p = 0;
+    p.b = 1;
+    P q = walk(9, p);
+    panic i64 w = q.a else { ret 5; };
+    if (w != 34) { ret 5; }
+    panic i64 l = log(1000) else { ret 6; };
+    if (l != 10) { ret 6; }
+    panic i64 c = 0;
+    count(100000, c);
+    if (c is Undefined) { ret 7; }
+    if (c != 200000) { ret 7; }
+    panic i64 none = 9223372036854775807;
+    ret none + 1;
+}

@@ -4,6 +4,7 @@
 - Each operation, cast and comparison, in each mode, on each integer type and on some ranges, with numbers at the ends of the types and past them.
 - The programs that check_proofs.py makes up, each printing what its functions give back and what is in its variables.
 - tests/structs.fahr, with structs, arrays and texts going everywhere they can.
+- tests/recursion.fahr checks itself, and ends with Undefined.
 - Life, the fire and tests/shared.fahr have to give what microFahr's compiler makes of the same source, and tests/own.fahr checks itself.
 
 usage: check_code.py [--count N] [--seed S] [--jobs N] [--no-build]
@@ -47,9 +48,9 @@ ngc void show(panic i64 v) {
 """
 
 
-def run_code(src):
+def run_code(src, options=""):
     """Compiles and runs a program. Gives its exit code, what it printed, and what the runner said."""
-    status, out = check_frc.run("asm", "a.fahr", src)
+    status, out = check_frc.run(f"asm {options}", "a.fahr", src)
     if status:
         return None, b"", out
     with tempfile.TemporaryDirectory() as d:
@@ -246,6 +247,10 @@ def programs():
     end, differs = (hol, True) if status else compare(src, hol)
     if differs:
         wrong.append(f"tests/structs.fahr: {end}")
+    with open(os.path.join(ROOT, "tests", "recursion.fahr"), encoding="utf8") as f:
+        code, out, said = run_code(f.read(), "r2u70")
+    if (code, out) != (70, b"Undefined\n"):
+        wrong.append(f"tests/recursion.fahr: gives {code} and {out!r}. {said}")
     # The definition's form has no characters past ASCII yet.
     code, out, said = run_code('host void print(read panic u8[] text) = 1;\n' + r'ngc panic i64 main() { print("é\u{e9}\u{20ac}\u{1F600}\0\\\""); ret 3; }')
     if (code, out) != (3, 'éé€😀\0\\"'.encode()):

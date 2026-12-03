@@ -339,7 +339,7 @@ void find_needs() {
             if (sym_need[node_sym[k]] > most) { most = sym_need[node_sym[k]]; }
             if (k < NODES - 1) { k = next_call(s, k + 1); }
         }
-        sym_need[s] = plus(sym_size[s], most);
+        if (sym_round[s]) { circle_need(s); } else { sym_need[s] = plus(sym_size[s], most); }
     }
 }
 
@@ -370,25 +370,42 @@ void start_globals() {
     }
 }
 
-i64 in 0..SYMS find_main(i64 in 0..NODES root) {
-    i64 in 0..SYMS s = name_sym[name_of("main", 0, 4)];
-    if (s != 0 and sym_kind[s] == S_FUNCTION) {
+i64 in 0..SYMS find_entry(i64 in 0..NODES root) {
+    i64 in 0..SYMS s = the_entry();
+    if (s != 0) {
         i64 in 0..TYPES t = sym_type[s];
         if (sym_count[s] != 0) { not_yet(sym_node[s], "a main with parameters"); }
-        if (t != t_void and ty_form[t] != F_INT) { complain(sym_node[s], "main gives an integer back, which is the program's exit code, or nothing"); }
+        if (t != t_void and ty_form[t] != F_INT) { not_yet(sym_node[s], "a main that gives back more than a number"); }
         ret s;
     }
-    complain(root, "there is no main, which is where a program starts");
+    if (warned(tok_use[node_tok[root]])) { say("there is no main, which is where a program starts, so this one does nothing\n"); }
     ret 0;
 }
 
+// Where fahr.config says what to do with Undefined from main
+void end_undefined(i64 in 0..SYMS main_is) {
+    if (not under_prints or main_is == 0) { ret; }
+    if (not can_be_undefined(sym_type[main_is])) { ret; }
+    constant_to(6, UNDEF);
+    say("    eq r6, r6, r0\n    bnz r6, S1\n    halt r0\nS1:\n");
+    // The word Undefined and the end of the line, as two numbers
+    constant_to(6, 7308895133777555029);
+    mem("store64", 6, SP, -16);
+    li(6, 2660);
+    mem("store64", 6, SP, -8);
+    say("    li r1, -16\n    add r1, r1, r14\n    li r2, 10\n    li r3, 0\n    li r4, 0\n    li r5, 0\n    hostio 1\n    li r0, ");
+    say_value(under_code);
+    put('\n');
+}
+
 void write_program(i64 in 0..NODES root) {
-    i64 in 0..SYMS main_is = find_main(root);
+    i64 in 0..SYMS main_is = find_entry(root);
     lay_out_structs();
     if (failed) { ret; }
     mute = true;
     write_functions();
     start_globals();
+    end_undefined(main_is);
     if (failed) { ret; }
     // Where everything is
     text_start = consts * 8;
@@ -402,6 +419,7 @@ void write_program(i64 in 0..NODES root) {
     }
     find_needs();
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
+    if (main_is == 0) { top = plus(at, 64); }
     if (failed) { ret; }
     i64 in 0..CONSTS numbers = consts;
     i64 in 0..CONSTS all_texts = texts;
@@ -432,10 +450,13 @@ void write_program(i64 in 0..NODES root) {
     put('\n');
     frame_used = 8;
     start_globals();
-    say("    jal r15, F");
-    say_value(main_is);
-    put('\n');
-    if (sym_type[main_is] == t_void) { say("    li r0, 0\n"); }
+    if (main_is != 0) {
+        say("    jal r15, F");
+        say_value(main_is);
+        put('\n');
+    }
+    if (sym_type[main_is] == t_void or main_is == 0) { say("    li r0, 0\n"); }
+    end_undefined(main_is);
     say("    halt r0\n");
     write_functions();
     put('\n');

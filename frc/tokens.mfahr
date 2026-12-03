@@ -526,7 +526,10 @@ void mark_types() {
         if (kind == K_IMPORT) { mark_import(t); }
         if (kind == K_NAME) {
             i64 in 0..NAMES n = tok_name[t];
-            if (name_type[n] == 2 and (a == K_NAME or b == K_LESS)) { tok_place[t] = true; }
+            // In fahr.config, enable file function is not about the type.
+            bool config = false;
+            if (b == K_NAME) { config = tok_name[t - 1] == name_of("enable", 0, 6); }
+            if (name_type[n] == 2 and (a == K_NAME or b == K_LESS) and not config) { tok_place[t] = true; }
             if (b == K_DOT and a == K_NAME and t >= 2) {
                 if (tok_kind[t - 2] == K_NAME and foreign(n)) { tok_place[t] = true; }
             }

@@ -1,0 +1,378 @@
+// Recursion, where fahr.config allows it. A circle is functions that all lead back to each other. Each of them says what gets smaller with every call, and then there are only
+// so many levels, or is unbound. Where a call back is the last thing a function does, it is a jump, and takes no room. Otherwise the stack has room for every level.
+
+// Whether a call in one function can lead to another.
+bool leads_to(i64 in 0..SYMS from, i64 in 0..SYMS to) {
+    i64 in 0..SYMS top = 1;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end) { break; }
+        sym_colour[s] = 0;
+    }
+    sym_stack[1] = from;
+    for (i64 i = 0; i < LOG; i++) {
+        if (top < 1) { ret false; }
+        i64 in 0..SYMS s = sym_stack[top];
+        top = top - 1;
+        i64 in 0..NODES k = next_call(s, sym_node[s]);
+        for (i64 j = 0; j < NODES; j++) {
+            if (k == 0) { break; }
+            i64 in 0..SYMS g = node_sym[k];
+            if (g == to) { ret true; }
+            if (sym_colour[g] == 0 and top < SYMS - 1) {
+                sym_colour[g] = 1;
+                top = top + 1;
+                sym_stack[top] = g;
+            }
+            if (k < NODES - 1) { k = next_call(s, k + 1); }
+        }
+    }
+    ret false;
+}
+
+bool same_circle(i64 in 0..SYMS a, i64 in 0..SYMS b) {
+    if (not sym_round[a] or not sym_round[b]) { ret false; }
+    if (a == b) { ret true; }
+    if (not leads_to(a, b)) { ret false; }
+    ret leads_to(b, a);
+}
+
+// ---- What gets smaller ----
+
+void add_term(i64 in 0..SYMS s, i64 in LOW..HIGH by) {
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= terms) { break; }
+        if (term_sym[i] == s) {
+            i64 sum = term_by[i] + by;
+            if (sum in LOW..HIGH) { term_by[i] = sum; } else { term_bad = true; }
+            ret;
+        }
+    }
+    if (terms >= 15) {
+        term_bad = true;
+        ret;
+    }
+    term_sym[terms] = s;
+    term_by[terms] = by;
+    terms = terms + 1;
+}
+
+void add_rest(i64 v) {
+    if (v is Undefined) {
+        term_bad = true;
+        ret;
+    }
+    i64 sum = term_rest + v else {
+        term_bad = true;
+        ret;
+    };
+    if (sum in LOW..HIGH) { term_rest = sum; } else { term_bad = true; }
+}
+
+// Adds n times by to the sum. If n is more than variables and numbers, the sum is no good.
+void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
+    i64 in 0..NODES[64] pile = 0;
+    i64 in -999999999..1000000000[64] pile_by = 0;
+    i64 in 0..64 top = 1;
+    pile[1] = root;
+    pile_by[1] = times_it;
+    for (i64 i = 0; i < NODES; i++) {
+        if (top < 1 or term_bad) { ret; }
+        i64 in 0..NODES n = no_parens(pile[top]);
+        i64 in -999999999..1000000000 by = pile_by[top];
+        top = top - 1;
+        i64 in 0..NODES a = node_child[n];
+        if (node_type[n] == t_number) {
+            if (not node_known[n]) {
+                term_bad = true;
+                ret;
+            }
+            add_rest(node_value[n] * by);
+        } else if (sort_of(n) == K_NAME) {
+            if (sym_kind[node_sym[n]] != S_LOCAL) {
+                term_bad = true;
+                ret;
+            }
+            add_term(node_sym[n], by);
+        } else if (is_rule(n, R_SUM)) {
+            bool minus = false;
+            for (i64 j = 0; j < NODES; j++) {
+                if (a == 0) { break; }
+                if (sort_of(a) == K_MINUS) { minus = true; }
+                if (sort_of(a) == K_PLUS) { minus = false; }
+                if (starts_value(a)) {
+                    if (top >= 63) {
+                        term_bad = true;
+                        ret;
+                    }
+                    top = top + 1;
+                    pile[top] = a;
+                    pile_by[top] = by;
+                    if (minus) { pile_by[top] = 0 - by; }
+                }
+                a = node_next[a];
+            }
+        } else if (is_rule(n, R_PRODUCT) and is_half(n)) {
+            // x / 2 is at most x - 1 if x is at least 1. That is only of use where it is taken away.
+            if (by >= 0 or part_from[a] < 1 or not part_known[a]) {
+                term_bad = true;
+                ret;
+            }
+            add_rest(0 - by);
+            if (top < 63) { top = top + 1; }
+            pile[top] = a;
+            pile_by[top] = by;
+        } else if (is_rule(n, R_PRODUCT)) {
+            // A number times something
+            i64 in 0..NODES o = node_next[a];
+            i64 in 0..NODES b = node_next[o];
+            i64 in 0..NODES number = b;
+            i64 in 0..NODES other = a;
+            if (node_type[a] == t_number) {
+                number = a;
+                other = b;
+            }
+            bool fine = sort_of(o) == K_STAR and node_next[b] == 0 and node_type[number] == t_number and node_known[number];
+            i64 product = node_value[number] * by else {
+                term_bad = true;
+                ret;
+            };
+            if (product in -999999999..1000000000 and fine) {
+                if (top < 63) { top = top + 1; }
+                pile[top] = other;
+                pile_by[top] = product;
+            } else {
+                term_bad = true;
+            }
+        } else {
+            term_bad = true;
+        }
+    }
+}
+
+// x / c, with c at least 2
+bool is_half(i64 in 0..NODES n) {
+    i64 in 0..NODES o = node_next[node_child[n]];
+    i64 in 0..NODES c = node_next[o];
+    if (sort_of(o) != K_SLASH or node_next[c] != 0 or not node_known[c]) { ret false; }
+    ret node_value[c] >= 2;
+}
+
+// The lowest the sum can be, from what is known about each variable. types says to use only their types.
+i64 in LOW..HIGH lowest_sum(bool types_only) {
+    i64 v = term_rest;
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= terms or term_bad) { break; }
+        i64 in 0..SYMS s = term_sym[i];
+        i64 in LOW..HIGH from = fact_from[s];
+        i64 in LOW..HIGH to = fact_to[s];
+        if (types_only) {
+            from = lowest(sym_type[s]);
+            to = highest(sym_type[s]);
+        }
+        if (term_by[i] > 0) {
+            if (no_low(from)) { ret LOW; }
+            v = v + from * term_by[i];
+        } else if (term_by[i] < 0) {
+            if (no_high(to)) { ret LOW; }
+            v = v + to * term_by[i];
+        }
+    }
+    if (term_bad or v is Undefined) { ret LOW; }
+    if (v in LOW..HIGH) { ret v; }
+    if (v < 0) { ret LOW; }
+    ret HIGH - 1;
+}
+
+void no_terms() {
+    terms = 0;
+    term_rest = 0;
+    term_bad = false;
+}
+
+// What function s says gets smaller has ends, from the types of its parameters.
+void find_ends(i64 in 0..SYMS s) {
+    i64 in 0..NODES m = sym_measure[s];
+    no_terms();
+    add_sum(m, 1);
+    if (term_bad) {
+        not_yet(m, "a decreases that is more than variables, numbers, + and -, and * by a number");
+        ret;
+    }
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= terms) { break; }
+        if (writes_variable(last_kid(sym_node[s]), term_sym[i])) { complain(m, "this is about a parameter that the function changes. Copy the parameter, and change the copy"); }
+        if (ty_int[sym_type[term_sym[i]]] == 7 and not ty_ranged[sym_type[term_sym[i]]]) { not_yet(m, "a decreases about a u64 without a range"); }
+    }
+    sym_low[s] = lowest_sum(true);
+    no_terms();
+    add_sum(m, -1);
+    i64 in LOW..HIGH other_way = lowest_sum(true);
+    if (other_way <= LOW + 1) { sym_high[s] = HIGH - 1; } else { sym_high[s] = 0 - other_way; }
+}
+
+// Which functions are in circles, and whether they say enough.
+void find_circles() {
+    if (may_recurse == 0) { ret; }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end or failed) { ret; }
+        if (sym_kind[s] == S_FUNCTION) {
+            sym_round[s] = leads_to(s, s);
+            if (sym_round[s]) {
+                i64 in 0..NODES name = sym_node[s];
+                if (may_recurse == 2 and not sym_recursive[s]) {
+                    complain(name, "this function can lead back to itself, and fahr.config allows that only with recursive in front");
+                } else if (not sym_unbound[s] and sym_measure[s] == 0) {
+                    complain(name, "this function can lead back to itself. Say what gets smaller each time, with decreases, or that it need not end, with unbound");
+                }
+                if (sym_measure[s] != 0 and not sym_unbound[s] and not failed) { find_ends(s); }
+            }
+        }
+    }
+}
+
+// Call n is from fn to f, and maybe back.
+void check_circle(i64 in 0..NODES n, i64 in 0..SYMS f) {
+    if (not same_circle(f, fn)) { ret; }
+    bool free_of_ends = sym_unbound[f] or sym_unbound[fn];
+    if (not is_last[n]) {
+        sym_deep[fn] = true;
+        if (free_of_ends) {
+            complain(n, "an unbound function can call itself only as the last thing it does, so that the stack cannot run out");
+            ret;
+        }
+        if (sym_low[f] == LOW or sym_high[f] >= MEM or sym_low[f] <= 0 - MEM) {
+            complain(sym_measure[f], "nothing says how many levels deep this can go. Give the parameter a range, as in i64 in 0..100, or make the call the last thing the function does");
+            ret;
+        }
+    }
+    if (free_of_ends) { ret; }
+    // What there is now, less what there will be, is at least 1.
+    no_terms();
+    add_sum(sym_measure[fn], 1);
+    i64 in 0..16 count = terms;
+    i64 in LOW..HIGH rest = term_rest;
+    i64 in 0..SYMS[16] one = term_sym;
+    i64 in LOW..HIGH[16] one_by = term_by;
+    no_terms();
+    add_sum(sym_measure[f], 1);
+    i64 in 0..16 count_f = terms;
+    i64 in LOW..HIGH rest_f = term_rest;
+    i64 in 0..SYMS[16] two_syms = term_sym;
+    i64 in LOW..HIGH[16] two_by = term_by;
+    no_terms();
+    for (i64 i = 0; i < 16; i++) {
+        if (i < count) { add_term(one[i], one_by[i]); }
+    }
+    add_rest(rest);
+    add_rest(0 - rest_f);
+    for (i64 i = 0; i < 16; i++) {
+        if (i < count_f) {
+            i64 in 0..NODES a = argument_for(n, f, two_syms[i]);
+            i64 in LOW..HIGH by = two_by[i];
+            i64 in 0..TYPES way = on_the_way(sym_type[two_syms[i]]);
+            // Where a number wraps or is cut, less can be more.
+            bool exact = ty_mode[way] == M_PANIC and part_known[a];
+            if (by in -999999999..1000000000 and exact) { add_sum(a, 0 - by); } else { term_bad = true; }
+        }
+    }
+    if (lowest_sum(false) < 1) { complain(n, "this is not proved to make what is after decreases smaller"); }
+}
+
+// The argument that parameter v of f gets.
+i64 in 0..NODES argument_for(i64 in 0..NODES call, i64 in 0..SYMS f, i64 in 0..SYMS v) {
+    i64 in 0..NODES a = first_argument(call);
+    i64 in 0..SYMS p = sym_locals[f];
+    for (i64 i = 0; i < PARTS; i++) {
+        if (p == v or a == 0) { ret a; }
+        if (p < SYMS - 1) { p = p + 1; }
+        a = next_argument(a);
+    }
+    ret a;
+}
+
+// ---- Calls that are the last thing a function does ----
+
+// Whether call n can be a jump: it goes back into the circle, gives back what this function does, and its arguments need nothing in this function's frame.
+bool can_jump(i64 in 0..NODES n) {
+    i64 in 0..SYMS f = node_sym[n];
+    if (sym_kind[f] != S_FUNCTION or not sym_round[f] or not sym_round[fn]) { ret false; }
+    if (sym_type[f] != sym_type[fn] or ty_form[sym_type[f]] == F_STRUCT or ty_form[sym_type[f]] == F_ARRAY) { ret false; }
+    i64 in 0..NODES a = first_argument(n);
+    i64 in 0..8 words = 0;
+    for (i64 p = sym_first[f]; p < PARTS; p++) {
+        if (a == 0) { break; }
+        i64 in 0..TYPES t = part_type[p];
+        if (words > 4) { ret false; }
+        words = words + 1;
+        if (part_pass[p] == P_COPY) {
+            if (ty_form[t] == F_STRUCT or ty_form[t] == F_ARRAY) { ret false; }
+        } else {
+            if (ty_open[t]) { words = words + 1; }
+            if (node_type[a] != t_text) {
+                i64 in 0..SYMS v = node_sym[a];
+                if (sym_kind[v] != S_GLOBAL and sym_pass[v] == P_COPY) { ret false; }
+            }
+        }
+        a = next_argument(a);
+    }
+    if (words > 5) { ret false; }
+    ret same_circle(f, fn);
+}
+
+// ret f();
+void note_last(i64 in 0..NODES value) {
+    i64 in 0..NODES n = no_parens(value);
+    if (is_call(n)) { is_last[n] = can_jump(n); }
+}
+
+// f(); with nothing after it
+void note_last_statement(i64 in 0..NODES n, i64 in 0..NODES after) {
+    if (not is_call(n) or sym_type[fn] != t_void) { ret; }
+    bool last = is_rule(after, R_RETURN);
+    if (after == 0 or sort_of(after) == K_RBRACE) {
+        last = true;
+        for (i64 d = 1; d < DEEP; d++) {
+            if (d > deep) { break; }
+            if (open_kind[d] == Q_LOOP or open_kind[d] == Q_HANDLER) { last = false; }
+            if (open_after[d] != 0 and sort_of(open_after[d]) != K_RBRACE) { last = false; }
+        }
+    }
+    if (last) { is_last[n] = can_jump(n); }
+}
+
+// ---- The stack ----
+
+// What every function in s's circle needs: room for all of its levels, or for one if they are all jumps.
+void circle_need(i64 in 0..SYMS s) {
+    i64 in 0..MEM frame = 0;
+    i64 in 0..MEM outside = 0;
+    i64 in LOW..HIGH low = HIGH - 1;
+    i64 in LOW..HIGH high = LOW;
+    bool is_deep = false;
+    for (i64 g = 1; g < SYMS; g++) {
+        if (g >= globals_end) { break; }
+        if (sym_kind[g] == S_FUNCTION and same_circle(s, g)) {
+            if (sym_size[g] > frame) { frame = sym_size[g]; }
+            if (sym_deep[g]) { is_deep = true; }
+            if (sym_low[g] < low) { low = sym_low[g]; }
+            if (sym_high[g] > high) { high = sym_high[g]; }
+            i64 in 0..NODES k = next_call(g, sym_node[g]);
+            for (i64 j = 0; j < NODES; j++) {
+                if (k == 0) { break; }
+                i64 in 0..SYMS h = node_sym[k];
+                if (sym_need[h] > outside and not same_circle(s, h)) { outside = sym_need[h]; }
+                if (k < NODES - 1) { k = next_call(g, k + 1); }
+            }
+        }
+    }
+    i64 in 0..MEM all = frame;
+    if (is_deep) {
+        i64 levels = high - low + 1;
+        if (levels in 1..MEM) { all = times(frame, levels); } else { too_big("recursion this deep"); }
+    }
+    all = plus(all, outside);
+    for (i64 g = 1; g < SYMS; g++) {
+        if (g >= globals_end) { ret; }
+        if (sym_kind[g] == S_FUNCTION and same_circle(s, g)) { sym_need[g] = all; }
+    }
+}

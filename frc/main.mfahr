@@ -5,6 +5,7 @@
 //   check    reads a program, and checks its names and types
 //   hol      prints it as the definition in HOL4 has it
 //   asm      compiles it, and prints nanoFahr assembly
+//   options  reads a fahr.config, and prints what it says about the file named after the command, for the first line of the commands above
 //
 // The exit code is 0 if all is well, and 1 if the program has an error.
 
@@ -34,6 +35,9 @@ u8 read_input() {
         if (i >= have or line >= 2) { break; }
         if (src[i] == '\n') {
             line = line + 1;
+        } else if (line == 0 and opts_len < 1024) {
+            opts[opts_len] = src[i];
+            opts_len = opts_len + 1;
         } else if (line == 1 and path_len < 256) {
             path[path_len] = src[i];
             path_len = path_len + 1;
@@ -64,8 +68,11 @@ bool ends_with(read u8[] end) {
 i64 main() {
     load_tables();
     u8 command = read_input();
+    asked = command;
+    if (not failed and command != 'o') { read_options(); }
     if (not failed) { read_tokens(); }
     if (not failed) {
+        if (c_bits) { swap_bits(); }
         mark_types();
         if (ends_with(".ifahr")) {
             parse(START_INTERFACE);
@@ -77,6 +84,7 @@ i64 main() {
     }
     if (not failed) {
         i64 in 0..NODES root = build();
+        if (command == 'o' and not failed) { write_options(root); }
         if (command == 't' and not failed) { dump(root); }
         if ((command == 'c' or command == 'h' or command == 'a') and not failed) {
             make_types();

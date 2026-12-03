@@ -360,6 +360,15 @@ void check_words(i64 in 0..TOKENS a, i64 in 0..TOKENS b) {
     if (memory == 0) {
         if (error_at(tok_use[a])) { say("this function does not say where its memory is: write gc or ngc in front of it\n"); }
     }
+    if (no_gc and memory != 0 and tok_word[memory] == K_GC) {
+        if (error_at(tok_use[memory])) { say("fahr.config does not allow gc here\n"); }
+    }
+    if (no_ngc and memory != 0 and tok_word[memory] == K_NGC) {
+        if (error_at(tok_use[memory])) { say("fahr.config does not allow ngc here\n"); }
+    }
+    if (not in_order(a, b)) {
+        if (error_at(tok_use[a])) { say("these words are not in the order that fahr.config asks for\n"); }
+    }
     if (unbound_at != 0 and not recursive) {
         if (error_at(tok_use[unbound_at])) { say("only a recursive function can be unbound\n"); }
     }

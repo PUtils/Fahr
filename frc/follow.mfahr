@@ -121,6 +121,21 @@ i64 in 0..NODES follow_part(i64 in 0..NODES n) {
     ret 0;
 }
 
+// The function a program starts at, if this file has it: main, or what fahr.config names.
+i64 in 0..SYMS the_entry() {
+    i64 in 0..NAMES name = entry_name;
+    if (name == 0) { name = name_of("main", 0, 4); }
+    i64 in 0..SYMS s = name_sym[name];
+    if (s == 0 or sym_kind[s] != S_FUNCTION) { ret 0; }
+    ret s;
+}
+
+// What the program gives back is not Undefined, unless fahr.config says what to do then. v has the value.
+void check_exit(i64 in 0..NODES n) {
+    if (v_known or under_prints or failed or not can_be_undefined(sym_type[fn])) { ret; }
+    if (fn == the_entry()) { complain(n, "this could be Undefined, and the program would end with it. Give a number back, or say underentry print 70; in fahr.config"); }
+}
+
 void follow_return(i64 in 0..NODES n) {
     i64 in 0..TYPES t = sym_type[fn];
     i64 in 0..TRAIL mark = trail;
@@ -138,7 +153,9 @@ void follow_return(i64 in 0..NODES n) {
                 i64 in 0..TRAIL inner = trail;
                 learn(cond, true);
                 p = node_next[node_next[cond]];
+                note_last(p);
                 prove(p, t);
+                check_exit(p);
                 go_back(inner);
                 learn(cond, false);
             }
@@ -146,12 +163,16 @@ void follow_return(i64 in 0..NODES n) {
         }
         k = node_next[k];
         if (sort_of(k) != K_ELSE) {
+            v_known = false;
+            check_exit(n);
             go_back(mark);
             ret;
         }
         k = node_next[k];
     }
+    note_last(k);
     prove(k, t);
+    check_exit(k);
     go_back(mark);
 }
 
@@ -311,7 +332,12 @@ i64 in 0..NODES follow_statement(i64 in 0..NODES n) {
     if (k == K_NAME or k == K_BREAK or k == K_CONTINUE) { ret after; }
     i64 in 0..TRAIL mark = trail;
     i64 in 0..NODES inside = 0;
-    if (is_rule(first, R_DECLARATION)) { inside = follow_declaration(first); } else { inside = follow_part(first); }
+    if (is_rule(first, R_DECLARATION)) {
+        inside = follow_declaration(first);
+    } else {
+        note_last_statement(first, after);
+        inside = follow_part(first);
+    }
     if (inside != 0 and mark <= trail) {
         follow_open(after, Q_HANDLER, 0);
         ret node_next[node_child[inside]];
@@ -426,6 +452,7 @@ void prove_program() {
         if (sym_kind[s] == S_GLOBAL) { fact_has[s] = true; }
     }
     find_recursion();
+    if (not failed) { find_circles(); }
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= globals_end or failed) { ret; }
         if (sym_kind[s] == S_FUNCTION) { follow_function(s); }

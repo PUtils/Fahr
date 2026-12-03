@@ -796,6 +796,13 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     }
     i64 in 0..DEEP at = temp;
     i64 in 0..MEM word = 1;
+    bool jumps = is_last[call];
+    if (jumps) {
+        // This function's frame is done with. The arguments are all in registers.
+        mem("load64", RA, SP, 0);
+        li(SA, sym_size[fn]);
+        op3("add", SP, SP, SA);
+    }
     i64 in 0..MEM area = 0;
     if (is_big(t)) {
         // The function puts it here, whose address is its first word.
@@ -814,6 +821,12 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
                 word = plus(word, 1);
             }
         }
+    }
+    if (jumps) {
+        say("    jmp F");
+        say_value(s);
+        put('\n');
+        ret;
     }
     for (i64 i = 0; i < 5; i++) {
         if (i < temp) { mem("store64", i + 6, SP, 8 + i * 8); }

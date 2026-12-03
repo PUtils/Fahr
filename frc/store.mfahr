@@ -62,11 +62,24 @@ host i64 scan(edit u8[] into) = 2;
 
 global {
     bool failed;
+    u8 asked;                           // the command's first letter
 
     u8[SRC] src;
     i64 in 0..SRC1 len;
     u8[256] path;                       // the source file's name
     i64 in 0..257 path_len;
+
+    // What fahr.config says about this file, as config.mfahr writes it
+    u8[1024] opts;
+    i64 in 0..1025 opts_len;
+    u8 may_recurse;                     // 0 is nothing, 1 is everything, and 2 is what is marked recursive
+    bool c_bits;
+    bool no_gc;
+    bool no_ngc;
+    bool pedantic;
+    bool under_prints;                  // what main gives back can be Undefined, and then the program prints it and ends with this
+    i64 in 0..256 under_code;
+    i64 in 0..NAMES entry_name;
 
     // Names. Each is kept once, and is a number from then on. 0 is none.
     u8[POOL] pool;
@@ -233,6 +246,20 @@ global {
     i64 in 0..NODES[DEEP] learn_node;
     bool[DEEP] learn_sense;
     i64 in 0..TRAIL[DEEP] mark_trail;   // where to go back to inside an expression
+    // Recursion. A circle is functions that all lead back to each other.
+    bool[SYMS] sym_round;               // it is in one
+    bool[SYMS] sym_unbound;
+    bool[SYMS] sym_recursive;           // it is marked so
+    i64 in 0..NODES[SYMS] sym_measure;  // what gets smaller, after decreases
+    i64 in LOW..HIGH[SYMS] sym_low;     // the lowest and highest that can be
+    i64 in LOW..HIGH[SYMS] sym_high;
+    bool[SYMS] sym_deep;                // some call back into the circle is not the last thing the function does
+    bool[NODES] is_last;                // a call back that is the last thing
+    i64 in 0..SYMS[16] term_sym;        // a sum of variables, each times a number, and a number
+    i64 in LOW..HIGH[16] term_by;
+    i64 in 0..16 terms;
+    i64 in LOW..HIGH term_rest;
+    bool term_bad;
     u8[SYMS] sym_colour;                // while the calls are followed
     i64 in 0..SYMS[SYMS] sym_stack;
     i64 in 0..NODES[SYMS] sym_at;

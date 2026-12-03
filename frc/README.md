@@ -35,6 +35,28 @@ the machine runs it over the source. The machine keeps its own stacks, since mic
 | [`parse.mfahr`](parse.mfahr) | The machine, and the tree it makes. A rule with only one part is left out of the tree, and its part stands for it |
 | [`main.mfahr`](main.mfahr) | The commands. frc's whole input is on standard input, since microFahr's host has no files: a command, the source's name, and the source |
 
+## `fahr.config`
+
+`frc` reads the [`fahr.config`](../docs/default.md) in the file's folder, or in the nearest folder above it that has one. What it does with each option so far:
+
+| Option | Now |
+|---|---|
+| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry` | Done. `entry` matters where it names the file being built. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
+| `express end`, `default array` other than 0 | Refused, as they change what a program means, and frc does not compile that yet |
+| `proof`, `endian`, `seed`, `hot`, `default channel`, `infi` and `round`, `fetch`, `compatible`, `libs`, `access` | Read, and there is nothing yet that they change |
+
+Each option is stated once. A file with no `main` is built into a program that does nothing, with a warning.
+
+## Recursion
+
+It is off [unless `fahr.config` allows it](../docs/design.md#recursion). Where it is on:
+
+- **`decreases` is proved** at each call back, also between functions that call each other. It can be variables and numbers with `+` and `-`, and `*` by a number, and an argument can also
+  be divided, as in `f(n / 2)`.
+- **A call back that is the last thing a function does is a jump,** and takes no room, so it can go on for ever in an `unbound` function. It has to be `ret f(x);`, or `f(x);` with nothing
+  after it, give back the same type, and have at most five words of arguments, with no struct or array by value, and no variable of its own lent.
+- **Any other needs a largest depth,** which comes from the types of the parameters, as `fact(i64 in 0..21 n)` is at most 21 levels. The stack has room for all of them.
+
 ## What it checks
 
 The core: the integers from 8 to 64 bits with their modes and ranges, `bool`, arrays, structs, globals, host calls, functions, `if`, `while`, `for`, `ret if`, named loops, `else` and `skip`.
@@ -53,7 +75,7 @@ Anything else is refused with "frc cannot compile this yet".
 - **Where a proof comes from:** a test such as `if (i in 0..8)`, a counting `for`, a range type, `else` and `skip`, and arithmetic on what is known. A call can change any global, so it ends
   what is known about them.
 - **Order:** an expression is worked out from left to right, and the second side of `and` and `or` only where it is needed. So `g + f()` reads `g` before `f` runs.
-- **Not yet:** contracts, and recursion where `fahr.config` allows it. `requires` and `invariant` are read, and nothing is taken from them.
+- **Not yet:** contracts. `requires`, `ensures` and `invariant` are read, and nothing is taken from them or checked. Nor is it checked that a loop ends.
 
 | File | What it does |
 |---|---|
@@ -62,6 +84,8 @@ Anything else is refused with "frc cannot compile this yet".
 | [`stmts.mfahr`](stmts.mfahr) | Declarations and statements |
 | [`prove.mfahr`](prove.mfahr) | What is proved about variables and expressions |
 | [`follow.mfahr`](follow.mfahr) | The same for statements, in the order they run |
+| [`config.mfahr`](config.mfahr) | `fahr.config`. Its options for a file become one line of text, which comes with the command |
+| [`circle.mfahr`](circle.mfahr) | Recursion: what gets smaller, which calls are jumps, and how deep it goes |
 | [`hol.mfahr`](hol.mfahr) | Prints the program in the form of [the definition](../hol/fahrScript.sml), with what each comparison, index and cast works in |
 
 ## The code it writes
@@ -73,7 +97,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **Each step in its own mode,** as [the definition](../hol/fahrScript.sml) has it. Where frc proved that a number fits, there is no check. `panic` on `i64` is one
   instruction of nanoFahr's. For `clamp`, `assertive`, and ranges that wrap, arithmetic on 64 bits gives the exact result in 128, and a routine puts that in the type.
 - **No check on an index or a divisor,** since each is proved. If frc were wrong there, the program could read or write another of its own variables, and not leave the sandbox.
-- **The stack is as large as it has to be,** worked out from the calls, since there is no recursion yet.
+- **The stack is as large as it has to be,** worked out from the calls, and from how deep recursion can go.
 - **Not decided yet:** a `wassertive` number wraps and says nothing, and an `assertive` one that does not fit ends the program with code 126, saying nothing.
 - **Not yet:** `&&`, `^`, `||`, `~` and shifts, which the definition does not have yet either, `implies` and `iff`, a `main` with parameters, and lending a host a
   `bool` to edit.
@@ -89,7 +113,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types and 55 about proofs, wrong ones and right ones that look wrong.
+mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types and 57 about proofs, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -113,5 +137,5 @@ A million bytes of source, 262,143 tokens and 65,535 different names. A file tha
 
 ## What comes next
 
-1. `fahr.config`, contracts, and recursion where it allows it.
+1. Contracts, and that loops end.
 2. The rest of the language: `f64`, bits, `enum` and `match`, strings, pointers, `gc`, modules. Each needs its meaning in [the definition](../hol/README.md) first.

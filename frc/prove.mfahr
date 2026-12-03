@@ -359,6 +359,11 @@ void learn_one(i64 in 0..NODES side, i64 in 0..KINDS o, i64 in 0..NODES other) {
         if (f > from and not no_low(f)) { from = f; }
         if (t < to) { to = t; }
     }
+    if (o == K_DIFFERENT and f == t and not no_low(f) and not no_high(f)) {
+        // Only at an end does this say something about the others.
+        if (f == from and from < HIGH - 1) { from = from + 1; }
+        if (f == to and to > LOW) { to = to - 1; }
+    }
     // It cannot be both, so the code here never runs. What was known before is kept.
     if (from > to) { ret; }
     set_fact(s, fact_known[s], from, to, below, fact_has[s]);
@@ -646,6 +651,7 @@ void do_call(i64 in 0..NODES n) {
         }
         a = next_argument(a);
     }
+    if (sym_round[f] and sym_round[fn] and not failed) { check_circle(n, f); }
     forget_lent(n);
     forget_globals();
     of_type(n, node_type[n]);
@@ -881,7 +887,7 @@ void find_recursion() {
                 } else {
                     if (k < NODES - 1) { sym_at[top] = k + 1; }
                     i64 in 0..SYMS g = node_sym[k];
-                    if (sym_colour[g] == 1) {
+                    if (sym_colour[g] == 1 and may_recurse == 0) {
                         complain(k, "this call can lead back to the same function, and recursion is off unless fahr.config allows it");
                     } else if (sym_colour[g] == 0 and top < SYMS - 1) {
                         top = top + 1;

@@ -151,7 +151,7 @@ def mark_types(toks):
     for i, (kind, text, _, _) in enumerate(toks):
         before = toks[i - 1][1] if i else ""
         after = toks[i + 1] if i + 1 < len(toks) else ("", "")
-        if kind == "NAME" and text in TYPES_IN_PLACE and (after[0] == "NAME" or before == "<"):
+        if kind == "NAME" and text in TYPES_IN_PLACE and (after[0] == "NAME" or before == "<") and before != "enable":
             place.add(i)
         if kind == "NAME" and before == "." and toks[i - 2][0] == "NAME" and foreign(text) and after[0] == "NAME":
             place.add(i)

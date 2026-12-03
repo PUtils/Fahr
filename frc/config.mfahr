@@ -1,0 +1,321 @@
+// fahr.config. frc options writes what it says about one file as a line of text, which the launcher then gives with the command for that file. Each option is a letter:
+//
+//   r1 r2     recursion, of everything or of what is marked recursive
+//   b         & and | are for bits, and && and || logical
+//   g n       no gc function, no ngc function
+//   p         warnings are errors
+//   u70       Undefined from main is printed, and the program ends with this code
+//   m(name)   where the program starts
+//   o(rug)    the words in front of a function come in this order, or in another one that is given too
+//   E A       express end, and a first index that is not 0, which frc does not compile yet
+
+bool word_is(i64 in 0..NODES n, read u8[] word) {
+    if (n == 0 or node_rule[n] != 0) { ret false; }
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    if (tok_end[node_tok[n]] - from != word.len) { ret false; }
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= word.len) { ret true; }
+        i64 p = from + i;
+        if (p >= SRC) { ret false; }
+        if (src[p] != word[i]) { ret false; }
+    }
+    ret true;
+}
+
+// Whether a file's name, as a text in the config, is the one asked about.
+bool names_file(i64 in 0..NODES text) {
+    i64 in 0..SRC1 at = tok_at[node_tok[text]];
+    i64 in 0..SRC1 end = tok_end[node_tok[text]];
+    i64 in 0..1025 o = 8;               // after the word options and a space
+    if (at < SRC) { at = at + 1; }
+    for (i64 i = 0; i < SRC; i++) {
+        if (at >= SRC - 1 or at >= end - 1) { break; }
+        if (src[at] == '\\') { at = at + 1; }
+        if (o >= opts_len or o >= 1024 or at >= SRC) { ret false; }
+        if (opts[o] != src[at]) { ret false; }
+        o = o + 1;
+        at = at + 1;
+    }
+    ret o == opts_len;
+}
+
+// Whether a list of files in braces has it.
+bool listed(i64 in 0..NODES list) {
+    i64 in 0..NODES k = node_child[list];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret false; }
+        if (sort_of(k) == K_STRING) {
+            if (names_file(k)) { ret true; }
+        }
+        k = node_next[k];
+    }
+    ret false;
+}
+
+// all; or file { }
+bool covers(i64 in 0..NODES scope) {
+    if (is_rule(scope, R_FILES)) { ret listed(last_kid(scope)); }
+    ret true;
+}
+
+// An option is stated once. Two about recursion are all right if one is for some files, and the other for others.
+void check_once(i64 in 0..NODES root, i64 in 0..NODES option) {
+    i64 in 0..NODES first = node_child[option];
+    i64 in 0..NODES o = node_child[root];
+    for (i64 i = 0; i < NODES; i++) {
+        if (o == option or o == 0 or failed) { ret; }
+        i64 in 0..NODES w = node_child[o];
+        bool same = tok_name[node_tok[w]] == tok_name[node_tok[first]];
+        if (same and word_is(first, "default")) { same = tok_name[node_tok[node_next[w]]] == tok_name[node_tok[node_next[first]]]; }
+        if (same and word_is(first, "recursion")) {
+            i64 in 0..NODES a = node_next[node_next[w]];
+            i64 in 0..NODES b = node_next[node_next[first]];
+            if (word_is(a, "file") and word_is(b, "file")) {
+                same = tok_kind[node_tok[node_next[a]]] == tok_kind[node_tok[node_next[b]]] and tok_name[node_tok[node_next[a]]] == tok_name[node_tok[node_next[b]]];
+                if (not same) { no_common(last_kid(o), last_kid(option)); }
+            }
+        }
+        if (same) { complain(first, "this option is already stated above"); }
+        o = node_next[o];
+    }
+}
+
+void no_common(i64 in 0..NODES one, i64 in 0..NODES other) {
+    i64 in 0..NODES a = node_child[one];
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0) { ret; }
+        i64 in 0..NODES b = node_child[other];
+        for (i64 j = 0; j < NODES; j++) {
+            if (b == 0) { break; }
+            if (sort_of(a) == K_STRING and sort_of(b) == K_STRING and same_text(a, b)) { complain(b, "this file is already listed above"); }
+            b = node_next[b];
+        }
+        a = node_next[a];
+    }
+}
+
+bool same_text(i64 in 0..NODES one, i64 in 0..NODES other) {
+    i64 in 0..SRC1 a = tok_at[node_tok[one]];
+    i64 in 0..SRC1 b = tok_at[node_tok[other]];
+    i64 count = tok_end[node_tok[one]] - a;
+    if (tok_end[node_tok[other]] - b != count) { ret false; }
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= count) { ret true; }
+        i64 p = a + i;
+        i64 q = b + i;
+        if (p >= SRC or q >= SRC) { ret false; }
+        if (src[p] != src[q]) { ret false; }
+    }
+    ret true;
+}
+
+void write_order(i64 in 0..NODES order_node) {
+    say("o(");
+    i64 in 0..NODES k = node_child[order_node];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (word_is(k, "recursive")) { put('r'); }
+        if (word_is(k, "unbound")) { put('u'); }
+        if (word_is(k, "gc")) { put('g'); }
+        if (word_is(k, "hot")) { put('h'); }
+        if (word_is(k, "nondet")) { put('n'); }
+        if (word_is(k, "async")) { put('a'); }
+        if (word_is(k, "throws")) { put('t'); }
+        k = node_next[k];
+    }
+    put(')');
+}
+
+void write_option(i64 in 0..NODES root, i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..NODES second = node_next[first];
+    i64 in 0..NODES last = last_kid(n);
+    if (n != root) { check_once(root, n); }
+    if (word_is(first, "recursion") and word_is(second, "enable")) {
+        i64 in 0..NODES which = node_next[second];
+        i64 in 0..NODES how = node_next[which];
+        if (word_is(which, "all") or listed(last)) {
+            if (word_is(how, "all")) { say("r1"); } else { say("r2"); }
+        }
+    } else if (word_is(first, "cbit")) {
+        if (word_is(second, "exclude")) {
+            if (not covers(last)) { put('b'); }
+        } else if (covers(last)) {
+            put('b');
+        }
+    } else if (word_is(first, "memory")) {
+        if (covers(last)) {
+            if (word_is(second, "gc")) { put('n'); } else { put('g'); }
+        }
+    } else if (word_is(first, "pedantic")) {
+        if (covers(last)) { put('p'); }
+    } else if (word_is(first, "underentry") and word_is(second, "print")) {
+        i64 in 0..NODES code = node_next[second];
+        bool known = false;
+        bool fits64 = false;
+        i64 in LOW..HIGH v = read_number(code, known, fits64);
+        if (not known or v > 255) {
+            complain(code, "an exit code is from 0 to 255");
+        } else {
+            put('u');
+            say_value(v);
+        }
+    } else if (word_is(first, "entry")) {
+        // The entry of a file that is not this one does not matter to it.
+        if (names_file(node_next[second])) {
+            say("m(");
+            say_name(name_at_node(kid(n, 4)));
+            put(')');
+        }
+    } else if (word_is(first, "express") and word_is(second, "end")) {
+        if (covers(last)) { put('E'); }
+    } else if (word_is(first, "default") and word_is(second, "array")) {
+        i64 in 0..NODES number = node_next[node_next[second]];
+        if (covers(last) and not word_is(number, "0")) { put('A'); }
+    } else if (word_is(first, "order")) {
+        if (covers(last)) {
+            i64 in 0..NODES k = second;
+            for (i64 i = 0; i < NODES; i++) {
+                if (k == last or k == 0) { break; }
+                if (is_rule(k, R_WORD_ORDER)) { write_order(k); }
+                k = node_next[k];
+            }
+        }
+    }
+}
+
+void write_options(i64 in 0..NODES root) {
+    // If there is only one option, it is the root.
+    i64 in 0..NODES n = root;
+    if (is_rule(root, R_CONFIG)) { n = node_child[root]; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0 or failed) { break; }
+        write_option(root, n);
+        n = node_next[n];
+    }
+    put('\n');
+}
+
+// Takes in the line that was written.
+void read_options() {
+    i64 in 0..1025 at = 0;
+    for (i64 i = 0; i < 1024; i++) {
+        if (i >= opts_len) { break; }
+        if (opts[i] == ' ') {
+            at = i + 1;
+            break;
+        }
+    }
+    if (at == 0) { ret; }
+    for (i64 i = 0; i < 1024; i++) {
+        if (at >= opts_len or at >= 1023) { ret; }
+        u8 c = opts[at];
+        u8 d = opts[at + 1];
+        at = at + 1;
+        if (c == 'r') {
+            may_recurse = 1;
+            if (d == '2') { may_recurse = 2; }
+            at = at + 1;
+        }
+        if (c == 'b') { c_bits = true; }
+        if (c == 'g') { no_gc = true; }
+        if (c == 'n') { no_ngc = true; }
+        if (c == 'p') { pedantic = true; }
+        if (c == 'E') { too_early("express end"); }
+        if (c == 'A') { too_early("a first index other than 0"); }
+        if (c == 'u') {
+            under_prints = true;
+            for (i64 j = 0; j < 4; j++) {
+                if (at >= opts_len or at >= 1024) { break; }
+                if (not digit(opts[at])) { break; }
+                i64 v = under_code * 10 + opts[at] as i64 - 48;
+                if (v in 0..256) { under_code = v; }
+                at = at + 1;
+            }
+        }
+        if (c == 'm' or c == 'o') {
+            i64 in 0..1025 from = 0;
+            i64 in 0..1025 count = 0;
+            if (at < 1024) { from = at + 1; }
+            for (i64 j = 0; j < 1024; j++) {
+                if (at >= opts_len or at >= 1024) { break; }
+                if (opts[at] == ')') { break; }
+                if (at >= from and count < 1024) { count = count + 1; }
+                if (at < 1024) { at = at + 1; }
+            }
+            if (c == 'm' and from + count <= 1024) { entry_name = name_of(opts, from, count); }
+        }
+    }
+}
+
+void too_early(read u8[] what) {
+    if (error_at(0)) {
+        say("frc cannot compile this yet, and fahr.config asks for it: ");
+        say(what);
+        put('\n');
+    }
+}
+
+// Where fahr.config says cbit, & and && change places, and so do | and ||.
+void swap_bits() {
+    i64 in 0..KINDS one = name_word[name_of("&", 0, 1)];
+    i64 in 0..KINDS two_of = name_word[name_of("&&", 0, 2)];
+    i64 in 0..KINDS bar = name_word[name_of("|", 0, 1)];
+    i64 in 0..KINDS bars = name_word[name_of("||", 0, 2)];
+    for (i64 t = 0; t < TOKENS; t++) {
+        if (t >= tokens) { ret; }
+        i64 in 0..KINDS k = tok_kind[t];
+        if (k == one and k != 0) { tok_kind[t] = two_of; }
+        if (k == two_of and k != 0) { tok_kind[t] = one; }
+        if (k == bar and k != 0) { tok_kind[t] = bars; }
+        if (k == bars and k != 0) { tok_kind[t] = bar; }
+        tok_word[t] = tok_kind[t];
+        if (k == K_NAME) { tok_word[t] = name_word[tok_name[t]]; }
+    }
+}
+
+// Whether the words from token a up to b are in one of the orders that fahr.config gives. Those it does not name can be anywhere.
+bool in_order(i64 in 0..TOKENS a, i64 in 0..TOKENS b) {
+    bool some = false;
+    for (i64 i = 0; i < 1023; i++) {
+        if (i >= opts_len) { break; }
+        if (opts[i] == 'o' and opts[i + 1] == '(' and i > 0) {
+            some = true;
+            if (follows(a, b, i + 2)) { ret true; }
+        }
+    }
+    ret not some;
+}
+
+bool follows(i64 in 0..TOKENS a, i64 in 0..TOKENS b, i64 in 0..1025 from) {
+    i64 in 0..1025 last = from;
+    i64 in 0..TOKENS depth = 0;
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t >= b) { ret true; }
+        if (t >= a) {
+            i64 in 0..KINDS w = tok_word[t];
+            u8 c = 0;
+            if (w == K_RPAREN and depth > 0) { depth = depth - 1; }
+            if (depth == 0) {
+                if (w == K_RECURSIVE) { c = 'r'; }
+                if (w == K_UNBOUND) { c = 'u'; }
+                if (w == K_GC or w == K_NGC) { c = 'g'; }
+                if (w == K_ASYNC) { c = 'a'; }
+                if (w == K_THROWS) { c = 't'; }
+                if (tok_name[t] == name_of("hot", 0, 3)) { c = 'h'; }
+                if (tok_name[t] == name_of("nondet", 0, 6)) { c = 'n'; }
+            }
+            if (w == K_LPAREN and depth < TOKENS - 1) { depth = depth + 1; }
+            if (c != 0) {
+                for (i64 i = from; i < 1024; i++) {
+                    if (opts[i] == ')') { break; }
+                    if (opts[i] == c) {
+                        if (i < last) { ret false; }
+                        last = i;
+                    }
+                }
+            }
+        }
+    }
+    ret true;
+}

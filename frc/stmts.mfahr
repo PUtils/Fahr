@@ -98,6 +98,8 @@ void read_globals(i64 in 0..NODES n) {
     i64 in 0..NODES k = node_next[node_next[node_child[n]]];
     for (i64 i = 0; i < NODES; i++) {
         if (failed or sort_of(k) == K_RBRACE) { ret; }
+        if (no_gc and sort_of(k) == K_GC) { complain(k, "fahr.config does not allow gc here"); }
+        if (no_ngc and sort_of(k) == K_NGC) { complain(k, "fahr.config does not allow ngc here"); }
         k = node_next[k];
         i64 in 0..TYPES t = read_type(k, false);
         if (failed or no_value(k, t)) { ret; }
@@ -165,12 +167,16 @@ void read_header(i64 in 0..NODES n) {
         ret;
     }
     i64 in 0..NODES k = node_child[h];
+    bool recursive = false;
+    bool unbound_word = false;
     if (is_rule(k, R_WORDS)) {
         i64 in 0..NODES w = node_child[k];
         for (i64 i = 0; i < NODES; i++) {
             if (w == 0) { break; }
             i64 in 0..KINDS word = sort_of(w);
             if (word != K_GC and word != K_NGC and word != K_RECURSIVE and word != K_UNBOUND) { not_yet(w, "this word in front of a function"); }
+            if (word == K_RECURSIVE) { recursive = true; }
+            if (word == K_UNBOUND) { unbound_word = true; }
             w = node_next[w];
         }
     }
@@ -180,6 +186,17 @@ void read_header(i64 in 0..NODES n) {
     k = node_next[k];
     i64 in 0..SYMS s = declare(k, S_FUNCTION, t, n);
     if (s == 0) { ret; }
+    sym_recursive[s] = recursive;
+    sym_unbound[s] = unbound_word;
+    i64 in 0..NODES c = node_child[h];
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0) { break; }
+        if (is_rule(c, R_CONTRACT) and sort_of(node_child[c]) == K_DECREASES) {
+            if (sym_measure[s] != 0) { complain(c, "a function has one decreases"); }
+            sym_measure[s] = last_kid(c);
+        }
+        c = node_next[c];
+    }
     k = node_next[k];
     if (sort_of(k) != K_LPAREN) {
         not_yet(k, "generic functions");
@@ -484,6 +501,14 @@ void check_body(i64 in 0..SYMS s) {
             if (v == 0) { ret; }
             sym_pass[v] = part_pass[p];
             k = node_next[node_next[k]];
+        }
+    }
+    i64 in 0..NODES m = sym_measure[s];
+    if (m != 0 and not failed) {
+        type_expression(m);
+        if (failed) { ret; }
+        if (is_int(m)) {
+            if (node_type[m] == t_number) { send(m, t_i64); } else { send(m, without_range(node_type[m])); }
         }
     }
     i64 in 0..NODES n = node_next[node_child[last_kid(sym_node[s])]];
