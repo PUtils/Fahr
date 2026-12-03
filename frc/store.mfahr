@@ -224,6 +224,14 @@ global {
     i64 in LOW..HIGH[TRAIL] trail_to;
     i64 in 0..SYMS[TRAIL] trail_below;
     bool[TRAIL] trail_has;
+    i64 in 0..TRAIL joins;              // what is known at the end of one branch of an if, until the other one ends
+    i64 in 0..SYMS[TRAIL] join_sym;
+    bool[TRAIL] join_known;
+    i64 in LOW..HIGH[TRAIL] join_from;
+    i64 in LOW..HIGH[TRAIL] join_to;
+    i64 in 0..SYMS[TRAIL] join_below;
+    bool[TRAIL] join_alone;             // only one branch changed it
+    i64 in 0..TRAIL[DEEP] open_joins;
     i64 in 0..GAINS gains;              // variables that got their first value in the first branch of an if
     i64 in 0..SYMS[GAINS] gain;
 
@@ -240,6 +248,33 @@ global {
     i64 in LOW..HIGH v_from;
     i64 in LOW..HIGH v_to;
     bool v_out;                         // it may be past the ends of 64 bits
+
+    // Contracts. A clause is what is after requires, ensures, invariant or decreases.
+    u8[NODES] vow;                      // 0 frc cannot work with it, 1 it holds as far as is known, 2 it is not shown to hold
+    i64 in 0..SYMS[SYMS] sym_result;    // what ret is in a function's ensures, as a variable
+    bool in_ensures;
+    bool[SYMS] sym_vows;                // the function has ensures or invariants
+    bool[SYMS] sym_shown;               // it is gone through, so its ensures can be used
+    bool trying;                        // what is wrong is not told, as it only says that something is not shown
+    bool was_trying;
+    bool doubt;                         // something was wrong meanwhile
+    bool clash_seen;                    // what was just learnt cannot be
+    bool vowed;                         // it is learnt from a clause that holds, so nothing that it compares is Undefined
+    bool call_more;                     // a call whose function has contracts has more to be done
+    i64 in 0..NODES vow_call;
+    bool[PARTS] bound_known;            // what is known about the arguments of a call
+    i64 in LOW..HIGH[PARTS] bound_from;
+    i64 in LOW..HIGH[PARTS] bound_to;
+    i64 in 0..SYMS[PARTS] bound_below;
+    i64 in 0..TRAIL vow_mark;
+    bool vows_changed;
+    i64 in 0..NODES[64] duty_node;      // parts of a clause that have to be shown
+    bool[64] duty_sense;
+    i64 in 0..TRAIL[DEEP] open_before;  // of a loop: the facts from before its invariants were used
+    i64 in 0..NODES[DEEP] open_loop;
+    bool[DEEP] open_counts;             // a for that is seen to count to its end
+    bool term_code;                     // the sum is for code, so its variables are in the frame
+    bool term_fixed;                    // an array's length counts as a number that stays the same
 
     // Statements that are open while a function is proved
     i64 in 0..NODES[DEEP] open_node_of;

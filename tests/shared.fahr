@@ -90,7 +90,7 @@ ngc panic i64 loops() {
         }
     }
     bool go = true;
-    while (go) {
+    unbound while (go) {
         n = n + 1;
         panic i64 m = n else { ret -1; };
         if (m > 100) { go = false; } else if (m == 50) { n = 99; } else { n = m + 1; }
@@ -180,8 +180,8 @@ ngc void orders() {
     if (odd(4) or odd(5) or odd(6)) { print("c "); } else { print("d "); }
     if (not (odd(7) and (odd(8) or odd(9))) or odd(10)) { print("e "); } else { print("f "); }
     i64 in 0..10 n = 0;
-    while (up(n) < 4) { show(n); }
-    for (panic i64 i = 0; up(n) < 8; i++) {
+    unbound while (up(n) < 4) { show(n); }
+    unbound for (panic i64 i = 0; up(n) < 8; i++) {
         if (n == 6) { continue; }
         show(n);
     }

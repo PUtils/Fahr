@@ -179,27 +179,6 @@ void code_leave(i64 in 0..NODES n, bool ends) {
     }
 }
 
-// The parts of a for or a while: what is done first, the condition and the step, each 0 if it is not there.
-i64 in 0..NODES loop_part(i64 in 0..NODES l, i64 in 0..3 which) {
-    i64 in 0..NODES p = kid(l, 2);
-    if (not is_rule(l, R_FOR)) {
-        if (which == 1) { ret p; }
-        ret 0;
-    }
-    i64 in 0..NODES first = 0;
-    if (sort_of(p) != K_SEMI) {
-        first = p;
-        p = node_next[p];
-    }
-    if (which == 0) { ret first; }
-    i64 in 0..NODES cond = node_next[p];
-    i64 in 0..NODES last = node_next[cond];
-    if (sort_of(cond) == K_SEMI) { cond = 0; } else { last = node_next[last]; }
-    if (which == 1) { ret cond; }
-    if (sort_of(last) == K_RPAREN) { ret 0; }
-    ret last;
-}
-
 i64 in 0..NODES code_statement(i64 in 0..NODES n) {
     i64 in 0..NODES after = node_next[n];
     i64 in 0..NODES first = node_child[n];

@@ -1,0 +1,546 @@
+// Contracts. A clause is shown where frc can show it: from the ends of its variables, as with everything else it proves. Only what is shown is used. What is after requires is
+// shown at each call and holds in the function, and what is after ensures is shown where the function gives something back and holds after a call. An invariant is shown before
+// its loop and after each turn, and holds at the start of each.
+
+// ---- Whether a clause holds ----
+
+void start_trying() {
+    was_trying = trying;
+    trying = true;
+    doubt = false;
+}
+
+void stop_trying() { trying = was_trying; }
+
+// Whether the opposite of n cannot be, where n is a comparison, or parts with or.
+bool refuted(i64 in 0..NODES n, bool sense) {
+    i64 in 0..TRAIL mark = trail;
+    i64 in 0..NODES first = node_child[n];
+    clash_seen = false;
+    if (is_rule(n, R_COMPARISON) and sort_of(node_next[first]) == K_IN and sense) {
+        // a in b..c is two comparisons.
+        i64 in 0..NODES b = node_next[node_next[first]];
+        if (cannot_be(first, K_LESS, b)) { clash_seen = true; }
+        learn_one(first, K_LESS, b);
+        bool low = clash_seen;
+        go_back(mark);
+        clash_seen = false;
+        if (cannot_be(first, K_AT_LEAST, last_kid(n))) { clash_seen = true; }
+        learn_one(first, K_AT_LEAST, last_kid(n));
+        bool high = clash_seen;
+        go_back(mark);
+        ret low and high;
+    }
+    if (is_rule(n, R_IMPLICATION)) {
+        // a implies b does not hold only if a does, and b does not.
+        if (sense) {
+            i64 in 0..NODES k = first;
+            for (i64 i = 0; i < NODES; i++) {
+                if (k == 0) { break; }
+                if (starts_value(k)) { learn(k, node_next[k] != 0); }
+                k = node_next[k];
+            }
+        }
+    } else {
+        learn(n, not sense);
+    }
+    go_back(mark);
+    ret clash_seen;
+}
+
+// Whether a clause that was just worked out holds.
+bool holds(i64 in 0..NODES clause) {
+    if (doubt) { ret false; }
+    i64 in 0..TRAIL mark = trail;
+    i64 in 0..64 top = 1;
+    duty_node[1] = clause;
+    duty_sense[1] = true;
+    for (i64 i = 0; i < NODES; i++) {
+        if (top < 1) {
+            go_back(mark);
+            ret true;
+        }
+        i64 in 0..NODES n = no_parens(duty_node[top]);
+        bool sense = duty_sense[top];
+        top = top - 1;
+        if (is_rule(n, R_NOT) or is_rule(n, R_UNARY)) {
+            if (top < 63) { top = top + 1; }
+            duty_node[top] = last_kid(n);
+            duty_sense[top] = not sense;
+        } else if (is_rule(n, R_AND) and sense or is_rule(n, R_OR) and not sense) {
+            i64 in 0..NODES k = last_kid(n);
+            for (i64 j = 0; j < NODES; j++) {
+                if (k == 0) { break; }
+                if (starts_value(k)) {
+                    if (top >= 63) {
+                        go_back(mark);
+                        ret false;
+                    }
+                    top = top + 1;
+                    duty_node[top] = k;
+                    duty_sense[top] = sense;
+                }
+                k = part_before(n, k);
+            }
+        } else if (sort_of(n) == K_TRUE or sort_of(n) == K_FALSE) {
+            if ((sort_of(n) == K_TRUE) != sense) {
+                go_back(mark);
+                ret false;
+            }
+        } else {
+            if (not refuted(n, sense)) {
+                go_back(mark);
+                ret false;
+            }
+            learn(n, sense);
+        }
+    }
+    go_back(mark);
+    ret false;
+}
+
+// The same for a clause between statements.
+bool shows(i64 in 0..NODES clause) {
+    i64 in 0..TRAIL mark = trail;
+    start_trying();
+    prove(clause, t_bool);
+    bool so = holds(clause);
+    stop_trying();
+    go_back(mark);
+    ret so;
+}
+
+void trust(i64 in 0..NODES clause) {
+    start_trying();
+    prove(clause, t_bool);
+    trust_now(clause);
+}
+
+void trust_now(i64 in 0..NODES clause) {
+    stop_trying();
+    vowed = true;
+    learn(clause, true);
+    vowed = false;
+}
+
+// A clause that is not shown is not used, and then the function is gone through again without it.
+void not_shown(i64 in 0..NODES clause) {
+    if (vow[clause] != 1) { ret; }
+    vow[clause] = 2;
+    vows_changed = true;
+}
+
+// ---- Calls ----
+
+i64 in 0..NODES next_clause(i64 in 0..NODES from, i64 in 0..KINDS what) {
+    i64 in 0..NODES c = from;
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0) { ret 0; }
+        if (is_rule(c, R_CONTRACT) or is_rule(c, R_CLAUSE)) {
+            if (sort_of(node_child[c]) == what) { ret c; }
+        }
+        c = node_next[c];
+    }
+    ret 0;
+}
+
+// Gives the parameters of the function that call n is to what is known about the arguments. after says that the call is over: then what the function can change is not known.
+void bind_arguments(i64 in 0..NODES n, bool after) {
+    i64 in 0..SYMS f = node_sym[n];
+    i64 in 0..NODES a = first_argument(n);
+    i64 in 0..SYMS v = sym_locals[f];
+    i64 in 0..PARTS from = sym_first[f];
+    vow_mark = trail;
+    i64 in 0..PARTS at = 0;
+    for (i64 p = from; p < PARTS; p++) {
+        if (a == 0 or p - from >= sym_count[f]) { break; }
+        i64 in 0..TYPES t = part_type[p];
+        bool known = not can_be_undefined(t);
+        i64 in LOW..HIGH low = 0;
+        i64 in LOW..HIGH high = LONG;
+        i64 in 0..SYMS below = 0;
+        if (ty_form[t] == F_INT) {
+            low = lowest(t);
+            high = highest(t);
+        }
+        if (ty_form[t] == F_INT and part_pass[p] == P_COPY) {
+            if (not after or not writes_variable(last_kid(sym_node[f]), v)) {
+                start_trying();
+                take(a);
+                put_value(a, t, false);
+                stop_trying();
+                known = v_known;
+                low = v_from;
+                high = v_to;
+                below = the_parameter(n, part_below[a]);
+            }
+        } else if (ty_form[t] == F_INT) {
+            if (sort_of(a) == K_NAME and (part_pass[p] == P_READ or not after)) {
+                i64 in 0..SYMS s = node_sym[a];
+                known = fact_known[s];
+                low = fact_from[s];
+                high = fact_to[s];
+            }
+        } else if (ty_form[t] == F_ARRAY and ty_open[t]) {
+            i64 in 0..TYPES given = node_type[a];
+            if (ty_form[given] == F_ARRAY and not ty_open[given]) {
+                low = ty_len[given];
+                high = ty_len[given];
+            } else if (ty_form[given] == F_ARRAY and sort_of(a) == K_NAME) {
+                low = fact_from[node_sym[a]];
+                high = fact_to[node_sym[a]];
+            }
+        }
+        // The facts of a function that calls itself are still those of its own parameters, so the new ones are set at the end.
+        bound_known[at] = known;
+        bound_from[at] = low;
+        bound_to[at] = high;
+        bound_below[at] = below;
+        if (at < PARTS - 1) { at = at + 1; }
+        if (v < SYMS - 1) { v = v + 1; }
+        a = next_argument(a);
+    }
+    v = sym_locals[f];
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= sym_count[f]) { break; }
+        set_fact(v, bound_known[i], bound_from[i], bound_to[i], bound_below[i], true);
+        if (v < SYMS - 1) { v = v + 1; }
+    }
+    i64 in 0..TYPES r = sym_type[f];
+    if (ty_form[r] == F_INT) { set_fact(sym_result[f], not can_be_undefined(r), lowest(r), highest(r), 0, true); } else { set_fact(sym_result[f], true, 0, 0, 0, true); }
+}
+
+// The parameter that array s is lent to whole in call n.
+i64 in 0..SYMS the_parameter(i64 in 0..NODES n, i64 in 0..SYMS s) {
+    i64 in 0..SYMS f = node_sym[n];
+    i64 in 0..NODES a = first_argument(n);
+    i64 in 0..SYMS v = sym_locals[f];
+    if (s == 0) { ret 0; }
+    for (i64 p = sym_first[f]; p < PARTS; p++) {
+        if (a == 0) { ret 0; }
+        if (part_pass[p] != P_COPY and sort_of(a) == K_NAME and node_sym[a] == s) { ret v; }
+        if (v < SYMS - 1) { v = v + 1; }
+        a = next_argument(a);
+    }
+    ret 0;
+}
+
+// Puts what the function of call n requires on the pile.
+void ask_requires(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..SYMS f = node_sym[n];
+    i64 in 0..NODES header = node_child[sym_node[f]];
+    later(n, T_FINISH, waiting);
+    i64 in 0..NODES c = next_clause(node_child[header], K_REQUIRES);
+    if (failed) { ret; }
+    vow_call = n;
+    bind_arguments(n, false);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0) { ret; }
+        i64 in 0..NODES e = last_kid(c);
+        if (vow[e] == 1) {
+            later(e, T_SHOW, waiting);
+            visit(e, t_bool, waiting);
+            later(e, T_TRY, waiting);
+        }
+        c = next_clause(node_next[c], K_REQUIRES);
+    }
+}
+
+void say_clause(i64 in 0..NODES c) {
+    i64 in 0..NODES last = node_end[c];
+    if (last > 0) { last = last - 1; }
+    say_source(tok_at[node_tok[c]], tok_end[node_tok[last]]);
+}
+
+void show_requires(i64 in 0..NODES clause) {
+    bool so = holds(clause);
+    stop_trying();
+    if (so) { ret; }
+    if (wrong(vow_call)) {
+        say("this call is not shown to keep what ");
+        say_name(sym_name[node_sym[vow_call]]);
+        say(" requires: ");
+        say_clause(clause);
+        put('\n');
+    }
+}
+
+// The call is over. If the function's ensures are shown, they hold now.
+void finish_call(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..SYMS f = node_sym[n];
+    go_back(vow_mark);
+    call_over(n);
+    if (not sym_shown[f]) { ret; }
+    i64 in 0..NODES c = next_clause(node_child[node_child[sym_node[f]]], K_ENSURES);
+    if (c == 0) { ret; }
+    vow_call = n;
+    bind_arguments(n, true);
+    later(n, T_GIVE, waiting);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0) { ret; }
+        i64 in 0..NODES e = last_kid(c);
+        if (vow[e] == 1) {
+            later(e, T_TRUST, waiting);
+            visit(e, t_bool, waiting);
+            later(e, T_TRY, waiting);
+        }
+        c = next_clause(node_next[c], K_ENSURES);
+    }
+}
+
+void take_result(i64 in 0..NODES n) {
+    i64 in 0..SYMS r = sym_result[node_sym[n]];
+    if (ty_form[node_type[n]] == F_INT) {
+        part_known[n] = fact_known[r];
+        part_from[n] = fact_from[r];
+        part_to[n] = fact_to[r];
+    }
+    go_back(vow_mark);
+}
+
+// ---- In the function itself ----
+
+void trust_requires(i64 in 0..SYMS s) {
+    i64 in 0..NODES c = next_clause(node_child[node_child[sym_node[s]]], K_REQUIRES);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { ret; }
+        i64 in 0..NODES e = last_kid(c);
+        if (s == the_entry() and vow[e] == 1) {
+            if (not shows(e)) { complain(e, "a program starts here, so nothing makes sure of this"); }
+        }
+        if (vow[e] == 1) { trust(e); }
+        c = next_clause(node_next[c], K_REQUIRES);
+    }
+}
+
+// fn gives back what is in v, or nothing.
+void show_ensures() {
+    i64 in 0..NODES c = next_clause(node_child[node_child[sym_node[fn]]], K_ENSURES);
+    if (c == 0 or failed) { ret; }
+    i64 in 0..TRAIL mark = trail;
+    set_fact(sym_result[fn], v_known, v_from, v_to, 0, true);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0) { break; }
+        i64 in 0..NODES e = last_kid(c);
+        if (vow[e] == 1) {
+            if (not shows(e)) { not_shown(e); }
+        }
+        c = next_clause(node_next[c], K_ENSURES);
+    }
+    go_back(mark);
+}
+
+// ---- Loops ----
+
+void show_invariants(i64 in 0..NODES l) {
+    i64 in 0..NODES c = next_clause(node_child[l], K_INVARIANT);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { ret; }
+        i64 in 0..NODES e = last_kid(c);
+        if (vow[e] == 1) {
+            if (not shows(e)) { not_shown(e); }
+        }
+        c = next_clause(node_next[c], K_INVARIANT);
+    }
+}
+
+void trust_invariants(i64 in 0..NODES l) {
+    i64 in 0..NODES c = next_clause(node_child[l], K_INVARIANT);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { ret; }
+        if (vow[last_kid(c)] == 1) { trust(last_kid(c)); }
+        c = next_clause(node_next[c], K_INVARIANT);
+    }
+}
+
+// How statement st changes variable s each time: 1 is up and -1 down, and 0 anything else. It has to be exact, as a number that wraps or stays where it is gets nowhere.
+i64 in -1..2 change_of(i64 in 0..NODES st, i64 in 0..SYMS s) {
+    i64 in 0..NODES a = node_child[st];
+    i64 in 0..NODES b = node_next[a];
+    if (sort_of(a) == K_UP or sort_of(a) == K_DOWN or sort_of(b) == K_UP or sort_of(b) == K_DOWN) {
+        i64 in 0..NODES place = a;
+        if (sort_of(a) != K_NAME) { place = b; }
+        if (fit_made[place] != 1 or fit_put[place] != 1) { ret 0; }
+        if (sort_of(a) == K_UP or sort_of(b) == K_UP) { ret 1; }
+        ret -1;
+    }
+    i64 in 0..NODES e = no_parens(node_next[b]);
+    if (sort_of(b) != K_EQUALS or fit_put[node_next[b]] != 1) { ret 0; }
+    if (is_rule(e, R_PRODUCT)) {
+        i64 in 0..NODES x = node_child[e];
+        if (is_half(e) and sort_of(x) == K_NAME and node_sym[x] == s and part_known[x] and part_from[x] >= 1) { ret -1; }
+        ret 0;
+    }
+    no_terms();
+    term_strict = true;
+    add_sum(e, 1);
+    term_strict = false;
+    if (term_bad or terms != 1) { ret 0; }
+    if (term_sym[0] != s or term_by[0] != 1) { ret 0; }
+    if (term_rest > 0) { ret 1; }
+    if (term_rest < 0) { ret -1; }
+    ret 0;
+}
+
+// Whether a statement is run in every turn of loop l: it is what the for does after each, or it stands in the body itself.
+bool every_turn(i64 in 0..NODES st, i64 in 0..NODES l, i64 in 0..NODES last) {
+    if (st == last) { ret true; }
+    i64 in 0..NODES body = last_kid(l);
+    i64 in 0..NODES k = node_child[body];
+    i64 in 0..NODES end = node_end[body];
+    for (i64 j = body; j < NODES; j++) {
+        if (j >= end) { break; }
+        if (sort_of(j) == K_CONTINUE) { ret false; }
+    }
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret false; }
+        if (is_rule(k, R_STATEMENT) and node_child[k] == st) { ret true; }
+        k = node_next[k];
+    }
+    ret false;
+}
+
+// Whether the sum in term_sym gets smaller with each turn of loop l. Each of its variables may only change in the right way, and one of them in every turn. As the variables have
+// types, there is a lowest it can be.
+bool gets_smaller(i64 in 0..NODES l, i64 in 0..NODES last) {
+    if (term_bad) { ret false; }
+    i64 in 0..16 count = terms;
+    i64 in 0..SYMS[16] which = term_sym;
+    i64 in LOW..HIGH[16] by = term_by;
+    bool some = false;
+    i64 in 0..NODES end = node_end[l];
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= count) { break; }
+        if (by[i] != 0) {
+            i64 in 0..NODES writes = 0;
+            i64 in 0..NODES seen = 0;
+            i64 in 0..NODES from = l;
+            if (last != 0) { from = last; }
+            for (i64 k = from; k < NODES; k++) {
+                if (k >= end) { break; }
+                if (written[k] and node_sym[k] == which[i] and writes < NODES - 1) { writes = writes + 1; }
+                if (is_rule(k, R_SIMPLE)) {
+                    i64 in 0..NODES a = node_child[k];
+                    if (sort_of(a) != K_NAME) { a = node_next[a]; }
+                    if (sort_of(a) == K_NAME and node_sym[a] == which[i] and written[a]) {
+                        i64 in -1..2 way = change_of(k, which[i]);
+                        if (way == 0 or way == 1 and by[i] > 0 or way == -1 and by[i] < 0) { ret false; }
+                        if (seen < NODES - 1) { seen = seen + 1; }
+                        if (every_turn(k, l, last)) { some = true; }
+                    }
+                }
+            }
+            if (writes != seen) { ret false; }
+        }
+    }
+    ret some;
+}
+
+// a < b gets closer to its end as b - a gets smaller.
+bool closes_in(i64 in 0..NODES cond, i64 in 0..NODES l, i64 in 0..NODES last) {
+    i64 in 0..NODES n = no_parens(cond);
+    if (not is_rule(n, R_COMPARISON)) { ret false; }
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..KINDS o = sort_of(node_next[a]);
+    i64 in 0..NODES b = node_next[node_next[a]];
+    if (ty_form[node_over[n]] != F_INT) { ret false; }
+    no_terms();
+    term_fixed = true;
+    if (o == K_LESS or o == K_AT_MOST) {
+        add_sum(b, 1);
+        add_sum(a, -1);
+    } else if (o == K_MORE or o == K_AT_LEAST) {
+        add_sum(a, 1);
+        add_sum(b, -1);
+    } else {
+        term_bad = true;
+    }
+    term_fixed = false;
+    ret gets_smaller(l, last);
+}
+
+bool has_token(i64 in 0..NODES n, i64 in 0..KINDS what) {
+    i64 in 0..NODES end = node_end[n];
+    for (i64 k = n; k < NODES; k++) {
+        if (k >= end) { ret false; }
+        if (sort_of(k) == what) { ret true; }
+    }
+    ret false;
+}
+
+// A loop has to be shown to end, unless it is unbound. n is the loop with the words in front of it.
+void check_end(i64 in 0..NODES n, i64 in 0..NODES l, i64 in 0..NODES cond, i64 in 0..NODES last) {
+    if (is_rule(n, R_LOOP) and has_front(n, l, K_UNBOUND)) { ret; }
+    i64 in 0..NODES body = last_kid(l);
+    if (leaves(body) and not has_token(body, K_CONTINUE)) { ret; }
+    i64 in 0..NODES c = next_clause(node_child[l], K_DECREASES);
+    if (c != 0) {
+        i64 in 0..NODES e = last_kid(c);
+        if (vow[e] == 0) { ret; }
+        no_terms();
+        term_fixed = true;
+        add_sum(e, 1);
+        term_fixed = false;
+        if (not gets_smaller(l, last)) { vow[e] = 2; }
+        ret;
+    }
+    if (cond != 0) {
+        i64 in 0..NODES k = no_parens(cond);
+        if (is_rule(k, R_AND)) {
+            k = node_child[k];
+            for (i64 i = 0; i < NODES; i++) {
+                if (k == 0) { break; }
+                if (starts_value(k)) {
+                    if (closes_in(k, l, last)) { ret; }
+                }
+                k = node_next[k];
+            }
+        } else if (closes_in(k, l, last)) {
+            ret;
+        }
+    }
+    complain(n, "nothing shows that this loop ends. Say what gets smaller with each turn, as in decreases n - i, or put unbound in front if it need not end");
+}
+
+bool has_front(i64 in 0..NODES n, i64 in 0..NODES l, i64 in 0..KINDS what) {
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == l or k == 0) { ret false; }
+        if (sort_of(k) == what) { ret true; }
+        k = node_next[k];
+    }
+    ret false;
+}
+
+// ---- What is not shown ----
+
+// Says which clauses of function s are not shown. Those that frc cannot work with are told once, as they are for the prover.
+void tell_vows(i64 in 0..SYMS s) {
+    i64 in 0..NODES end = node_end[sym_node[s]];
+    i64 in 0..NODES strange = 0;
+    i64 in 0..1000000 count = 0;
+    for (i64 k = sym_node[s]; k < NODES; k++) {
+        if (k >= end or failed) { break; }
+        if (is_rule(k, R_CONTRACT) or is_rule(k, R_CLAUSE)) {
+            i64 in 0..NODES e = last_kid(k);
+            bool measure = is_rule(k, R_CONTRACT) and sort_of(node_child[k]) == K_DECREASES;
+            if (vow[e] == 0 and not measure) {
+                if (strange == 0) { strange = e; }
+                if (count < 999999) { count = count + 1; }
+            }
+            if (vow[e] == 2) {
+                if (warned(tok_use[node_tok[e]])) { say("frc cannot show this, and does not use it\n"); }
+            }
+        }
+    }
+    if (strange == 0) { ret; }
+    if (warned(tok_use[node_tok[strange]])) {
+        say("this has a call, forall, exists or old, which frc does not check yet");
+        if (count > 1) {
+            say(", as do ");
+            say_value(count - 1);
+            say(" more here");
+        }
+        put('\n');
+    }
+}

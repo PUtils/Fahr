@@ -57,6 +57,30 @@ It is off [unless `fahr.config` allows it](../docs/design.md#recursion). Where i
   after it, give back the same type, and have at most five words of arguments, with no struct or array by value, and no variable of its own lent.
 - **Any other needs a largest depth,** which comes from the types of the parameters, as `fact(i64 in 0..21 n)` is at most 21 levels. The stack has room for all of them.
 
+## Contracts
+
+frc shows [contracts](../docs/design.md#loops-and-contracts) in the way it shows everything else, from how small and how large each variable can be, and uses only those it has shown.
+
+| Clause | Shown | Used |
+|---|---|---|
+| `requires` | At each call. Where it is not, the call is refused | From the start of the function |
+| `ensures` | Wherever the function gives something back | After a call, as in `a[f(9)] = 1;` with `ensures ret in 0..10`. Not between functions that call each other, as what one ensures rests on the other |
+| `invariant` | Before the loop, after each turn and at each `continue` | At the start of each turn, and after the loop if it has no `break` |
+| `decreases` | See below | |
+
+- **A clause that works with `Undefined` does not hold.** So `requires n >= 0` also says that `n` is a number.
+- **Clauses that need each other** are first all believed, and those that then do not hold are taken out, until the rest hold with nothing but each other.
+- **What frc cannot show is a warning, for now,** and is not used. It shows `c >= 0` and `i in 0..a.len`, and not `c <= i`, as it does not compare variables with each other. A clause with
+  a call, `forall`, `exists` or `old` is not checked at all. The design has the build fail there, and that waits for `frc prove`, which does not exist yet.
+
+**A loop has to be shown to end, or be `unbound`.** frc sees it in these:
+
+- a `for` that counts to an end that its body does not move;
+- one whose condition compares two sums, such as `lo < hi`, where something brings them closer in every turn, nothing takes them apart, and no number wraps or stays where it is.
+  That is `i = i + 1`, `i--` or `n = n / 2`, in the body itself and not inside an `if`, and without a `continue`;
+- one where the same is so of what is after `decreases`. If it is not, there is a warning, as for the other clauses;
+- one that always leaves in its first turn.
+
 ## What it checks
 
 The core: the integers from 8 to 64 bits with their modes and ranges, `bool`, arrays, structs, globals, host calls, functions, `if`, `while`, `for`, `ret if`, named loops, `else` and `skip`.
@@ -75,7 +99,7 @@ Anything else is refused with "frc cannot compile this yet".
 - **Where a proof comes from:** a test such as `if (i in 0..8)`, a counting `for`, a range type, `else` and `skip`, and arithmetic on what is known. A call can change any global, so it ends
   what is known about them.
 - **Order:** an expression is worked out from left to right, and the second side of `and` and `or` only where it is needed. So `g + f()` reads `g` before `f` runs.
-- **Not yet:** contracts. `requires`, `ensures` and `invariant` are read, and nothing is taken from them or checked. Nor is it checked that a loop ends.
+- **After an `if`,** frc knows what both ways through it say.
 
 | File | What it does |
 |---|---|
@@ -83,6 +107,7 @@ Anything else is refused with "frc cannot compile this yet".
 | [`exprs.mfahr`](exprs.mfahr) | The types in an expression, and where each part goes |
 | [`stmts.mfahr`](stmts.mfahr) | Declarations and statements |
 | [`prove.mfahr`](prove.mfahr) | What is proved about variables and expressions |
+| [`vows.mfahr`](vows.mfahr) | Contracts, and whether a loop ends |
 | [`follow.mfahr`](follow.mfahr) | The same for statements, in the order they run |
 | [`config.mfahr`](config.mfahr) | `fahr.config`. Its options for a file become one line of text, which comes with the command |
 | [`circle.mfahr`](circle.mfahr) | Recursion: what gets smaller, which calls are jumps, and how deep it goes |
@@ -118,13 +143,13 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types and 63 about proofs, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types, 63 about proofs, and 88 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
 [`own.fahr`](../tests/own.fahr) has what only Fahr has, and checks itself. A wrong type, mode or destination would show there.
 
-**What frc takes must never go wrong.** [`check_proofs.py`](../tests/check_proofs.py) makes up programs full of tests, loops, indexes, and calls that change what was tested. Where frc
+**What frc takes must never go wrong.** [`check_proofs.py`](../tests/check_proofs.py) makes up programs full of tests, loops, contracts, indexes, and calls that change what was tested. Where frc
 refuses a statement, it is taken out, until frc takes the program. The program is then run by the definition, as [`run_hol.py`](../tests/run_hol.py) has it in Python, with values at the
 ends of their types, and must never do what the definition has no meaning for. This is a test and not a proof.
 
@@ -154,5 +179,5 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 
 ## What comes next
 
-1. Contracts, and that loops end.
+1. `frc prove`: the contracts that frc cannot show, in HOL4.
 2. The rest of the language: `f64`, bits, `enum` and `match`, strings, pointers, `gc`, modules. Each needs its meaning in [the definition](../hol/README.md) first.

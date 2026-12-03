@@ -425,6 +425,7 @@ void find_sum(i64 in 0..NODES n) {
     i64 in 0..TYPES t = sym_type[node_sym[variable_of(n)]];
     no_terms();
     term_strict = true;
+    term_code = true;
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0 or term_bad) { break; }
         i64 in 0..NODES x = node_next[node_child[k]];
@@ -440,6 +441,7 @@ void find_sum(i64 in 0..NODES n) {
         k = node_next[k];
     }
     term_strict = false;
+    term_code = false;
     i64 all = pl_off + term_rest else { ret; };
     if (terms > 4 or terms < 1 or all < -1000000000 or all >= MEM or pl_length) { term_bad = true; }
     pl_sum = not term_bad;
@@ -1363,8 +1365,10 @@ bool as_sum(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     if (not is_rule(n, R_SUM) and not is_rule(n, R_PRODUCT) or temp >= 3) { ret false; }
     no_terms();
     term_strict = true;
+    term_code = true;
     add_sum(n, 1);
     term_strict = false;
+    term_code = false;
     if (term_bad or terms > 4) { ret false; }
     i64 in 0..NODES written_as = 0;
     i64 in 0..NODES end = node_end[n];

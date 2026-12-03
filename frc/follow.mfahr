@@ -62,6 +62,60 @@ void note_gains(i64 in 0..TRAIL mark) {
     }
 }
 
+// Keeps what is known now about each variable whose facts changed since the mark, unless it is kept since first already. alone says that this is the second branch.
+void keep_facts(i64 in 0..TRAIL mark, i64 in 0..TRAIL first, bool alone) {
+    for (i64 t = mark; t < TRAIL; t++) {
+        if (t >= trail) { ret; }
+        i64 in 0..SYMS s = trail_sym[t];
+        bool there = false;
+        for (i64 j = first; j < TRAIL; j++) {
+            if (j >= joins) { break; }
+            if (join_sym[j] == s) {
+                there = true;
+                break;
+            }
+        }
+        if (not there) {
+            if (joins >= TRAIL - 1) {
+                too_big("too much in one function");
+                ret;
+            }
+            i64 in 0..TRAIL j = joins;
+            join_sym[j] = s;
+            join_known[j] = fact_known[s];
+            join_from[j] = fact_from[s];
+            join_to[j] = fact_to[s];
+            join_below[j] = fact_below[s];
+            join_alone[j] = alone;
+            joins = j + 1;
+        }
+    }
+}
+
+// Joins what is kept with what is known now: what holds is what both say. alone says which of them.
+void join_facts(i64 in 0..TRAIL first, bool alone) {
+    for (i64 j = first; j < TRAIL; j++) {
+        if (j >= joins) { ret; }
+        if (join_alone[j] == alone) {
+            i64 in 0..SYMS s = join_sym[j];
+            if (not fact_known[s]) { join_known[j] = false; }
+            if (fact_from[s] < join_from[j]) { join_from[j] = fact_from[s]; }
+            if (fact_to[s] > join_to[j]) { join_to[j] = fact_to[s]; }
+            if (fact_below[s] != join_below[j]) { join_below[j] = 0; }
+        }
+    }
+}
+
+// What is kept is what is known from here on.
+void use_facts(i64 in 0..TRAIL first) {
+    for (i64 j = first; j < TRAIL; j++) {
+        if (j >= joins) { break; }
+        i64 in 0..SYMS s = join_sym[j];
+        set_fact(s, join_known[j], join_from[j], join_to[j], join_below[j], fact_has[s]);
+    }
+    joins = first;
+}
+
 void has_value(i64 in 0..SYMS s) {
     set_fact(s, fact_known[s], fact_from[s], fact_to[s], fact_below[s], true);
 }
@@ -142,7 +196,11 @@ void follow_return(i64 in 0..NODES n) {
     i64 in 0..NODES k = node_child[n];
     if (sort_of(k) == K_UNBOUND) { k = node_next[k]; }
     k = node_next[k];
-    if (sort_of(k) == K_SEMI) { ret; }
+    if (sort_of(k) == K_SEMI) {
+        v_known = true;
+        show_ensures();
+        ret;
+    }
     if (is_rule(k, R_RETURN_IF)) {
         i64 in 0..NODES p = node_child[k];
         for (i64 i = 0; i < NODES; i++) {
@@ -156,6 +214,7 @@ void follow_return(i64 in 0..NODES n) {
                 note_last(p);
                 prove(p, t);
                 check_exit(p);
+                show_ensures();
                 go_back(inner);
                 learn(cond, false);
             }
@@ -164,7 +223,10 @@ void follow_return(i64 in 0..NODES n) {
         k = node_next[k];
         if (sort_of(k) != K_ELSE) {
             v_known = false;
+            v_from = lowest(t);
+            v_to = highest(t);
             check_exit(n);
+            show_ensures();
             go_back(mark);
             ret;
         }
@@ -173,6 +235,7 @@ void follow_return(i64 in 0..NODES n) {
     note_last(k);
     prove(k, t);
     check_exit(k);
+    show_ensures();
     go_back(mark);
 }
 
@@ -257,9 +320,15 @@ i64 in 0..NODES follow_loop(i64 in 0..NODES n) {
     i64 in 0..NODES after = node_next[n];
     if (is_rule(l, R_WHILE)) {
         i64 in 0..NODES cond = kid(l, 2);
+        show_invariants(l);
         forget_written(l);
+        i64 in 0..TRAIL before = trail;
+        trust_invariants(l);
         prove(cond, t_bool);
         follow_open(after, Q_LOOP, 0);
+        open_before[deep] = before;
+        open_loop[deep] = n;
+        open_counts[deep] = false;
         learn(cond, true);
         ret node_next[node_child[body]];
     }
@@ -284,11 +353,17 @@ i64 in 0..NODES follow_loop(i64 in 0..NODES n) {
     if (sort_of(cond) == K_SEMI) { cond = 0; } else { step = node_next[cond]; }
     step = node_next[step];
     if (sort_of(step) == K_RPAREN) { step = 0; }
+    show_invariants(l);
     forget_written(l);
+    i64 in 0..TRAIL before = trail;
     bool counted = false;
     if (s != 0 and cond != 0 and step != 0) { counted = counts(s, cond, step, body, known, from, to); }
+    trust_invariants(l);
     if (cond != 0) { prove(cond, t_bool); }
     follow_open(after, Q_LOOP, step);
+    open_before[deep] = before;
+    open_loop[deep] = n;
+    open_counts[deep] = counted;
     if (cond != 0 and not counted) { learn(cond, true); }
     ret node_next[node_child[body]];
 }
@@ -329,6 +404,7 @@ i64 in 0..NODES follow_statement(i64 in 0..NODES n) {
         ret after;
     }
     i64 in 0..KINDS k = sort_of(first);
+    if (k == K_CONTINUE) { follow_continue(n); }
     if (k == K_NAME or k == K_BREAK or k == K_CONTINUE) { ret after; }
     i64 in 0..TRAIL mark = trail;
     i64 in 0..NODES inside = 0;
@@ -345,6 +421,60 @@ i64 in 0..NODES follow_statement(i64 in 0..NODES n) {
     ret after;
 }
 
+// The parts of a for or a while: what is done first, the condition and the step, each 0 if it is not there.
+i64 in 0..NODES loop_part(i64 in 0..NODES l, i64 in 0..3 which) {
+    i64 in 0..NODES p = kid(l, 2);
+    if (not is_rule(l, R_FOR)) {
+        if (which == 1) { ret p; }
+        ret 0;
+    }
+    i64 in 0..NODES first = 0;
+    if (sort_of(p) != K_SEMI) {
+        first = p;
+        p = node_next[p];
+    }
+    if (which == 0) { ret first; }
+    i64 in 0..NODES cond = node_next[p];
+    i64 in 0..NODES last = node_next[cond];
+    if (sort_of(cond) == K_SEMI) { cond = 0; } else { last = node_next[last]; }
+    if (which == 1) { ret cond; }
+    if (sort_of(last) == K_RPAREN) { ret 0; }
+    ret last;
+}
+
+i64 in 0..NODES the_loop(i64 in 0..NODES n) {
+    if (is_rule(n, R_LOOP)) { ret last_kid(n); }
+    ret n;
+}
+
+// A turn of loop l is over: what a for does after each comes, and then the invariants have to hold again.
+void next_turn(i64 in 0..NODES l, i64 in 0..NODES last) {
+    if (last != 0) {
+        i64 in 0..NODES ignored = follow_part(last);
+        if (ignored != 0) { not_yet(last, "else inside for"); }
+    }
+    show_invariants(l);
+}
+
+void follow_continue(i64 in 0..NODES n) {
+    i64 in 0..NODES name = node_next[node_child[n]];
+    i64 in 0..DEEP d = deep;
+    while (d > 0) {
+        if (open_kind[d] == Q_LOOP) {
+            i64 in 0..NODES l = the_loop(open_loop[d]);
+            bool mine = sort_of(name) != K_NAME;
+            if (not mine and node_sym[l] != 0) { mine = sym_name[node_sym[l]] == name_at_node(name); }
+            if (mine) {
+                i64 in 0..TRAIL mark = trail;
+                next_turn(l, open_node_of[d]);
+                go_back(mark);
+                ret;
+            }
+        }
+        if (d > 0) { d = d - 1; }
+    }
+}
+
 // What is open ends. Gives the statement to go on with.
 i64 in 0..NODES follow_close() {
     i64 in 0..DEEP d = deep;
@@ -356,11 +486,22 @@ i64 in 0..NODES follow_close() {
     if (d > 0) { deep = d - 1; }
     if (what == Q_HANDLER) { go_back(mark); }
     if (what == Q_LOOP) {
-        go_back(mark);
-        if (n != 0) {
-            i64 in 0..NODES ignored = follow_part(n);
-            if (ignored != 0) { not_yet(n, "else inside for"); }
-            go_back(mark);
+        i64 in 0..NODES whole = open_loop[d];
+        i64 in 0..NODES l = the_loop(whole);
+        i64 in 0..NODES body = last_kid(l);
+        if (not leaves(body)) { next_turn(l, n); }
+        i64 in 0..NODES cond = loop_part(l, 1);
+        if (not open_counts[d]) { check_end(whole, l, cond, n); }
+        go_back(open_before[d]);
+        if (not has_token(body, K_BREAK)) {
+            // The only other way out is that the condition does not hold.
+            trust_invariants(l);
+            if (cond != 0 and not open_counts[d]) {
+                if (not has_call(cond)) {
+                    prove(cond, t_bool);
+                    learn(cond, false);
+                }
+            }
         }
     }
     if (what != Q_THEN and what != Q_ELSE) { ret after; }
@@ -371,15 +512,30 @@ i64 in 0..NODES follow_close() {
         bool left = leaves(then);
         if (other != 0) {
             // The second branch starts from where the first one did.
-            if (not left) { note_gains(mark); }
+            i64 in 0..TRAIL first = joins;
+            if (not left) {
+                note_gains(mark);
+                keep_facts(mark, first, false);
+            }
             go_back(mark);
             follow_open(after, Q_ELSE, n);
             open_gains[deep] = first_gain;
+            open_joins[deep] = first;
             learn(cond, false);
             ret other;
         }
+        if (left) {
+            go_back(mark);
+            learn(cond, false);
+            ret after;
+        }
+        i64 in 0..TRAIL first = joins;
+        keep_facts(mark, first, false);
         go_back(mark);
-        if (left) { learn(cond, false); } else { forget_written(n); }
+        learn(cond, false);
+        join_facts(first, false);
+        go_back(mark);
+        use_facts(first);
         ret after;
     }
     bool then_left = leaves(then);
@@ -388,16 +544,19 @@ i64 in 0..NODES follow_close() {
     if (then_left) {
         // Only the second branch gets here, so what is known now is right.
         gains = first_gain;
+        joins = open_joins[d];
         ret after;
     }
     note_gains(mark);
-    go_back(mark);
-    if (other_left) {
-        learn(cond, true);
-        forget_written(then);
-    } else {
-        forget_written(n);
+    i64 in 0..TRAIL first = open_joins[d];
+    if (not other_left) {
+        join_facts(first, false);
+        keep_facts(mark, first, true);
     }
+    go_back(mark);
+    // What only the second branch changed is as it was after the first.
+    if (not other_left) { join_facts(first, true); }
+    use_facts(first);
     // A variable has a value if every branch that gets here gave it one.
     for (i64 g = first_gain; g < GAINS; g++) {
         if (g >= middle) { break; }
@@ -419,6 +578,7 @@ void follow_function(i64 in 0..SYMS s) {
     deep = 0;
     trail = 0;
     gains = 0;
+    joins = 0;
     forget_globals();
     // The parameters are the symbols declared first in the body, and have a value.
     i64 in 0..SYMS p = sym_locals[s];
@@ -427,9 +587,11 @@ void follow_function(i64 in 0..SYMS s) {
         if (p < SYMS - 1) {
             fact_has[p] = true;
             forget(p);
+            if (ty_form[sym_type[p]] == F_ARRAY) { set_fact(p, true, 0, LONG, 0, true); }
             p = p + 1;
         }
     }
+    trust_requires(s);
     while (not failed) {
         if (n == 0 or sort_of(n) == K_RBRACE) {
             if (deep < 1) { break; }
@@ -437,6 +599,10 @@ void follow_function(i64 in 0..SYMS s) {
         } else {
             n = follow_statement(n);
         }
+    }
+    if (sym_type[s] == t_void and not leaves(body)) {
+        v_known = true;
+        show_ensures();
     }
     if (not failed and sym_type[s] != t_void and not leaves(body)) {
         if (wrong(sym_node[s])) {
@@ -453,8 +619,22 @@ void prove_program() {
     }
     find_recursion();
     if (not failed) { find_circles(); }
-    for (i64 s = 1; s < SYMS; s++) {
-        if (s >= globals_end or failed) { ret; }
-        if (sym_kind[s] == S_FUNCTION) { follow_function(s); }
+    // A function comes after those it calls, so that what they ensure is known.
+    for (i64 i = 1; i < SYMS; i++) {
+        if (i > called or failed) { ret; }
+        i64 in 0..SYMS s = called_first[i];
+        if (sym_vows[s]) {
+            // First without a word, until only clauses are left that hold with nothing but each other.
+            trying = true;
+            for (i64 round = 0; round < NODES; round++) {
+                vows_changed = false;
+                follow_function(s);
+                if (not vows_changed or failed) { break; }
+            }
+            trying = false;
+        }
+        follow_function(s);
+        sym_shown[s] = true;
+        if (not failed) { tell_vows(s); }
     }
 }

@@ -37,6 +37,10 @@ i64 in 0..NAMES name_at_node(i64 in 0..NODES n) {
 
 // Starts a message about part n. It is false if something was already wrong.
 bool wrong(i64 in 0..NODES n) {
+    if (trying) {
+        doubt = true;
+        ret false;
+    }
     ret error_at(tok_use[node_tok[n]]);
 }
 

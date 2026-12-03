@@ -13,13 +13,14 @@ import sys
 
 import check_grammar as grammar
 from config_cases import CASES, OPTIONS
+from contract_cases import CONTRACTS
 from proof_cases import PROOFS
 
 ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "stmts", "hol", "prove", "follow", "emit", "circle", "gen", "code", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "stmts", "hol", "prove", "vows", "follow", "emit", "circle", "gen", "code", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
@@ -84,7 +85,7 @@ WRONG = {
     "ngc panic i64 g() { ret true; }": "this is bool, and goes to panic i64", "ngc panic i64 g(panic i64 a) { ret if (a) 1 else 2; }": "a condition is a bool", "ngc clamp i64 g() { unbound ret if (true) 1; }": "this can give Undefined",
     "$ panic u8 a = true ? 1 : 2; }": "", "$ panic u8 a = true ? 1 : 300; }": "1:40: error: this number does not fit in panic u8", "$ panic u8 a = (true ? 1 : true ? 300 : 2); }": "does not fit in panic u8", "$ bool a = true ? 1 : 2; }": "this is a number, and goes to bool",
     "$ break; }": "this is not inside a loop", "$ while (true) { break a; } }": "no loop around this has that name", "$ a: while (true) { } while (true) { break a; } }": "no loop around this has that name", "$ a: while (true) { a: while (true) { } } }": "already taken: a",
-    "$ while (true) { if (true) { continue; } } }": "", "$ panic u8 a = 1 else { ret; }; }": "panic u8 is never Undefined", "$ panic i64 a = 1 skip; }": "which this function's type does not have", "ngc panic i64 g() { panic i64 a = 1 skip; ret a; }": "",
+    "$ unbound while (true) { if (true) { continue; } } }": "", "$ panic u8 a = 1 else { ret; }; }": "panic u8 is never Undefined", "$ panic i64 a = 1 skip; }": "which this function's type does not have", "ngc panic i64 g() { panic i64 a = 1 skip; ret a; }": "",
     "ngc void g(panic i64 a) { } $ g(); }": "g takes 1 argument, and is given 0", "ngc void g(panic i64 a) { } $ g(true); }": "this is bool, and goes to panic i64", "ngc void g(panic i64 a) { } $ panic i64 x = g(1); }": "this is void, and goes to panic i64",
     "ngc void g(edit panic i64 a) { } $ g(1); }": "only a variable, or part of one, can be lent", "ngc void g(edit panic i64 a) { } $ clamp i64 x = 1; g(x); }": "this is clamp i64, and is lent as panic i64", "ngc void g(read panic i64 a) { } $ clamp i64 x = 1; g(x); }": "this is clamp i64, and is lent as panic i64", "ngc void g(read clamp i64 a) { } $ panic i64 in 0..9 x = 1; g(x); }": "",
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
@@ -260,6 +261,10 @@ def main():
         status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
         if status != int(part != "") or part not in out or part and (not out.startswith("a.fahr:") or out.count("\n") != 1):
             bad.append(f"{code!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
+    for code, part in CONTRACTS.items():
+        status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
+        if status != int(part != "" and not part.startswith("warning: ")) or part not in out or not part and out:
+            bad.append(f"{code!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
     for config, name, part in OPTIONS:
         status, out = run(f"options {name}", "fahr.config", config + "\n")
         if out != part + "\n" if status == 0 else part not in out or not out.startswith("fahr.config:"):
@@ -294,7 +299,7 @@ def main():
             bad.append(f"{where}: part {d} of the tree differs: frc has {a[d - 3:d + 3]}, and the grammar {b[d - 3:d + 3]}")
     if bad:
         sys.exit("\n".join(bad[:10] + [f"{len(bad)} of {len(cases)} are wrong"]))
-    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, and {len(OPTIONS) + len(CASES)} of fahr.config and recursion")
+    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, and {len(OPTIONS) + len(CASES)} of fahr.config and recursion")
 
 
 if __name__ == "__main__":

@@ -71,7 +71,8 @@ def to_fahr(src):
                 in_global = in_global and token != "}"
         elif token == ";" and (depth == 0 or in_global and depth == 1):
             start = True
-    return "".join(out)
+    # microFahr does not ask whether a loop ends.
+    return re.sub(r"(?<![\w-])(?<!unbound )(while|for)(?= ?\()", r"unbound \1", "".join(out))
 
 
 def programs():

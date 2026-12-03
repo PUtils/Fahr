@@ -344,7 +344,7 @@ i64 in 0..NODES no_parens(i64 in 0..NODES n) {
 // a o b holds, where a is a variable.
 void learn_one(i64 in 0..NODES side, i64 in 0..KINDS o, i64 in 0..NODES other) {
     i64 in 0..NODES a = no_parens(side);
-    if (sort_of(a) != K_NAME) { ret; }
+    if (not is_variable(a)) { ret; }
     i64 in 0..SYMS s = node_sym[a];
     if (s == 0 or ty_form[sym_type[s]] != F_INT) { ret; }
     i64 in LOW..HIGH from = fact_from[s];
@@ -374,8 +374,12 @@ void learn_one(i64 in 0..NODES side, i64 in 0..KINDS o, i64 in 0..NODES other) {
         if (f == from and from < HIGH - 1) { from = from + 1; }
         if (f == to and to > LOW) { to = to - 1; }
     }
+    if (o == K_AT_LEAST and below != 0 and part_len[other] == below) { clash_seen = true; }
     // It cannot be both, so the code here never runs. What was known before is kept.
-    if (from > to) { ret; }
+    if (from > to) {
+        clash_seen = true;
+        ret;
+    }
     set_fact(s, fact_known[s], from, to, below, fact_has[s]);
 }
 
@@ -397,23 +401,72 @@ i64 in 0..KINDS opposite(i64 in 0..KINDS o) {
     ret 0;
 }
 
+bool is_variable(i64 in 0..NODES n) {
+    i64 in 0..KINDS k = sort_of(n);
+    ret k == K_NAME or (k == K_RET or k == K_RETURN) and node_sym[n] != 0;
+}
+
+// A clause that holds never works with Undefined, so what it compares is a number.
+void is_known(i64 in 0..NODES side) {
+    i64 in 0..NODES a = no_parens(side);
+    if (not is_variable(a)) { ret; }
+    i64 in 0..SYMS s = node_sym[a];
+    set_fact(s, true, fact_from[s], fact_to[s], fact_below[s], fact_has[s]);
+}
+
+// Whether a o b is never so, from the ends of the two.
+bool cannot_be(i64 in 0..NODES one, i64 in 0..KINDS o, i64 in 0..NODES other) {
+    i64 in 0..NODES a = no_parens(one);
+    i64 in 0..NODES b = no_parens(other);
+    i64 in LOW..HIGH af = part_from[a];
+    i64 in LOW..HIGH at = part_to[a];
+    i64 in LOW..HIGH bf = part_from[b];
+    i64 in LOW..HIGH bt = part_to[b];
+    if (is_variable(a)) {
+        af = fact_from[node_sym[a]];
+        at = fact_to[node_sym[a]];
+    }
+    if (is_variable(b)) {
+        bf = fact_from[node_sym[b]];
+        bt = fact_to[node_sym[b]];
+    }
+    bool same = is_variable(a) and is_variable(b) and node_sym[a] == node_sym[b];
+    if (same and (o == K_LESS or o == K_MORE or o == K_DIFFERENT)) { ret true; }
+    bool a_above = not no_high(bt) and not no_low(af);
+    bool b_above = not no_high(at) and not no_low(bf);
+    if (o == K_LESS) { ret a_above and af >= bt; }
+    if (o == K_AT_MOST) { ret a_above and af > bt; }
+    if (o == K_MORE) { ret b_above and bf >= at; }
+    if (o == K_AT_LEAST) { ret b_above and bf > at; }
+    if (o == K_SAME) { ret a_above and af > bt or b_above and bf > at; }
+    if (o == K_DIFFERENT) { ret a_above and b_above and af == at and bf == bt and af == bf; }
+    ret false;
+}
+
 void learn_comparison(i64 in 0..NODES n, bool sense) {
     i64 in 0..NODES a = node_child[n];
     i64 in 0..KINDS o = sort_of(node_next[a]);
     i64 in 0..NODES b = node_next[node_next[a]];
     if (o == K_IS) {
         i64 in 0..NODES x = no_parens(a);
-        if (not sense and sort_of(x) == K_NAME) {
+        if (sense and (is_variable(x) and fact_known[node_sym[x]] or not is_variable(x) and part_known[x])) { clash_seen = true; }
+        if (not sense and is_variable(x)) {
             i64 in 0..SYMS s = node_sym[x];
             set_fact(s, true, fact_from[s], fact_to[s], fact_below[s], fact_has[s]);
         }
     } else if (o == K_IN) {
+        if (vowed) { is_known(a); }
         if (sense) {
             learn_one(a, K_AT_LEAST, b);
             learn_one(a, K_LESS, last_kid(n));
         }
     } else if (ty_form[node_over[n]] == F_INT) {
         if (not sense) { o = opposite(o); }
+        if (vowed) {
+            is_known(a);
+            is_known(b);
+        }
+        if (cannot_be(a, o, b)) { clash_seen = true; }
         learn_one(a, o, b);
         learn_one(b, turned(o), a);
     }
@@ -477,6 +530,11 @@ void learn(i64 in 0..NODES cond, bool sense) {
 @T_LEARN (2)        // the part holds
 @T_LEARN_NOT (3)    // it does not
 @T_MARK (4)         // facts from here on are taken back
+@T_TRY (6)          // a clause comes, and what is wrong in it only says that it is not shown
+@T_SHOW (7)         // the clause before is shown to hold, or the call is refused
+@T_FINISH (8)       // the function's requires are shown
+@T_TRUST (9)        // the clause before holds
+@T_GIVE (10)        // what the function's ensures say about its result
 @T_BACK (5)         // to the last mark, and what the part can change is forgotten
 
 void visit(i64 in 0..NODES n, i64 in 0..TYPES way, edit i64 in 0..FRAMES waiting) {
@@ -617,7 +675,11 @@ void do_place(i64 in 0..NODES n) {
             part_known[n] = true;
             if (ty_open[t]) {
                 part_from[n] = 0;
-                if (whole) { part_len[n] = s; }
+                if (whole) {
+                    part_len[n] = s;
+                    part_from[n] = fact_from[s];
+                    part_to[n] = fact_to[s];
+                }
             } else {
                 part_from[n] = ty_len[t];
                 part_to[n] = ty_len[t];
@@ -662,6 +724,15 @@ void do_call(i64 in 0..NODES n) {
         a = next_argument(a);
     }
     if (sym_round[f] and sym_round[fn] and not failed) { check_circle(n, f); }
+    if (sym_kind[f] == S_FUNCTION) {
+        // Its contracts come next.
+        call_more = true;
+        ret;
+    }
+    call_over(n);
+}
+
+void call_over(i64 in 0..NODES n) {
     forget_lent(n);
     forget_globals();
     of_type(n, node_type[n]);
@@ -770,7 +841,7 @@ void do_part(i64 in 0..NODES n) {
         ret;
     }
     if (node_rule[n] == 0) {
-        if (sort_of(n) != K_NAME) { ret; }
+        if (not is_variable(n)) { ret; }
         i64 in 0..SYMS s = node_sym[n];
         if (not fact_has[s]) {
             if (wrong(n)) {
@@ -845,7 +916,16 @@ void prove(i64 in 0..NODES root, i64 in 0..TYPES dest) {
         u8 what = later_what[waiting];
         waiting = waiting - 1;
         if (what == T_VISIT) { visit_parts(n, waiting); }
-        if (what == T_DO) { do_part(n); }
+        if (what == T_DO) {
+            call_more = false;
+            do_part(n);
+            if (call_more) { ask_requires(n, waiting); }
+        }
+        if (what == T_TRY) { start_trying(); }
+        if (what == T_SHOW) { show_requires(n); }
+        if (what == T_FINISH) { finish_call(n, waiting); }
+        if (what == T_TRUST) { trust_now(n); }
+        if (what == T_GIVE) { take_result(n); }
         if (what == T_LEARN) { learn(n, true); }
         if (what == T_LEARN_NOT) { learn(n, false); }
         if (what == T_MARK) {

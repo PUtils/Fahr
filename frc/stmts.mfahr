@@ -438,6 +438,12 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         } else {
             not_yet(l, "for over a list");
         }
+        i64 in 0..NODES c = node_child[l];
+        for (i64 i = 0; i < NODES; i++) {
+            if (c == 0 or failed) { break; }
+            if (is_rule(c, R_CLAUSE)) { read_clause(c); }
+            c = node_next[c];
+        }
         ret node_next[node_child[last_kid(l)]];
     }
     if (is_rule(n, R_RETURN)) {
@@ -470,6 +476,40 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
     ret after;
 }
 
+// What frc has no way to work with in a clause, as text, or nothing.
+bool strange_clause(i64 in 0..NODES clause) {
+    i64 in 0..NODES end = node_end[clause];
+    for (i64 k = clause; k < NODES; k++) {
+        if (k >= end) { ret false; }
+        i64 in 0..KINDS t = sort_of(k);
+        if (t == K_FORALL or t == K_EXISTS) { ret true; }
+        if (is_rule(k, R_PRIMARY) and sort_of(node_child[k]) == K_NAME) { ret true; }
+    }
+    ret false;
+}
+
+// requires, ensures, invariant or decreases, with its expression's types. One with a call, forall, exists or old is for the prover.
+void read_clause(i64 in 0..NODES n) {
+    i64 in 0..NODES c = last_kid(n);
+    i64 in 0..KINDS what = sort_of(node_child[n]);
+    if (strange_clause(c)) { ret; }
+    in_ensures = what == K_ENSURES;
+    type_expression(c);
+    in_ensures = false;
+    if (failed) { ret; }
+    if (what == K_DECREASES) {
+        if (is_int(c)) {
+            if (node_type[c] == t_number) { send(c, t_i64); } else { send(c, without_range(node_type[c])); }
+        }
+    } else if (node_type[c] != t_bool) {
+        complain(c, "a contract is a bool");
+    } else {
+        send(c, t_bool);
+    }
+    vow[c] = 1;
+    if (what == K_ENSURES or what == K_INVARIANT) { sym_vows[fn] = true; }
+}
+
 // An assignment, a count or a call, as a statement or in a for.
 i64 in 0..NODES check_part(i64 in 0..NODES n) {
     if (is_rule(n, R_SIMPLE)) { ret check_simple(n); }
@@ -485,6 +525,13 @@ i64 in 0..NODES check_part(i64 in 0..NODES n) {
 void check_body(i64 in 0..SYMS s) {
     i64 in 0..SYMS mark = syms;
     fn = s;
+    if (syms < SYMS - 2) {
+        // ret, in ensures. It has no name.
+        syms = syms + 1;
+        sym_kind[syms] = S_LOCAL;
+        sym_type[syms] = sym_type[s];
+        sym_result[s] = syms;
+    }
     if (syms < SYMS - 1) { sym_locals[s] = syms + 1; }
     deep = 0;
     loop_name = 0;
@@ -502,6 +549,12 @@ void check_body(i64 in 0..SYMS s) {
             sym_pass[v] = part_pass[p];
             k = node_next[node_next[k]];
         }
+    }
+    i64 in 0..NODES c = node_child[h];
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { break; }
+        if (is_rule(c, R_CONTRACT) and sort_of(node_child[c]) != K_DECREASES) { read_clause(c); }
+        c = node_next[c];
     }
     i64 in 0..NODES m = sym_measure[s];
     if (m != 0 and not failed) {

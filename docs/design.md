@@ -1604,6 +1604,8 @@ A contract can call any function that changes nothing and is proved to end.
 **A contract or loop that cannot be shown to hold fails the build.** What was shown needs no check while the program runs, so the check is left
 out, and the build lists what it left out and why. How proving fits into building is under [the compiler](#the-compiler-and-the-prover).
 
+**Until `frc prove` exists,** what `frc` itself cannot show is a warning, and nothing relies on it: [contracts in frc](../frc/README.md#contracts).
+
 ### Recursion
 
 **Decided 2026-12-02.** Recursion is off by default. A project enables it in [`fahr.config`](#the-project-config), for every function or only for

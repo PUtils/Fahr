@@ -158,33 +158,33 @@ val functions = [("print", ``Host [("text", Read, (Array NONE (Int (ty Panic U8)
     Assign "big" (Int (ty Panic I64)) (Const 9223372036854775807);
     Assign "big" (Int (ty Panic I64)) (Bin Plus (Var (Local "big")) (Const 1));
     Call NONE "show" [Value (Var (Local "big"))];
-    Call (SOME ("call 3831", (Int (ty Panic I64)))) "next" [Value (Var (Local "big"))];
-    Call NONE "show" [Value (Var (Local "call 3831"))];
-    Call (SOME ("call 3882", (Int (ty Panic I64)))) "next" [Value (Const 3)];
-    Call NONE "show" [Value (Var (Local "call 3882"))];
-    Call (SOME ("call 3933", (Int (ty Panic I64)))) "next" [Value (Const 9)];
-    Call NONE "show" [Value (Var (Local "call 3933"))];
-    Call (SOME ("call 3984", (Int (ty Panic I64)))) "or_five" [Value (Var (Local "big"))];
-    Call NONE "show" [Value (Var (Local "call 3984"))];
-    Call (SOME ("call 4035", (Int (ty Panic I64)))) "or_five" [Value (Const 8)];
-    Call NONE "show" [Value (Var (Local "call 4035"))];
+    Call (SOME ("call 3832", (Int (ty Panic I64)))) "next" [Value (Var (Local "big"))];
+    Call NONE "show" [Value (Var (Local "call 3832"))];
+    Call (SOME ("call 3883", (Int (ty Panic I64)))) "next" [Value (Const 3)];
+    Call NONE "show" [Value (Var (Local "call 3883"))];
+    Call (SOME ("call 3934", (Int (ty Panic I64)))) "next" [Value (Const 9)];
+    Call NONE "show" [Value (Var (Local "call 3934"))];
+    Call (SOME ("call 3985", (Int (ty Panic I64)))) "or_five" [Value (Var (Local "big"))];
+    Call NONE "show" [Value (Var (Local "call 3985"))];
+    Call (SOME ("call 4036", (Int (ty Panic I64)))) "or_five" [Value (Const 8)];
+    Call NONE "show" [Value (Var (Local "call 4036"))];
     Call NONE "show" [Value (Cast (ty Panic I64) (ty Modulo U8) (Cast (ty Modulo U8) (ty Panic I64) (Const 300)))];
-    Call (SOME ("call 4142", (Int (ty Modulo U32)))) "random" [];
-    Call NONE "show" [Value (Cast (ty Panic I64) (ty Modulo U32) (Var (Local "call 4142")))];
-    Call (SOME ("call 4176", (Int (ty Modulo U32)))) "random" [];
-    Call NONE "show" [Value (Cast (ty Panic I64) (ty Modulo U32) (Var (Local "call 4176")))];
+    Call (SOME ("call 4143", (Int (ty Modulo U32)))) "random" [];
+    Call NONE "show" [Value (Cast (ty Panic I64) (ty Modulo U32) (Var (Local "call 4143")))];
+    Call (SOME ("call 4177", (Int (ty Modulo U32)))) "random" [];
+    Call NONE "show" [Value (Cast (ty Panic I64) (ty Modulo U32) (Var (Local "call 4177")))];
     Assign "low" (Int (ty Modulo U8)) (Const 250);
     Assign "low" (Int (ty Modulo U8)) (Bin Plus (Var (Local "low")) (Const 10));
     Call NONE "show" [Value (Cast (ty Panic I64) (ty Modulo U8) (Var (Local "low")))];
     Assign "wide" (Int (ty Panic I32)) (Const 70000);
     Call NONE "show" [Value (Cast (ty Panic I64) (ty Panic I16) (Cast (ty Panic I16) (ty Panic I32) (Var (Local "wide"))))];
     Call NONE "show" [Value (Cast (ty Panic I64) (ty Modulo U16) (Cast (ty Modulo U16) (ty Panic I32) (Var (Local "wide"))))];
-    Call (SOME ("call 4442", (Int (rg NONE I64 0 10)))) "last_digit" [Value (Const 123)];
-    Call NONE "show" [Value (Var (Local "call 4442"))];
-    Call (SOME ("call 4493", (Int (rg NONE I64 0 10)))) "last_digit" [Value (Const 5000)];
-    Call NONE "show" [Value (Var (Local "call 4493"))];
-    Call (SOME ("call 4544", (Int (rg NONE I64 0 10)))) "last_digit" [Value (Var (Local "big"))];
-    Call NONE "show" [Value (Var (Local "call 4544"))];
+    Call (SOME ("call 4443", (Int (rg NONE I64 0 10)))) "last_digit" [Value (Const 123)];
+    Call NONE "show" [Value (Var (Local "call 4443"))];
+    Call (SOME ("call 4494", (Int (rg NONE I64 0 10)))) "last_digit" [Value (Const 5000)];
+    Call NONE "show" [Value (Var (Local "call 4494"))];
+    Call (SOME ("call 4545", (Int (rg NONE I64 0 10)))) "last_digit" [Value (Var (Local "big"))];
+    Call NONE "show" [Value (Var (Local "call 4545"))];
     Call NONE "show" [Value (Var (Global "digit"))];
     Store (Global "digit") [] (Int (rg NONE I64 0 10)) (Const 3);
     Call NONE "show" [Value (Bin Plus (Var (Global "digit")) (Const 1))]])``),
@@ -223,8 +223,8 @@ val functions = [("print", ``Host [("text", Read, (Array NONE (Int (ty Panic U8)
     Return (Int (rg NONE I64 0 100)) (Var (Local "n"))])``),
 
   ("odd", ``Fun [("n", Copy, (Int (rg NONE I64 0 100)))]
-   (block [Call (SOME ("call 6319", (Int (rg NONE I64 0 100)))) "told" [Value (Var (Local "n"))];
-    Return Truth (Compare Equal (ty Panic I64) (Bin Remainder (Var (Local "call 6319")) (Const 2)) (Const 1))])``),
+   (block [Call (SOME ("call 6320", (Int (rg NONE I64 0 100)))) "told" [Value (Var (Local "n"))];
+    Return Truth (Compare Equal (ty Panic I64) (Bin Remainder (Var (Local "call 6320")) (Const 2)) (Const 1))])``),
 
   ("up", ``Fun [("n", Edit, (Int (rg NONE I64 0 10)))]
    (block [If (Compare Less (ty Panic I64) (Var (Local "n")) (Const 9)) (block [Store (Local "n") [] (Int (rg NONE I64 0 10)) (Bin Plus (Var (Local "n")) (Const 1))]) Skip;
@@ -232,65 +232,65 @@ val functions = [("print", ``Host [("text", Read, (Array NONE (Int (ty Panic U8)
 
   ("orders", ``Fun []
    (block [Store (Global "digit") [] (Int (rg NONE I64 0 10)) (Const 1);
-    Assign "read 6535" (Int (rg NONE I64 0 10)) (Var (Global "digit"));
-    Call (SOME ("call 6541", (Int (rg NONE I64 0 100)))) "told" [Value (Const 20)];
-    Call NONE "show" [Value (Bin Plus (Bin Plus (Var (Local "read 6535")) (Var (Local "call 6541"))) (Var (Global "digit")))];
+    Assign "read 6536" (Int (rg NONE I64 0 10)) (Var (Global "digit"));
+    Call (SOME ("call 6542", (Int (rg NONE I64 0 100)))) "told" [Value (Const 20)];
+    Call NONE "show" [Value (Bin Plus (Bin Plus (Var (Local "read 6536")) (Var (Local "call 6542"))) (Var (Global "digit")))];
     Store (Global "digit") [] (Int (rg NONE I64 0 10)) (Const 2);
     Store (Global "grid") [At (ty Panic I64) (Const 1); At (ty Panic I64) (Const 1)] (Int (ty Panic I64)) (Const 0);
     Store (Global "grid") [At (ty Panic I64) (Const 2); At (ty Panic I64) (Const 2)] (Int (ty Panic I64)) (Const 0);
-    If (Compare Less (ty Panic I64) (Var (Global "digit")) (Const 3)) (block [Assign "read 6805" (Int (rg NONE I64 0 10)) (Var (Global "digit"));
-    Assign "read 6827" (Int (rg NONE I64 0 10)) (Var (Global "digit"));
-    Call (SOME ("call 6847", (Int (rg NONE I64 0 100)))) "told" [Value (Const 21)];
-    Store (Global "grid") [At (ty Panic I64) (Var (Local "read 6805")); At (ty Panic I64) (Var (Local "read 6827"))] (Int (ty Panic I64)) (Var (Local "call 6847"))]) Skip;
+    If (Compare Less (ty Panic I64) (Var (Global "digit")) (Const 3)) (block [Assign "read 6806" (Int (rg NONE I64 0 10)) (Var (Global "digit"));
+    Assign "read 6828" (Int (rg NONE I64 0 10)) (Var (Global "digit"));
+    Call (SOME ("call 6848", (Int (rg NONE I64 0 100)))) "told" [Value (Const 21)];
+    Store (Global "grid") [At (ty Panic I64) (Var (Local "read 6806")); At (ty Panic I64) (Var (Local "read 6828"))] (Int (ty Panic I64)) (Var (Local "call 6848"))]) Skip;
     Call NONE "show" [Value (Index (Index (Var (Global "grid")) (ty Panic I64) (Const 2)) (ty Panic I64) (Const 2))];
-    Call (SOME ("call 6967", Truth)) "odd" [Value (Const 1)];
-    Assign "read 6955" Truth (Var (Local "call 6967"));
-    If (Var (Local "read 6955")) (block [Call (SOME ("call 7004", Truth)) "odd" [Value (Const 2)];
-    Assign "read 6955" Truth (Var (Local "call 7004"))]) Skip;
-    If (Var (Local "read 6955")) (block [Call (SOME ("call 7041", Truth)) "odd" [Value (Const 3)];
-    Assign "read 6955" Truth (Var (Local "call 7041"))]) Skip;
-    If (Var (Local "read 6955")) (block [Call NONE "print" [Value (Text "a ")]]) (block [Call NONE "print" [Value (Text "b ")]]);
-    Call (SOME ("call 7151", Truth)) "odd" [Value (Const 4)];
-    Assign "read 7138" Truth (Var (Local "call 7151"));
-    If (Not (Var (Local "read 7138"))) (block [Call (SOME ("call 7189", Truth)) "odd" [Value (Const 5)];
-    Assign "read 7138" Truth (Var (Local "call 7189"))]) Skip;
-    If (Not (Var (Local "read 7138"))) (block [Call (SOME ("call 7227", Truth)) "odd" [Value (Const 6)];
-    Assign "read 7138" Truth (Var (Local "call 7227"))]) Skip;
-    If (Var (Local "read 7138")) (block [Call NONE "print" [Value (Text "c ")]]) (block [Call NONE "print" [Value (Text "d ")]]);
-    Call (SOME ("call 7358", Truth)) "odd" [Value (Const 7)];
-    Assign "read 7346" Truth (Var (Local "call 7358"));
-    If (Var (Local "read 7346")) (block [Call (SOME ("call 7414", Truth)) "odd" [Value (Const 8)];
-    Assign "read 7401" Truth (Var (Local "call 7414"));
-    If (Not (Var (Local "read 7401"))) (block [Call (SOME ("call 7452", Truth)) "odd" [Value (Const 9)];
-    Assign "read 7401" Truth (Var (Local "call 7452"))]) Skip;
-    Assign "read 7346" Truth (Var (Local "read 7401"))]) Skip;
-    Assign "read 7324" Truth (Not (Var (Local "read 7346")));
-    If (Not (Var (Local "read 7324"))) (block [Call (SOME ("call 7492", Truth)) "odd" [Value (Const 10)];
-    Assign "read 7324" Truth (Var (Local "call 7492"))]) Skip;
-    If (Var (Local "read 7324")) (block [Call NONE "print" [Value (Text "e ")]]) (block [Call NONE "print" [Value (Text "f ")]]);
+    Call (SOME ("call 6968", Truth)) "odd" [Value (Const 1)];
+    Assign "read 6956" Truth (Var (Local "call 6968"));
+    If (Var (Local "read 6956")) (block [Call (SOME ("call 7005", Truth)) "odd" [Value (Const 2)];
+    Assign "read 6956" Truth (Var (Local "call 7005"))]) Skip;
+    If (Var (Local "read 6956")) (block [Call (SOME ("call 7042", Truth)) "odd" [Value (Const 3)];
+    Assign "read 6956" Truth (Var (Local "call 7042"))]) Skip;
+    If (Var (Local "read 6956")) (block [Call NONE "print" [Value (Text "a ")]]) (block [Call NONE "print" [Value (Text "b ")]]);
+    Call (SOME ("call 7152", Truth)) "odd" [Value (Const 4)];
+    Assign "read 7139" Truth (Var (Local "call 7152"));
+    If (Not (Var (Local "read 7139"))) (block [Call (SOME ("call 7190", Truth)) "odd" [Value (Const 5)];
+    Assign "read 7139" Truth (Var (Local "call 7190"))]) Skip;
+    If (Not (Var (Local "read 7139"))) (block [Call (SOME ("call 7228", Truth)) "odd" [Value (Const 6)];
+    Assign "read 7139" Truth (Var (Local "call 7228"))]) Skip;
+    If (Var (Local "read 7139")) (block [Call NONE "print" [Value (Text "c ")]]) (block [Call NONE "print" [Value (Text "d ")]]);
+    Call (SOME ("call 7359", Truth)) "odd" [Value (Const 7)];
+    Assign "read 7347" Truth (Var (Local "call 7359"));
+    If (Var (Local "read 7347")) (block [Call (SOME ("call 7415", Truth)) "odd" [Value (Const 8)];
+    Assign "read 7402" Truth (Var (Local "call 7415"));
+    If (Not (Var (Local "read 7402"))) (block [Call (SOME ("call 7453", Truth)) "odd" [Value (Const 9)];
+    Assign "read 7402" Truth (Var (Local "call 7453"))]) Skip;
+    Assign "read 7347" Truth (Var (Local "read 7402"))]) Skip;
+    Assign "read 7325" Truth (Not (Var (Local "read 7347")));
+    If (Not (Var (Local "read 7325"))) (block [Call (SOME ("call 7493", Truth)) "odd" [Value (Const 10)];
+    Assign "read 7325" Truth (Var (Local "call 7493"))]) Skip;
+    If (Var (Local "read 7325")) (block [Call NONE "print" [Value (Text "e ")]]) (block [Call NONE "print" [Value (Text "f ")]]);
     Assign "n" (Int (rg NONE I64 0 10)) (Const 0);
-    Loop NONE (BoolConst T) (block []) (block [Call (SOME ("call 7636", (Int (rg NONE I64 0 10)))) "up" [Lend (Local "n") []];
-    If (Not (Compare Less (ty Panic I64) (Var (Local "call 7636")) (Const 4))) (block [Break NONE]) Skip;
+    Loop NONE (BoolConst T) (block []) (block [Call (SOME ("call 7638", (Int (rg NONE I64 0 10)))) "up" [Lend (Local "n") []];
+    If (Not (Compare Less (ty Panic I64) (Var (Local "call 7638")) (Const 4))) (block [Break NONE]) Skip;
     Call NONE "show" [Value (Var (Local "n"))]]);
     Assign "i" (Int (ty Panic I64)) (Const 0);
-    Loop NONE (BoolConst T) (block [Store (Local "i") [] (Int (ty Panic I64)) (Bin Plus (Var (Local "i")) (Const 1))]) (block [Call (SOME ("call 7756", (Int (rg NONE I64 0 10)))) "up" [Lend (Local "n") []];
-    If (Not (Compare Less (ty Panic I64) (Var (Local "call 7756")) (Const 8))) (block [Break NONE]) Skip;
+    Loop NONE (BoolConst T) (block [Store (Local "i") [] (Int (ty Panic I64)) (Bin Plus (Var (Local "i")) (Const 1))]) (block [Call (SOME ("call 7759", (Int (rg NONE I64 0 10)))) "up" [Lend (Local "n") []];
+    If (Not (Compare Less (ty Panic I64) (Var (Local "call 7759")) (Const 8))) (block [Break NONE]) Skip;
     If (Compare Equal (ty Panic I64) (Var (Local "n")) (Const 6)) (block [Continue NONE]) Skip;
     Call NONE "show" [Value (Var (Local "n"))]]);
-    Assign "read 7900" (Int (rg NONE I64 0 10)) (Var (Local "n"));
-    Call (SOME ("call 7905", (Int (rg NONE I64 0 10)))) "up" [Lend (Local "n") []];
-    Call NONE "show" [Value (Bin Plus (Bin Times (Var (Local "read 7900")) (Var (Local "call 7905"))) (Var (Local "n")))];
-    Call (SOME ("call 8004", (Int (rg NONE I64 0 100)))) "told" [Value (Const 3)];
-    Call (SOME ("call 8034", (Int (rg NONE I64 0 100)))) "told" [Value (Const 4)];
-    Call (SOME ("call 7963", (Int (rg NONE I64 0 100)))) "told" [Value (Bin Divide (Bin Plus (Var (Local "call 8004")) (Var (Local "call 8034"))) (Const 2))];
-    Call NONE "show" [Value (Var (Local "call 7963"))]])``),
+    Assign "read 7903" (Int (rg NONE I64 0 10)) (Var (Local "n"));
+    Call (SOME ("call 7908", (Int (rg NONE I64 0 10)))) "up" [Lend (Local "n") []];
+    Call NONE "show" [Value (Bin Plus (Bin Times (Var (Local "read 7903")) (Var (Local "call 7908"))) (Var (Local "n")))];
+    Call (SOME ("call 8007", (Int (rg NONE I64 0 100)))) "told" [Value (Const 3)];
+    Call (SOME ("call 8037", (Int (rg NONE I64 0 100)))) "told" [Value (Const 4)];
+    Call (SOME ("call 7966", (Int (rg NONE I64 0 100)))) "told" [Value (Bin Divide (Bin Plus (Var (Local "call 8007")) (Var (Local "call 8037"))) (Const 2))];
+    Call NONE "show" [Value (Var (Local "call 7966"))]])``),
 
   ("main", ``Fun []
    (block [Call NONE "orders" [];
     Call NONE "numbers" [];
     Call NONE "places" [];
-    Call (SOME ("call 8134", (Int (ty Panic I64)))) "loops" [];
-    Call NONE "show" [Value (Var (Local "call 8134"))];
+    Call (SOME ("call 8137", (Int (ty Panic I64)))) "loops" [];
+    Call NONE "show" [Value (Var (Local "call 8137"))];
     Return (Int (ty Panic I64)) (Const 7)])``)];
 
 val _ = program "shared" globals functions ``print_host``;

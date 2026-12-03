@@ -52,7 +52,7 @@ PROOFS = {
     "ngc panic i64 g(bool b) { panic i64 x; if (b) { x = 1; } else { x = 2; } ret x; }": "",
     "ngc panic i64 g(bool b) { panic i64 x; if (b) { x = 1; } else { ret 0; } ret x; }": "",
     "ngc panic i64 g(bool b) { panic i64 x; if (b) { ret 0; } else { x = 1; } ret x; }": "",
-    "ngc panic i64 g(bool b) { panic i64 x; while (b) { x = 1; } ret x; }": "does not have a value",
+    "ngc panic i64 g(bool b) { panic i64 x; unbound while (b) { x = 1; } ret x; }": "does not have a value",
     "ngc panic i64 g(bool b) { if (b) { ret 1; } }": "g can come to its end without giving anything back",
     "ngc panic i64 g(bool b) { if (b) { ret 1; } else { ret 2; } }": "",
     "ngc panic i64 g(panic i64 a) { panic i64 b = a else { a = 1; }; ret b; }": "an else after a value has to leave",

@@ -215,6 +215,9 @@ void type_token(i64 in 0..NODES n) {
         node_type[n] = t_text;
     } else if (k == K_UNDEFINED) {
         node_type[n] = t_undefined;
+    } else if ((k == K_RET or k == K_RETURN) and in_ensures) {
+        node_sym[n] = sym_result[fn];
+        node_type[n] = sym_type[fn];
     } else if (k == K_NAME) {
         i64 in 0..NAMES name = name_at_node(n);
         i64 in 0..SYMS s = name_sym[name];

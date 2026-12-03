@@ -265,6 +265,8 @@ class Maker:
                     head = f"for ({t} {n} = {self.pick(['0', '0', '1'])}; {n} {self.pick(['<', '<', '<='])} {end}; {self.pick([n + '++', n + ' = ' + n + ' + 1'])})"
                 else:
                     head = f"for ({t} {n} = {self.pick(['9', '4', '3'])}; {n} {self.pick(['>', '>='])} {self.pick(['0', '1', end])}; {n}--)"
+                if self.chance(0.5):
+                    head += " " + " ".join(self.claims("invariant", env, self.rng.randint(1, 3)))
                 inner = self.block(env + [(n, t, self.chance(0.1))], self.rng.randint(1, 3), deep - 1, True)
                 out.append([head + " {", inner, "}"])
             elif r < 0.95 and loop:
@@ -274,6 +276,29 @@ class Maker:
                     call = self.call(env, self.pick(self.funcs))
                     if call:
                         out.append(call + ";")
+        return out
+
+    def bounded(self, body):
+        """Puts unbound in front of most loops, as frc refuses one that it does not see end."""
+        out = []
+        for x in body:
+            if isinstance(x, list):
+                x = [self.bounded(y) if isinstance(y, list) else y for y in x]
+                if isinstance(x[0], str) and re.match(r"(for|while) \(", x[0]) and self.chance(0.7):
+                    x[0] = "unbound " + x[0]
+            out.append(x)
+        return out
+
+    def claims(self, word, env, count):
+        """Clauses about the variables in env, many of which do not hold. frc has to find out which do."""
+        out = []
+        for _ in range(count):
+            here = [(n, t) for n, t, _ in env if "[" not in t and t != "bool"]
+            if here:
+                n, t = self.pick(here)
+                low = "0" if self.width(t)[0] == "u" else self.pick(["0", "-1", "-5"])
+                out.append(f"{word} " + self.pick([f"{n} >= {low}", f"{n} < 127", f"{n} in 0..{self.pick([4, 5, 10, 100])}", f"({n} < {self.pick([4, 5, 10])} or {n} > {self.pick([3, 5, 100])})",
+                                                   f"not ({n} < {low})", f"{n} != {self.pick([0, 3])}"]))
         return out
 
     def program(self):
@@ -307,11 +332,16 @@ class Maker:
             result = self.pick(["bool", "void", self.int_type(), self.int_type()])
             end = re.search(r"in (-?\d+)\.\.", result)
             self.leave = "ret;" if result == "void" else "ret true;" if result == "bool" else f"ret {end[1] if end else 1};"
-            body = self.block(inside, self.rng.randint(3, 7), 2, False)
+            body = self.bounded(self.block(inside, self.rng.randint(3, 7), 2, False))
             if result not in ("void", "bool") and self.chance(0.6):
                 body.append(f"if (true) {{ ret {self.value(inside, self.width(result), 2)}; }}")
             f = self.fresh("f")
-            top.append([f"ngc {result} {f}({', '.join((how + ' ' + t).strip() + ' ' + n for how, t, n in params)}) {{", body, self.leave, "}"])
+            clauses = []
+            if self.chance(0.35):
+                clauses += self.claims("requires", [(n, t, True) for _, t, n in params] + env, 1)
+            if result not in ("void", "bool") and self.chance(0.6):
+                clauses += self.claims("ensures", [("ret", result, True)] * 3 + inside, self.rng.randint(1, 2))
+            top.append([f"ngc {result} {f}({', '.join((how + ' ' + t).strip() + ' ' + n for how, t, n in params)}) {' '.join(clauses)} {{", body, self.leave, "}"])
             self.funcs.append((f, result, [(how, t) for how, t, _ in params]))
         # main tries each function with values at the ends of its types.
         body = ["panic i64 big = 9223372036854775807;", "panic i8 byte = 127;"]

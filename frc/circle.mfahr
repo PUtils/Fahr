@@ -89,7 +89,7 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
             add_rest(node_value[n] * by);
         } else if (sort_of(n) == K_NAME) {
             i64 in 0..SYMS v = node_sym[n];
-            if (sym_kind[v] != S_LOCAL or term_strict and (sym_lent[v] or sym_far[v] or ty_form[sym_type[v]] != F_INT)) {
+            if (sym_kind[v] != S_LOCAL or term_code and (sym_lent[v] or sym_far[v] or ty_form[sym_type[v]] != F_INT)) {
                 term_bad = true;
                 ret;
             }
@@ -116,6 +116,9 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
                 }
                 a = node_next[a];
             }
+        } else if (term_fixed and is_rule(n, R_POSTFIX) and node_over[last_kid(n)] != 0 and not has_call(n)) {
+            // An array's length
+            add_rest(0);
         } else if (is_rule(n, R_UNARY) and sort_of(a) == K_MINUS) {
             if (term_strict and fit_made[last_kid(n)] != 1) { term_bad = true; }
             if (top < 63) { top = top + 1; }
