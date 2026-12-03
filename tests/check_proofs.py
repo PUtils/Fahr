@@ -31,7 +31,8 @@ class Maker:
 
     def fresh(self, letter):
         self.names += 1
-        return f"{letter}{self.names}"
+        # With the _, none is a type, as f16 would be.
+        return f"{letter}_{self.names}"
 
     def int_type(self):
         if self.chance(0.45):

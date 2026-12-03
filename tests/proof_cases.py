@@ -57,6 +57,9 @@ PROOFS = {
     "ngc panic i64 g(bool b) { if (b) { ret 1; } else { ret 2; } }": "",
     "ngc panic i64 g(panic i64 a) { panic i64 b = a else { a = 1; }; ret b; }": "an else after a value has to leave",
 
+    "global { ngc panic i32 g; } $ g--; if (g is Undefined) { ret; } if (g >= 0) { } }": "",
+    "ngc void h(panic i8 a) { a++; panic i8 b = -a; if (b is Undefined) { ret; } if (b >= 0) { } }": "",
+
     # Calls
     "ngc panic i64 g() { ret h(); } ngc panic i64 h() { ret g(); }": "this call can lead back to the same function",
     "ngc void g() { g(); }": "recursion is off",
