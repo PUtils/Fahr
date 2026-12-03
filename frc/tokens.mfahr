@@ -1,0 +1,547 @@
+// Reads the source into tokens, replaces labels, and finds which names are types. docs/grammar.md says what each token is.
+
+// ---- Names ----
+
+i64 in 0..SLOTS hash(read u8[] text, i64 in 0..PAST from, i64 in 0..PAST count) {
+    modulo u64 h = 14695981039346656037;
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= count) { break; }
+        i64 p = from + i;
+        if (p < text.len) { h = h * 1099511628211 + text[p] as u64 + 1; }
+    }
+    i64 r = (h / 4294967296 % SLOTS) as i64 else { ret 0; };
+    if (r in 0..SLOTS) { ret r; }
+    ret 0;
+}
+
+bool same_name(i64 in 0..NAMES n, read u8[] text, i64 in 0..PAST from, i64 in 0..PAST count) {
+    if (name_len[n] != count) { ret false; }
+    i64 in 0..POOL start = name_at[n];
+    for (i64 i = 0; i < POOL; i++) {
+        if (i >= count) { ret true; }
+        i64 p = start + i;
+        i64 q = from + i;
+        if (p < POOL and q < text.len) {
+            if (pool[p] != text[q]) { ret false; }
+        } else {
+            ret false;
+        }
+    }
+    ret true;
+}
+
+// The number of a name, which is a new one if it has not been seen.
+i64 in 0..NAMES name_of(read u8[] text, i64 in 0..PAST from, i64 in 0..PAST count) {
+    i64 in 0..SLOTS slot = hash(text, from, count);
+    for (i64 i = 0; i < SLOTS; i++) {
+        i64 in 0..NAMES n = slots[slot];
+        if (n == 0) { break; }
+        if (same_name(n, text, from, count)) { ret n; }
+        if (slot < SLOTS - 1) { slot = slot + 1; } else { slot = 0; }
+    }
+    i64 new_end = pool_end + count;
+    if (names < NAMES - 1 and new_end < POOL) {
+        names = names + 1;
+        i64 in 0..NAMES n = names;
+        i64 in 0..POOL at = pool_end;
+        name_at[n] = at;
+        if (count < POOL) { name_len[n] = count; }
+        for (i64 i = 0; i < POOL; i++) {
+            if (i >= count) { break; }
+            i64 p = at + i;
+            i64 q = from + i;
+            if (p < POOL and q < text.len) { pool[p] = text[q]; }
+        }
+        pool_end = new_end;
+        slots[slot] = n;
+        ret n;
+    }
+    too_big("too many names");
+    ret 0;
+}
+
+// ---- The source, a character at a time ----
+
+u8 byte(i64 in 0..PAST i) {
+    if (i < SRC) { ret src[i]; }
+    ret 0;
+}
+
+bool letter(u8 c) {
+    ret c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z' or c == '_';
+}
+
+bool digit(u8 c) {
+    ret c >= '0' and c <= '9';
+}
+
+bool hex(u8 c) {
+    ret digit(c) or c >= 'a' and c <= 'f' or c >= 'A' and c <= 'F';
+}
+
+// Each of these gives where a token that starts at i ends, or 0 if there is none.
+
+i64 in 0..PAST name_end(i64 in 0..PAST i) {
+    i64 in 0..PAST end = i;
+    if (not letter(byte(i))) { ret 0; }
+    for (i64 k = 0; k < SRC; k++) {
+        u8 c = byte(end);
+        bool more = letter(c) or digit(c);
+        if (c == '-' and end < PAST - 1) { more = letter(byte(end + 1)); }
+        if (not more or end >= PAST - 1) { ret end; }
+        end = end + 1;
+    }
+    ret end;
+}
+
+// Digits from i on, with _ between them where that is allowed. base is 2, 10 or 16.
+i64 in 0..PAST digits_end(i64 in 0..PAST i, i64 in 0..17 base, bool gaps) {
+    i64 in 0..PAST end = i;
+    for (i64 k = 0; k < SRC; k++) {
+        i64 in 0..PAST p = end;
+        if (gaps and k > 0 and byte(p) == '_' and p < PAST - 1) { p = p + 1; }
+        u8 c = byte(p);
+        bool one = digit(c);
+        if (base == 16) { one = hex(c); }
+        if (base == 2) { one = c == '0' or c == '1'; }
+        if (not one or p >= PAST - 1) { ret end; }
+        end = p + 1;
+    }
+    ret end;
+}
+
+i64 in 0..PAST escape_end(i64 in 0..PAST i) {
+    if (byte(i) != '\\' or i >= PAST - 4) { ret 0; }
+    u8 c = byte(i + 1);
+    if (c == 'n' or c == 't' or c == '0' or c == '\\' or c == '\'' or c == '"') { ret i + 2; }
+    if (c == 'u' and byte(i + 2) == '{') {
+        i64 in 0..PAST end = digits_end(i + 3, 16, false);
+        if (end > i + 3 and byte(end) == '}' and end < PAST - 1) { ret end + 1; }
+    }
+    ret 0;
+}
+
+i64 in 0..PAST string_end(i64 in 0..PAST i) {
+    i64 in 0..PAST end = i;
+    if (byte(i) != '"' or i >= PAST - 1) { ret 0; }
+    end = i + 1;
+    for (i64 k = 0; k < SRC; k++) {
+        u8 c = byte(end);
+        if (end >= PAST - 1 or end >= len or c == '\n') { ret 0; }
+        if (c == '"') { ret end + 1; }
+        if (c == '\\') {
+            i64 in 0..PAST after = escape_end(end);
+            if (after == 0) { ret 0; }
+            end = after;
+        } else {
+            end = end + 1;
+        }
+    }
+    ret 0;
+}
+
+i64 in 0..PAST char_end(i64 in 0..PAST i) {
+    if (byte(i) != '\'' or i >= PAST - 8) { ret 0; }
+    u8 c = byte(i + 1);
+    i64 in 0..PAST end = i + 2;
+    if (c == '\'' or c == '\n' or i + 1 >= len) { ret 0; }
+    if (c == '\\') {
+        end = escape_end(i + 1);
+    } else if (c >= 192) {
+        // The rest of a character that UTF-8 writes in two to four bytes.
+        for (i64 k = 0; k < 3; k++) {
+            if (byte(end) >= 128 and byte(end) < 192 and end < PAST - 1) { end = end + 1; }
+        }
+    }
+    if (end == 0 or end >= PAST - 1) { ret 0; }
+    if (byte(end) != '\'') { ret 0; }
+    ret end + 1;
+}
+
+i64 in 0..PAST template_end(i64 in 0..PAST i) {
+    i64 in 0..PAST end = i;
+    if (i >= PAST - 1) { ret 0; }
+    end = i + 1;
+    for (i64 k = 0; k < SRC; k++) {
+        if (end >= PAST - 2 or end >= len) { ret 0; }
+        if (byte(end) == '`') { ret end + 1; }
+        if (byte(end) == '\\') { end = end + 2; } else { end = end + 1; }
+    }
+    ret 0;
+}
+
+// Text in braces, where i is just after the first one.
+i64 in 0..PAST raw_end(i64 in 0..PAST i) {
+    i64 in 0..PAST end = i;
+    i64 in 0..PAST depth = 1;
+    for (i64 k = 0; k < SRC; k++) {
+        if (end >= PAST - 1 or end >= len) { ret 0; }
+        u8 c = byte(end);
+        end = end + 1;
+        if (c == '{' and depth < PAST - 1) { depth = depth + 1; }
+        if (c == '}' and depth > 0) { depth = depth - 1; }
+        if (depth == 0) { ret end; }
+    }
+    ret 0;
+}
+
+// ---- Making tokens ----
+
+i64 in 0..SRC1 clip(i64 in 0..PAST i) {
+    if (i < SRC1) { ret i; }
+    ret SRC;
+}
+
+void add(i64 in 0..KINDS kind, i64 in 0..KINDS word, i64 in 0..NAMES name, i64 in 0..PAST from, i64 in 0..PAST end, i64 in 0..PAST use, bool joined) {
+    if (tokens >= TOKENS - 1) {
+        too_big("too many tokens");
+        ret;
+    }
+    i64 in 0..TOKENS t = tokens;
+    tok_kind[t] = kind;
+    tok_word[t] = word;
+    tok_name[t] = name;
+    tok_at[t] = clip(from);
+    tok_end[t] = clip(end);
+    tok_use[t] = clip(use);
+    tok_joined[t] = joined;
+    tokens = t + 1;
+}
+
+// A label's name, used at i: its tokens instead.
+void use_label(i64 in 0..NAMES n, i64 in 0..PAST i) {
+    i64 in 0..KEPT from = label_from[n];
+    i64 in 0..KEPT end = label_to[n];
+    for (i64 k = 0; k < KEPT; k++) {
+        if (k >= from and k < end) {
+            add(kept_kind[k], kept_word[k], kept_name[k], kept_at[k], kept_end[k], i, kept_joined[k]);
+        }
+        if (k >= end) { ret; }
+    }
+}
+
+// The label whose definition starts at token a and has just been closed. Its value is kept in its parentheses, unless it is code.
+void keep_label(i64 in 0..TOKENS a) {
+    i64 in 0..TOKENS end = tokens;
+    i64 in 0..NAMES n = 0;
+    if (a + 5 > end or a >= TOKENS - 4) {
+        if (error_at(tok_use[a])) { say("this label has no value: write it in the parentheses\n"); }
+        ret;
+    }
+    n = tok_name[a + 1];
+    i64 in 0..KINDS first = tok_kind[a + 3];
+    bool code = first == K_LBRACE;
+    if (tok_word[a + 3] == first and name_key[tok_name[a + 3]]) { code = true; }
+    i64 in 0..TOKENS from = a + 2;
+    i64 in 0..TOKENS to = end;
+    for (i64 k = 0; k < TOKENS; k++) {
+        if (k >= a + 3 and k < end) {
+            if (tok_kind[k] == K_EQUALS or tok_kind[k] == K_SEMI) { code = true; }
+        }
+        if (k >= end) { break; }
+    }
+    if (code and end > 0) {
+        from = a + 3;
+        to = end - 1;
+    }
+    label_from[n] = kept;
+    for (i64 k = 0; k < TOKENS; k++) {
+        if (k >= to) { break; }
+        if (k >= from) {
+            if (kept >= KEPT - 1) {
+                too_big("too much in labels");
+                ret;
+            }
+            i64 in 0..KEPT p = kept;
+            kept_kind[p] = tok_kind[k];
+            kept_word[p] = tok_word[k];
+            kept_name[p] = tok_name[k];
+            kept_at[p] = tok_at[k];
+            kept_end[p] = tok_end[k];
+            kept_joined[p] = tok_joined[k];
+            kept = p + 1;
+        }
+    }
+    label_to[n] = kept;
+    tokens = a;
+}
+
+i64 in 0..KINDS number_class(i64 in 0..PAST i, i64 in 0..PAST end, i64 in 0..NAMES n) {
+    if (name_class[n] != 0) { ret name_class[n]; }
+    // infi, inff, and inff with its digits
+    if (byte(i) == 'i' and i < PAST - 4 and i + 4 <= end) {
+        if (byte(i + 1) == 'n' and byte(i + 2) == 'f') {
+            if (byte(i + 3) == 'i' and i + 4 == end) { ret K_BIGTYPE; }
+            if (byte(i + 3) == 'f' and digits_end(i + 4, 10, false) == end) { ret K_BIGTYPE; }
+        }
+    }
+    ret 0;
+}
+
+// The operator at i: the longest that there is.
+bool read_operator(i64 in 0..PAST i, edit i64 in 0..PAST after) {
+    for (i64 count = 4; count >= 1; count--) {
+        i64 end = i + count;
+        if (end <= len and end < PAST) {
+            i64 in 0..SLOTS slot = hash(src, i, count);
+            for (i64 k = 0; k < SLOTS; k++) {
+                i64 in 0..NAMES n = slots[slot];
+                if (n == 0) { break; }
+                if (same_name(n, src, i, count)) {
+                    i64 in 0..KINDS word = name_word[n];
+                    if (word == K_SHIFT) {
+                        add(K_MORE, K_MORE, 0, i, end - 1, i, true);
+                        add(K_MORE, K_MORE, 0, end - 1, end, end - 1, false);
+                        after = end;
+                        ret true;
+                    }
+                    if (word != 0) {
+                        add(word, word, 0, i, end, i, false);
+                        after = end;
+                        ret true;
+                    }
+                }
+                if (slot < SLOTS - 1) { slot = slot + 1; } else { slot = 0; }
+            }
+        }
+    }
+    ret false;
+}
+
+void bad_token(i64 in 0..PAST i, u8 c) {
+    if (not error_at(clip(i))) { ret; }
+    if (c == '"') { say("this text has no closing \" on its line, or has an escape that does not exist\n"); ret; }
+    if (c == '\'') { say("this is not one character in single quotes\n"); ret; }
+    if (c == '`') { say("this text has no closing `\n"); ret; }
+    if (digit(c)) { say("a number cannot run into a name, or end in _\n"); ret; }
+    say("no word or sign of Fahr starts here: ");
+    put(c);
+    put('\n');
+}
+
+void read_tokens() {
+    i64 in 0..PAST i = 0;
+    bool raw = false;
+    bool defining = false;
+    i64 in 0..TOKENS label = 0;         // where the definition being read starts
+    i64 in 0..PAST depth = 0;           // and how many of its parentheses are open
+    tokens = 1;                         // token 0 is none
+    for (i64 k = 0; k < SRC; k++) {
+        if (failed or i >= len or i >= PAST - 8) { ret; }
+        u8 c = byte(i);
+        u8 d = byte(i + 1);
+        i64 in 0..PAST end = 0;
+        i64 in 0..TOKENS before = tokens;
+        if (c == ' ' or c == '\n' or c == '\t' or c == 13) {
+            i = i + 1;
+            continue;
+        }
+        if (c == '/' and d == '/') {
+            for (i64 j = 0; j < SRC; j++) {
+                if (i >= len or byte(i) == '\n' or i >= PAST - 1) { break; }
+                i = i + 1;
+            }
+            continue;
+        }
+        if (c == '/' and d == '*') {
+            i64 in 0..PAST from = i;
+            if (i < PAST - 2) { i = i + 2; }
+            for (i64 j = 0; j < SRC; j++) {
+                if (i >= PAST - 2 or i >= len) {
+                    if (error_at(clip(from))) { say("this comment is never closed\n"); }
+                    ret;
+                }
+                if (byte(i) == '*' and byte(i + 1) == '/') { break; }
+                i = i + 1;
+            }
+            if (i < PAST - 2) { i = i + 2; }
+            continue;
+        }
+        if (raw and c == '{') {
+            if (i < PAST - 1) { end = raw_end(i + 1); }
+            if (end == 0) {
+                if (error_at(clip(i))) { say("this block is never closed\n"); }
+                ret;
+            }
+            add(K_RAW, K_RAW, 0, i, end, i, false);
+            raw = false;
+            i = end;
+            continue;
+        }
+        if (c == 'c' and d == '"') {
+            if (i < PAST - 1) { end = string_end(i + 1); }
+            if (end != 0) { add(K_CSTRING, K_CSTRING, 0, i, end, i, false); }
+        } else if (letter(c)) {
+            end = name_end(i);
+            i64 count = end - i;
+            if (count >= 1) {
+                i64 in 0..NAMES n = name_of(src, i, count);
+                if (label_to[n] > label_from[n]) {
+                    if (tokens > 0) {
+                        if (tok_kind[tokens - 1] == K_AT) {
+                            if (error_at(clip(i))) { say("this label is already defined\n"); }
+                            ret;
+                        }
+                    }
+                    use_label(n, i);
+                    i = end;
+                    continue;
+                }
+                i64 in 0..KINDS word = name_word[n];
+                i64 in 0..KINDS kind = number_class(i, end, n);
+                if (kind == 0) { kind = K_NAME; }
+                if (name_key[n]) { kind = word; }
+                if (kind != K_NAME and kind != word) { word = kind; }
+                add(kind, word, n, i, end, i, false);
+                if (kind == K_LANG or kind == K_PARSE) { raw = true; }
+            }
+        } else if (digit(c)) {
+            if (c == '0' and d == 'x') {
+                if (i < PAST - 2) { end = digits_end(i + 2, 16, true); }
+                if (end == i + 2) { end = 0; }
+            } else if (c == '0' and d == 'b') {
+                if (i < PAST - 2) { end = digits_end(i + 2, 2, true); }
+                if (end == i + 2) { end = 0; }
+            } else {
+                end = digits_end(i, 10, false);
+                i64 in 0..PAST more = 0;
+                if (byte(end) == '.' and end < PAST - 1) {
+                    if (digit(byte(end + 1))) { more = digits_end(end + 1, 10, false); }
+                }
+                if (more != 0) {
+                    end = more;
+                    if (letter(byte(end)) or digit(byte(end))) { end = 0; }
+                    if (end != 0) { add(K_FLOAT, K_FLOAT, 0, i, end, i, false); }
+                    if (end == 0) { bad_token(i, c); ret; }
+                    i = end;
+                    continue;
+                }
+                end = digits_end(i, 10, true);
+            }
+            if (end != 0) {
+                if (letter(byte(end)) or digit(byte(end))) { end = 0; }
+            }
+            if (end != 0) { add(K_INT, K_INT, 0, i, end, i, false); }
+        } else if (c == '\'') {
+            end = char_end(i);
+            if (end != 0) { add(K_CHAR, K_CHAR, 0, i, end, i, false); }
+        } else if (c == '"') {
+            end = string_end(i);
+            if (end != 0) { add(K_STRING, K_STRING, 0, i, end, i, false); }
+        } else if (c == '`') {
+            end = template_end(i);
+            if (end != 0) { add(K_TEMPLATE, K_TEMPLATE, 0, i, end, i, false); }
+        } else if (not read_operator(i, end)) {
+            end = 0;
+        }
+        if (end == 0) {
+            bad_token(i, c);
+            ret;
+        }
+        if (failed) { ret; }
+        i = end;
+
+        // A label's definition is @NAME (value), and ends at the parenthesis that closes it.
+        i64 in 0..TOKENS t = before;
+        if (tok_kind[t] == K_LPAREN) {
+            if (defining and depth < PAST - 1) { depth = depth + 1; }
+            if (not defining and t >= 3) {
+                if (tok_kind[t - 2] == K_AT and tok_kind[t - 1] == K_NAME) {
+                    defining = true;
+                    label = t - 2;
+                    depth = 1;
+                }
+            }
+        }
+        if (defining and tok_kind[t] == K_RPAREN and depth > 0) {
+            depth = depth - 1;
+            if (depth == 0) {
+                defining = false;
+                keep_label(label);
+            }
+        }
+    }
+}
+
+// ---- Which names are types ----
+
+// A name from another module is taken as a type if it starts with a capital and is not all capitals.
+bool foreign(i64 in 0..NAMES n) {
+    i64 in 0..POOL from = name_at[n];
+    i64 in 0..POOL count = name_len[n];
+    if (pool[from] < 'A' or pool[from] > 'Z') { ret false; }
+    for (i64 i = 0; i < POOL; i++) {
+        if (i >= count) { ret false; }
+        i64 p = from + i;
+        if (p < POOL) {
+            u8 c = pool[p];
+            if (c >= 'a' and c <= 'z') { ret true; }
+        }
+    }
+    ret false;
+}
+
+// The types brought in by the import at token t.
+void mark_import(i64 in 0..TOKENS t) {
+    for (i64 j = 1; j < TOKENS; j++) {
+        if (j >= tokens) { ret; }
+        if (j >= t) {
+            if (tok_kind[j] == K_SEMI) { ret; }
+            i64 in 0..KINDS b = tok_kind[j - 1];
+            if (tok_kind[j] == K_NAME and (b == K_LBRACE or b == K_COMMA)) {
+                if (foreign(tok_name[j])) { name_type[tok_name[j]] = 1; }
+            }
+        }
+    }
+}
+
+// The type parameters that start at token t.
+void mark_parameters(i64 in 0..TOKENS t) {
+    i64 in 0..TOKENS j = t;
+    for (i64 k = 0; k < TOKENS; k++) {
+        if (j >= TOKENS - 2) { ret; }
+        if (j + 1 >= tokens or tok_kind[j] != K_NAME) { ret; }
+        i64 in 0..KINDS a = tok_kind[j + 1];
+        if (a != K_COMMA and a != K_COLON and a != K_PLUS and a != K_MORE) { ret; }
+        name_type[tok_name[j]] = 1;
+        j = j + 2;
+    }
+}
+
+void mark_types() {
+    i64 in 0..TOKENS depth = 0;
+    i64 in 0..NAMES index = name_of("index", 0, 5);
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t >= tokens) { break; }
+        i64 in 0..KINDS kind = tok_kind[t];
+        i64 in 0..KINDS b = tok_kind[t - 1];
+        i64 in 0..KINDS a = 0;
+        if (t + 1 < tokens and t < TOKENS - 1) { a = tok_kind[t + 1]; }
+        if (kind == K_QUESTION and in_set[TRY_SET * KINDS + a]) {
+            tok_kind[t] = K_TRY;
+            tok_word[t] = K_TRY;
+        }
+        if (kind == K_LBRACE and depth < TOKENS - 1) { depth = depth + 1; }
+        if (kind == K_RBRACE and depth > 0) { depth = depth - 1; }
+        if (kind == K_IMPORT) { mark_import(t); }
+        if (kind == K_NAME) {
+            i64 in 0..NAMES n = tok_name[t];
+            if (name_type[n] == 2 and (a == K_NAME or b == K_LESS)) { tok_place[t] = true; }
+            if (b == K_DOT and a == K_NAME and t >= 2) {
+                if (tok_kind[t - 2] == K_NAME and foreign(n)) { tok_place[t] = true; }
+            }
+            if (b == K_STRUCT or b == K_ENUM or b == K_TRAIT or b == K_PROTOCOL) { name_type[n] = 1; }
+            if (depth == 0 and a == K_LESS and n != index and name_type[n] != 3 and t < TOKENS - 2) { mark_parameters(t + 2); }
+        }
+    }
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t >= tokens) { ret; }
+        if (tok_kind[t] == K_NAME) {
+            u8 how = name_type[tok_name[t]];
+            if (tok_place[t] or how == 1 or how == 3) {
+                tok_kind[t] = K_TYPENAME;
+                tok_word[t] = K_TYPENAME;
+            }
+        }
+    }
+}

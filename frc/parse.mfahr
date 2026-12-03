@@ -1,0 +1,446 @@
+// The parsing machine. It runs the grammar, which tables.py made into a program, over the tokens, with its own stacks, since microFahr has no
+// recursion. Where one token does not decide which way to go, it remembers the other way, and goes back to it if the first one fails.
+
+// ---- The tables, from text. tables.py says how they are written. ----
+
+i64 in 0..64 digit_of(u8 c) {
+    if (c >= 93 and c < 100) { ret c as i64 - 36; }
+    if (c >= 35 and c < 92) { ret c as i64 - 35; }
+    ret 0;
+}
+
+i64 in 0..4096 two(read u8[] text, i64 in 0..PAST i) {
+    i64 j = i + 1;
+    if (j < text.len and i < text.len) { ret digit_of(text[i]) * 64 + digit_of(text[j]); }
+    ret 0;
+}
+
+void load_code(read u8[] text) {
+    for (i64 i = 0; i < CODE; i++) {
+        i64 p = i * 5;
+        if (p < text.len) { op[i] = digit_of(text[p]) as u8; }
+        i64 in 0..4096 a = two(text, i * 5 + 1);
+        i64 in 0..4096 b = two(text, i * 5 + 3);
+        if (a < CODE) { arg_a[i] = a; }
+        if (b < CODE) { arg_b[i] = b; }
+        if (i < CODE - 1) { next[i] = i + 1; }
+    }
+}
+
+void load_sets(read u8[] text) {
+    i64 in 0..SETS set = 0;
+    i64 in 0..PAST i = 0;
+    for (i64 k = 0; k < SRC; k++) {
+        if (i >= PAST - 2 or i >= text.len) { ret; }
+        if (text[i] == '~') {
+            if (set < SETS - 1) { set = set + 1; }
+            i = i + 1;
+        } else {
+            i64 in 0..4096 kind = two(text, i);
+            if (kind < KINDS) { in_set[set * KINDS + kind] = true; }
+            i = i + 2;
+        }
+    }
+}
+
+// The next word of text, which each has a space or a ~ after it. from is moved past it.
+i64 in 0..NAMES next_word(read u8[] text, edit i64 in 0..PAST from, u8 end) {
+    i64 in 0..PAST start = from;
+    i64 in 0..PAST i = from;
+    for (i64 k = 0; k < SRC; k++) {
+        if (i >= text.len or i >= PAST - 1) { ret 0; }
+        if (text[i] == end) {
+            i64 count = i - start;
+            from = i + 1;
+            if (count >= 1) { ret name_of(text, start, count); }
+        }
+        i = i + 1;
+    }
+    ret 0;
+}
+
+void load_words(read u8[] text) {
+    i64 in 0..PAST from = 0;
+    for (i64 k = K_RAW + 1; k < KINDS; k++) {
+        i64 in 0..NAMES n = next_word(text, from, ' ');
+        name_word[n] = k;
+        kind_name[k] = n;
+    }
+}
+
+void load_keys(read u8[] text) {
+    i64 in 0..PAST from = 0;
+    for (i64 k = 0; k < KINDS; k++) {
+        i64 in 0..NAMES n = next_word(text, from, ' ');
+        if (n == 0) { ret; }
+        name_key[n] = true;
+    }
+}
+
+void load_class(read u8[] text, i64 in 0..KINDS class) {
+    i64 in 0..PAST from = 0;
+    for (i64 k = 0; k < KINDS; k++) {
+        i64 in 0..NAMES n = next_word(text, from, ' ');
+        if (n == 0) { ret; }
+        name_class[n] = class;
+    }
+}
+
+void load_types(read u8[] text, u8 how) {
+    i64 in 0..PAST from = 0;
+    for (i64 k = 0; k < KINDS; k++) {
+        i64 in 0..NAMES n = next_word(text, from, ' ');
+        if (n == 0) { ret; }
+        name_type[n] = how;
+    }
+}
+
+void load_rules(read u8[] text, read u8[] said) {
+    i64 in 0..PAST from = 0;
+    i64 in 0..PAST from_said = 0;
+    for (i64 k = 0; k < RULES; k++) {
+        rule_name[k] = next_word(text, from, ' ');
+        rule_said[k] = next_word(said, from_said, '~');
+    }
+}
+
+// ---- Errors ----
+
+void say_kind(i64 in 0..KINDS kind) {
+    if (kind == K_NAME) { say("a name"); ret; }
+    if (kind == K_TYPENAME) { say("a type's name"); ret; }
+    if (kind == K_INT) { say("a number"); ret; }
+    if (kind == K_STRING) { say("text in double quotes"); ret; }
+    if (kind == K_INTTYPE) { say("an integer type"); ret; }
+    if (kind == K_RAW) { say("a block in braces"); ret; }
+    if (kind == K_TRY) { say("?"); ret; }
+    if (kind == K_END) { say("the end of the file"); ret; }
+    if (kind_name[kind] != 0) { say_name(kind_name[kind]); ret; }
+    say("something else");
+}
+
+// Says what is wrong at token t where that is a mistake with a name. Otherwise gives false.
+bool known_mistake(i64 in 0..TOKENS t, i64 in 0..KINDS kind, bool a_rule, i64 in 0..SRC1 use) {
+    i64 in 0..KINDS k = tok_kind[t];
+    if (t >= 1 and not a_rule) {
+        i64 in 0..TOKENS p = t - 1;
+        if (kind == K_IN and tok_kind[p] == K_INTTYPE) {
+            if (error_at(tok_use[p])) {
+                say("this does not say what happens to a number that does not fit: write panic, clamp, modulo, assertive or wassertive in front of ");
+                say_source(tok_at[p], tok_end[p]);
+                say(", or a range after it\n");
+            }
+            ret true;
+        }
+        if (kind == K_END and in_set[RESULT_SET * KINDS + k]) {
+            if (error_at(use)) { say("this function does not say where its memory is: write gc or ngc in front of it\n"); }
+            ret true;
+        }
+    }
+    // Two comparisons with nothing between them that joins them.
+    i64 in 0..3 found = 0;
+    for (i64 i = TOKENS - 1; i >= 1; i--) {
+        if (i <= t) {
+            i64 in 0..KINDS w = tok_kind[i];
+            if (in_set[COMPARE_SET * KINDS + w] and found < 2) { found = found + 1; }
+            if (found == 2) {
+                if (error_at(use)) { say("comparisons do not chain: write a < b and b < c, not a < b < c\n"); }
+                ret true;
+            }
+            if (in_set[BETWEEN_SET * KINDS + w] and i < t) { ret false; }
+        }
+    }
+    ret false;
+}
+
+// Nothing fits token t. Either one kind of token was expected there, or a rule.
+void not_expected(i64 in 0..TOKENS t, i64 in 0..KINDS kind, i64 in 0..RULES rule, bool a_rule) {
+    i64 in 0..SRC1 use = tok_use[t];
+    if (t >= tokens) { use = len; }
+    if (known_mistake(t, kind, a_rule, use)) { ret; }
+    if (not error_at(use)) { ret; }
+    say("expected ");
+    if (a_rule) { say_name(rule_said[rule]); } else { say_kind(kind); }
+    say(" here, not ");
+    if (t >= tokens) {
+        say("the end of the file\n");
+        ret;
+    }
+    i64 in 0..SRC1 from = tok_at[t];
+    i64 in 0..SRC1 end = tok_end[t];
+    if (end <= from + 40) {
+        say_source(from, end);
+        put('\n');
+    } else {
+        say("this\n");
+    }
+}
+
+// ---- The machine ----
+
+@TOK (0)
+@SHIFT (1)
+@CALL (2)
+@RET (3)
+@UNLESS (4)
+@CHOICE (5)
+@JUMP (6)
+@CUT (7)
+@FAIL (8)
+@ACCEPT (9)
+
+void note(i64 in 0..256 rule, i64 in 0..TOKENS pos) {
+    i64 in 0..LOG at = logged;
+    if (at < LOG - 1) {
+        log_rule[at] = rule;
+        log_pos[at] = pos;
+        logged = at + 1;
+    } else {
+        too_big("too much in one file");
+    }
+}
+
+// Reads all the tokens, from the instruction start on.
+void parse(i64 in 0..CODE start) {
+    i64 in 0..CODE pc = start;
+    i64 in 0..TOKENS pos = 1;
+    i64 in 0..FRAMES frame = 0;
+    i64 in 0..FRAMES top = 1;           // the first free frame
+    i64 in 0..CHOICES choices = 0;
+    i64 in 0..TOKENS far = 0;           // the furthest token nothing fitted, and what was expected there
+    i64 in 0..KINDS far_kind = 0;
+    i64 in 0..RULES far_rule = 0;
+    bool far_is_rule = false;
+    logged = 0;
+    tok_kind[tokens] = K_END;
+    tok_word[tokens] = K_END;
+    while (not failed) {
+        u8 o = op[pc];
+        i64 in 0..CODE a = arg_a[pc];
+        bool fail = false;
+        if (o == UNLESS) {
+            i64 in 0..KINDS k = tok_kind[pos];
+            i64 in 0..KINDS w = tok_word[pos];
+            bool fits = false;
+            if (a < SETS) { fits = in_set[a * KINDS + k] or in_set[a * KINDS + w]; }
+            if (fits) { pc = next[pc]; } else { pc = arg_b[pc]; }
+        } else if (o == CALL) {
+            if (top >= FRAMES - 1) {
+                too_big("nested too deeply");
+                ret;
+            }
+            frame_back[top] = next[pc];
+            frame_up[top] = frame;
+            frame_choices[top] = choices;
+            frame = top;
+            top = top + 1;
+            i64 in 0..CODE rule = arg_b[pc];
+            if (rule < 256 - 1) { note(rule + 1, pos); }
+            pc = a;
+        } else if (o == RET) {
+            note(0, pos);
+            pc = frame_back[frame];
+            // With no way back into this rule, its place is free again.
+            if (choices <= frame_choices[frame]) { top = frame; }
+            frame = frame_up[frame];
+            if (top == 0) { top = 1; }
+        } else if (o == TOK) {
+            if (tok_kind[pos] == a or tok_word[pos] == a) {
+                if (pos < TOKENS - 1) { pos = pos + 1; }
+                pc = next[pc];
+            } else {
+                fail = true;
+                if (pos >= far and a < KINDS) {
+                    far = pos;
+                    far_kind = a;
+                    far_is_rule = false;
+                }
+            }
+        } else if (o == JUMP) {
+            pc = a;
+        } else if (o == CHOICE) {
+            if (choices >= CHOICES - 1) {
+                too_big("too much in one statement");
+                ret;
+            }
+            choice_pc[choices] = a;
+            choice_pos[choices] = pos;
+            choice_frame[choices] = frame;
+            choice_top[choices] = top;
+            choice_log[choices] = logged;
+            choices = choices + 1;
+            pc = next[pc];
+        } else if (o == CUT) {
+            choices = frame_choices[frame];
+            if (frame < FRAMES - 1) { top = frame + 1; }
+            pc = next[pc];
+        } else if (o == FAIL) {
+            fail = true;
+            if (pos > far and a < RULES) {
+                far = pos;
+                far_rule = a;
+                far_is_rule = true;
+            }
+        } else if (o == SHIFT) {
+            if (tok_kind[pos] == a and tok_joined[pos] and pos < TOKENS - 2) {
+                pos = pos + 2;
+                pc = next[pc];
+            } else {
+                fail = true;
+            }
+        } else {
+            // ACCEPT
+            if (pos >= tokens) { ret; }
+            fail = true;
+            if (pos > far) {
+                far = pos;
+                far_kind = K_END;
+                far_is_rule = false;
+            }
+        }
+        if (fail) {
+            if (choices == 0) {
+                not_expected(far, far_kind, far_rule, far_is_rule);
+                ret;
+            }
+            if (choices > 0) { choices = choices - 1; }
+            pc = choice_pc[choices];
+            pos = choice_pos[choices];
+            frame = choice_frame[choices];
+            top = choice_top[choices];
+            logged = choice_log[choices];
+        }
+    }
+}
+
+// ---- The tree ----
+
+i64 in 0..NODES new_node(i64 in 0..256 rule, i64 in 0..TOKENS tok) {
+    if (nodes >= NODES - 1) {
+        too_big("too much in one file");
+        ret 0;
+    }
+    i64 in 0..NODES n = nodes + 1;
+    nodes = n;
+    node_rule[n] = rule;
+    node_tok[n] = tok;
+    ret n;
+}
+
+// The words in front of a function, from token a up to b: each once, one of gc and ngc, and unbound only with recursive.
+void check_words(i64 in 0..TOKENS a, i64 in 0..TOKENS b) {
+    i64 in 0..TOKENS depth = 0;
+    i64 in 0..TOKENS memory = 0;
+    i64 in 0..TOKENS unbound_at = 0;
+    bool recursive = false;
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t >= b) { break; }
+        if (t >= a) {
+            i64 in 0..KINDS w = tok_word[t];
+            if (w == K_RPAREN and depth > 0) { depth = depth - 1; }
+            if (depth == 0 and w != K_RPAREN) {
+                for (i64 u = 1; u < TOKENS; u++) {
+                    if (u >= t) { break; }
+                    if (u >= a and tok_word[u] == w and w != 0) {
+                        if (error_at(tok_use[t])) { say("this word is already in front of the function\n"); }
+                    }
+                }
+                if (w == K_GC or w == K_NGC) {
+                    if (memory != 0) {
+                        if (error_at(tok_use[t])) { say("a function is gc or ngc, and not both\n"); }
+                    }
+                    memory = t;
+                }
+                if (w == K_RECURSIVE) { recursive = true; }
+                if (w == K_UNBOUND) { unbound_at = t; }
+            }
+            if (w == K_LPAREN and depth < TOKENS - 1) { depth = depth + 1; }
+        }
+    }
+    if (memory == 0) {
+        if (error_at(tok_use[a])) { say("this function does not say where its memory is: write gc or ngc in front of it\n"); }
+    }
+    if (unbound_at != 0 and not recursive) {
+        if (error_at(tok_use[unbound_at])) { say("only a recursive function can be unbound\n"); }
+    }
+}
+
+// Makes the tree from what the machine read, and gives its root. A rule with only one part is left out, and its part stands for it.
+i64 in 0..NODES build() {
+    i64 in 0..NODES root = 0;
+    i64 in 0..FRAMES depth = 0;
+    i64 in 0..TOKENS pos = 1;
+    nodes = 0;
+    for (i64 i = 0; i < LOG; i++) {
+        if (i >= logged or failed) { break; }
+        // The tokens before this belong to the rule that is open.
+        for (i64 k = 0; k < TOKENS; k++) {
+            if (pos >= log_pos[i] or pos >= TOKENS - 1) { break; }
+            attach(depth, new_node(0, pos));
+            pos = pos + 1;
+        }
+        if (log_rule[i] != 0) {
+            i64 in 0..NODES n = new_node(log_rule[i], log_pos[i]);
+            if (depth >= FRAMES - 1) {
+                too_big("nested too deeply");
+                ret 0;
+            }
+            depth = depth + 1;
+            open_node[depth] = n;
+            open_last[depth] = 0;
+        } else if (depth > 0) {
+            i64 in 0..NODES n = open_node[depth];
+            if (node_rule[n] == R_WORDS + 1) { check_words(node_tok[n], pos); }
+            i64 in 0..NODES only = node_child[n];
+            if (only != 0 and depth > 1) {
+                if (node_next[only] == 0) { n = only; }
+            }
+            depth = depth - 1;
+            if (depth == 0) { root = n; } else { attach(depth, n); }
+        }
+    }
+    ret root;
+}
+
+// Adds a node as the last part of the rule open at this depth.
+void attach(i64 in 0..FRAMES depth, i64 in 0..NODES n) {
+    i64 in 0..NODES last = open_last[depth];
+    if (last == 0) { node_child[open_node[depth]] = n; } else { node_next[last] = n; }
+    open_last[depth] = n;
+}
+
+// Prints the tree, each rule in parentheses, with its parts after its name.
+void dump(i64 in 0..NODES root) {
+    i64 in 0..NODES n = root;
+    i64 in 0..FRAMES depth = 0;
+    while (n != 0) {
+        i64 in 0..NODES go = 0;
+        if (node_rule[n] == 0) {
+            say_source(tok_at[node_tok[n]], tok_end[node_tok[n]]);
+            put('\n');
+        } else {
+            put('(');
+            i64 rule = node_rule[n] - 1;
+            if (rule in 0..RULES) { say_name(rule_name[rule]); }
+            put('\n');
+            go = node_child[n];
+            if (go != 0 and depth < FRAMES - 1) {
+                depth = depth + 1;
+                open_node[depth] = n;
+            } else {
+                say(")\n");
+            }
+        }
+        if (go == 0) {
+            go = node_next[n];
+            for (i64 k = 0; k < FRAMES; k++) {
+                if (go != 0 or depth == 0) { break; }
+                say(")\n");
+                go = node_next[open_node[depth]];
+                if (depth > 0) { depth = depth - 1; }
+            }
+            if (depth == 0) { go = 0; }
+        }
+        n = go;
+    }
+}

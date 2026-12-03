@@ -95,6 +95,8 @@ def lex(src, keywords):
         m = TOKEN.match(src, pos)
         if m is None:
             raise Bad(f"line {src.count(chr(10), 0, pos) + 1}: no token starts with {src[pos]!r}")
+        if src.startswith("/*", pos) and m[0] == "/":
+            raise Bad(f"line {src.count(chr(10), 0, pos) + 1}: this comment is never closed")
         pos = m.end()
         kind, text = m.lastgroup, m.group()
         line = src.count("\n", 0, m.start()) + 1
@@ -155,7 +157,7 @@ def mark_types(toks):
             place.add(i)
         if text == "import":
             j = i
-            while toks[j][1] != ";":
+            while j < len(toks) and toks[j][1] != ";":
                 if toks[j][0] == "NAME" and toks[j - 1][1] in ("{", ",") and foreign(toks[j][1]):
                     types.add(toks[j][1])
                 j += 1
@@ -168,7 +170,7 @@ def mark_types(toks):
         # Type parameters follow a name being declared, which at the top level is every name with a < after it but a type's use.
         if depth == 0 and i + 1 < len(toks) and toks[i + 1][1] == "<" and text != "index" and text not in BUILT_IN:
             j = i + 2
-            while toks[j][0] == "NAME" and toks[j + 1][1] in (",", ":", "+", ">"):
+            while j + 1 < len(toks) and toks[j][0] == "NAME" and toks[j + 1][1] in (",", ":", "+", ">"):
                 types.add(toks[j][1])
                 j += 2
     return [("TYPENAME" if k == "NAME" and (t in types or i in place) else k, t, n, j) for i, (k, t, n, j) in enumerate(toks)]
@@ -178,11 +180,13 @@ class Parser:
     """Counts readings. ends(e, i) maps each place an expression can end, from i, to the number of ways it gets there."""
 
     def __init__(self, rules, toks):
-        self.rules, self.toks, self.memo, self.far = rules, toks, {}, 0
+        self.rules, self.toks, self.memo, self.kept, self.far = rules, toks, {}, [], 0
 
     def ends(self, e, i):
-        key = (e, i)
+        # A rule's parts are the same objects every time, so where they are is enough to tell them apart. kept stops a place from being used again.
+        key = (id(e), i)
         if key not in self.memo:
+            self.kept.append(e)
             self.memo[key] = None
             self.memo[key] = self.work(e, i)
         if self.memo[key] is None:

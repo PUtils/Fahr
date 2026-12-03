@@ -1,0 +1,82 @@
+// What frc is asked to do. The first line of its input is a command, the second the source's name, and the rest is the source.
+//
+//   tree     prints the program's tree
+//   check    says only whether the program can be read
+//
+// The exit code is 0 if all is well, and 1 if the program has an error.
+
+// Reads all the input into src, then takes the first two lines out of it. Gives the command's first letter.
+u8 read_input() {
+    u8[65536] part = 0;
+    u8 command = 0;
+    bool more = true;
+    i64 in 0..SRC1 have = 0;
+    while (more) {
+        i64 got = scan(part) else { ret 0; };
+        if (got <= 0) { more = false; }
+        for (i64 i = 0; i < 65536; i++) {
+            if (i >= got) { break; }
+            if (have >= SRC) {
+                too_big("the source is over a million bytes");
+                ret 0;
+            }
+            src[have] = part[i];
+            have = have + 1;
+        }
+    }
+    i64 in 0..SRC1 from = 0;
+    i64 in 0..3 line = 0;
+    command = src[0];
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= have or line >= 2) { break; }
+        if (src[i] == '\n') {
+            line = line + 1;
+        } else if (line == 1 and path_len < 256) {
+            path[path_len] = src[i];
+            path_len = path_len + 1;
+        }
+        from = i + 1;
+    }
+    for (i64 i = 0; i < SRC; i++) {
+        i64 p = from + i;
+        if (p >= have or p >= SRC) { break; }
+        src[i] = src[p];
+        len = i + 1;
+    }
+    ret command;
+}
+
+bool ends_with(read u8[] end) {
+    for (i64 i = 0; i < end.len; i++) {
+        i64 p = path_len + i - end.len else { ret false; };
+        if (p in 0..256) {
+            if (path[p] != end[i]) { ret false; }
+        } else {
+            ret false;
+        }
+    }
+    ret true;
+}
+
+i64 main() {
+    load_tables();
+    u8 command = read_input();
+    if (not failed) { read_tokens(); }
+    if (not failed) {
+        mark_types();
+        if (ends_with(".ifahr")) {
+            parse(START_INTERFACE);
+        } else if (ends_with("fahr.config")) {
+            parse(START_CONFIG);
+        } else {
+            parse(START_PROGRAM);
+        }
+    }
+    if (not failed) {
+        i64 in 0..NODES root = build();
+        if (command == 't' and not failed) { dump(root); }
+    }
+    flush();
+    if (failed) { ret 1; }
+    ret 0;
+}

@@ -1,0 +1,111 @@
+// Writing text out, and messages about the source.
+
+void flush() {
+    if (out_len == 65536) {
+        print(out);
+    } else {
+        // Only a whole array can be printed, so the rest goes out in smaller ones.
+        i64 in 0..65537 from = 0;
+        i64 in 0..65537 end = out_len;
+        u8[256] part = 0;
+        for (i64 n = 0; n < 256; n++) {
+            if (end - from >= 256) {
+                for (i64 i = 0; i < 256; i++) {
+                    i64 p = from + i;
+                    if (p < 65536) { part[i] = out[p]; }
+                }
+                print(part);
+                if (from < 65537 - 256) { from = from + 256; }
+            }
+        }
+        u8[1] one = 0;
+        for (i64 i = 0; i < 256; i++) {
+            i64 p = from + i;
+            if (p < end and p < 65536) {
+                one[0] = out[p];
+                print(one);
+            }
+        }
+    }
+    out_len = 0;
+}
+
+void put(u8 c) {
+    if (out_len >= 65536) { flush(); }
+    if (out_len < 65536) {
+        out[out_len] = c;
+        out_len = out_len + 1;
+    }
+}
+
+void say(read u8[] text) {
+    for (i64 i = 0; i < text.len; i++) { put(text[i]); }
+}
+
+void say_number(i64 in 0..1000000000 n) {
+    i64 in 0..1000000000 left = n;
+    i64 in 1..1000000000 unit = 1;
+    for (i64 i = 0; i < 8; i++) {
+        if (unit <= left / 10 and unit < 100000000) { unit = unit * 10; }
+    }
+    for (i64 i = 0; i < 9; i++) {
+        put((48 + left / unit % 10) as u8);
+        i64 smaller = unit / 10;
+        if (smaller < 1) { ret; }
+        unit = smaller;
+    }
+}
+
+void say_name(i64 in 0..NAMES n) {
+    i64 in 0..POOL from = name_at[n];
+    i64 in 0..POOL count = name_len[n];
+    for (i64 i = 0; i < POOL; i++) {
+        if (i >= count) { ret; }
+        i64 p = from + i;
+        if (p < POOL) { put(pool[p]); }
+    }
+}
+
+void say_source(i64 in 0..SRC1 from, i64 in 0..SRC1 end) {
+    for (i64 i = 0; i < SRC; i++) {
+        i64 p = from + i;
+        if (p >= end) { ret; }
+        if (p < SRC) { put(src[p]); }
+    }
+}
+
+// path:line:column: error:, for a place in the source. Only the first error is told.
+bool error_at(i64 in 0..SRC1 at) {
+    if (failed) { ret false; }
+    failed = true;
+    i64 in 1..(SRC + 2) line = 1;
+    i64 in 0..SRC1 start = 0;
+    bool more = true;
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= at) { more = false; }
+        if (not more) { break; }
+        if (src[i] == '\n') {
+            if (line < SRC + 1) { line = line + 1; }
+            start = i + 1;
+        }
+    }
+    for (i64 i = 0; i < 256; i++) {
+        if (i < path_len) { put(path[i]); }
+    }
+    put(':');
+    say_number(line);
+    put(':');
+    i64 in 0..SRC1 from = start;
+    i64 column = at - from + 1;
+    if (column >= 0) { say_number(column); }
+    say(": error: ");
+    ret true;
+}
+
+void too_big(read u8[] what) {
+    if (error_at(0)) {
+        say("the program is too big for frc: ");
+        say(what);
+        put('\n');
+    }
+}

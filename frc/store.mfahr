@@ -1,0 +1,98 @@
+// frc, the Fahr compiler, written in microFahr. This file has what the others share: the sizes, and everything that is kept.
+
+@SRC (1048576)      // bytes of source
+@SRC1 (SRC + 1)
+@PAST (1048640)     // a place in the source, or a little past its end
+@NAMES (65536)      // different names
+@SLOTS (131072)     // twice that, for finding them
+@POOL (1048576)     // bytes of names
+@TOKENS (262144)
+@KEPT (65536)       // tokens inside labels
+@FRAMES (262144)
+@CHOICES (16384)
+@LOG (2097152)
+@NODES (1048576)
+
+host void print(read u8[] text) = 1;
+host i64 scan(edit u8[] into) = 2;
+
+global {
+    bool failed;
+
+    u8[SRC] src;
+    i64 in 0..SRC1 len;
+    u8[256] path;                       // the source file's name
+    i64 in 0..257 path_len;
+
+    // Names. Each is kept once, and is a number from then on. 0 is none.
+    u8[POOL] pool;
+    i64 in 0..POOL pool_end;
+    i64 in 0..POOL[NAMES] name_at;
+    i64 in 0..POOL[NAMES] name_len;
+    i64 in 0..NAMES[SLOTS] slots;
+    i64 in 0..NAMES names;
+    i64 in 0..KINDS[NAMES] name_word;   // the grammar's number for this word, where the grammar has it
+    bool[NAMES] name_key;               // a keyword
+    i64 in 0..KINDS[NAMES] name_class;  // a number type
+    u8[NAMES] name_type;                // 1 is a type, 2 one only where a type can stand, and 3 a type of Fahr's own
+    i64 in 0..KEPT[NAMES] label_from;   // a label's tokens, from the first up to, and not including, the last
+    i64 in 0..KEPT[NAMES] label_to;
+
+    // Tokens
+    i64 in 0..TOKENS tokens;
+    i64 in 0..KINDS[TOKENS] tok_kind;
+    i64 in 0..KINDS[TOKENS] tok_word;   // for a word the grammar has, which may still be a NAME
+    i64 in 0..NAMES[TOKENS] tok_name;
+    i64 in 0..SRC1[TOKENS] tok_at;   // where its text starts
+    i64 in 0..SRC1[TOKENS] tok_end;
+    i64 in 0..SRC1[TOKENS] tok_use;  // where it is in the source, which for a label's token is where the label is used
+    bool[TOKENS] tok_joined;            // the first of the two > of a >>
+    bool[TOKENS] tok_place;
+
+    // Tokens inside labels
+    i64 in 0..KEPT kept;
+    i64 in 0..KINDS[KEPT] kept_kind;
+    i64 in 0..KINDS[KEPT] kept_word;
+    i64 in 0..NAMES[KEPT] kept_name;
+    i64 in 0..SRC1[KEPT] kept_at;
+    i64 in 0..SRC1[KEPT] kept_end;
+    bool[KEPT] kept_joined;
+
+    // The grammar, as a program for the parsing machine
+    u8[CODE] op;
+    i64 in 0..CODE[CODE] arg_a;
+    i64 in 0..CODE[CODE] arg_b;
+    i64 in 0..CODE[CODE] next;
+    bool[SETS * KINDS] in_set;
+    i64 in 0..NAMES[RULES] rule_name;
+    i64 in 0..NAMES[RULES] rule_said;
+    i64 in 0..NAMES[KINDS] kind_name;
+
+    // The parsing machine's stacks
+    i64 in 0..CODE[FRAMES] frame_back;
+    i64 in 0..FRAMES[FRAMES] frame_up;
+    i64 in 0..CHOICES[FRAMES] frame_choices;
+    i64 in 0..CODE[CHOICES] choice_pc;
+    i64 in 0..TOKENS[CHOICES] choice_pos;
+    i64 in 0..FRAMES[CHOICES] choice_frame;
+    i64 in 0..FRAMES[CHOICES] choice_top;
+    i64 in 0..LOG[CHOICES] choice_log;
+
+    // What it read: rule + 1 where a rule starts, and 0 where one ends, with the token it was at.
+    i64 in 0..LOG logged;
+    i64 in 0..256[LOG] log_rule;
+    i64 in 0..TOKENS[LOG] log_pos;
+
+    // The tree. A node is a rule with its parts, or a token. 0 is none.
+    i64 in 0..NODES nodes;
+    i64 in 0..256[NODES] node_rule;     // rule + 1, or 0 for a token
+    i64 in 0..TOKENS[NODES] node_tok;   // the token, or the rule's first one
+    i64 in 0..NODES[NODES] node_child;
+    i64 in 0..NODES[NODES] node_next;
+    i64 in 0..NODES[FRAMES] open_node;  // the rules that are open while the tree is made or printed
+    i64 in 0..NODES[FRAMES] open_last;  // and the last part of each so far
+
+    // Text on its way out
+    u8[65536] out;
+    i64 in 0..65537 out_len;
+}
