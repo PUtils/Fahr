@@ -12,6 +12,46 @@
 @CHOICES (16384)
 @LOG (2097152)
 @NODES (1048576)
+@SYMS (16384)
+@TYPES (4096)
+@PARTS (16384)      // parameters, and the fields of structs
+@DEEP (1024)        // statements inside each other
+@LOW (0 - 2305843009213693952)      // the numbers frc works out itself
+@HIGH (2305843009213693952)
+@LONG (1073741824)  // the longest array
+
+// What a type is
+@F_INT (1)
+@F_BOOL (2)
+@F_VOID (3)
+@F_ARRAY (4)
+@F_STRUCT (5)
+@F_NUMBER (6)       // a number as written, which has no type until it goes somewhere
+@F_TEXT (7)
+@F_UNDEFINED (8)
+@F_SKIP (9)         // part of a number that has been worked out
+
+// The modes. NONE is a range's, or a cast's that does not say. MIXED is arithmetic on two different ones.
+@M_NONE (0)
+@M_MODULO (1)
+@M_CLAMP (2)
+@M_PANIC (3)
+@M_ASSERTIVE (4)
+@M_WASSERTIVE (5)
+@M_MIXED (6)
+
+// What a name is
+@S_GLOBAL (1)
+@S_FUNCTION (2)
+@S_HOST (3)
+@S_STRUCT (4)
+@S_LOCAL (5)
+@S_LOOP (6)
+
+// How a parameter is passed
+@P_COPY (0)
+@P_READ (1)
+@P_EDIT (2)
 
 host void print(read u8[] text) = 1;
 host i64 scan(edit u8[] into) = 2;
@@ -91,6 +131,64 @@ global {
     i64 in 0..NODES[NODES] node_next;
     i64 in 0..NODES[FRAMES] open_node;  // the rules that are open while the tree is made or printed
     i64 in 0..NODES[FRAMES] open_last;  // and the last part of each so far
+
+    // Types. Each is kept once, so two are the same if their numbers are. 0 is none.
+    i64 in 0..TYPES types;
+    u8[TYPES] ty_form;
+    i64 in 0..8[TYPES] ty_int;          // i8, i16, i32, i64, u8, u16, u32, u64
+    i64 in 0..7[TYPES] ty_mode;
+    bool[TYPES] ty_ranged;
+    i64 in LOW..HIGH[TYPES] ty_from;
+    i64 in LOW..HIGH[TYPES] ty_to;
+    i64 in 0..TYPES[TYPES] ty_elem;
+    i64 in 0..LONG[TYPES] ty_len;
+    bool[TYPES] ty_open;                // an array whose length is left out
+    i64 in 0..SYMS[TYPES] ty_struct;
+    i64 in 0..TYPES t_bool;
+    i64 in 0..TYPES t_void;
+    i64 in 0..TYPES t_number;
+    i64 in 0..TYPES t_text;
+    i64 in 0..TYPES t_undefined;
+    i64 in 0..TYPES t_skip;
+    i64 in 0..TYPES t_i64;              // panic i64
+
+    // Names that the program declares. 0 is none.
+    i64 in 0..SYMS syms;
+    u8[SYMS] sym_kind;
+    i64 in 0..NAMES[SYMS] sym_name;
+    i64 in 0..TYPES[SYMS] sym_type;     // a variable's type, or what a function gives
+    i64 in 0..NODES[SYMS] sym_node;
+    u8[SYMS] sym_pass;
+    i64 in 0..PARTS[SYMS] sym_first;    // the first of its parameters or fields
+    i64 in 0..PARTS[SYMS] sym_count;
+    i64 in 0..SYMS[NAMES] name_sym;     // what a name is at the moment
+    bool[SYMS] sym_clear;               // a struct that can be cleared with = 0
+    i64 in 0..PARTS parts;
+    i64 in 0..NAMES[PARTS] part_name;
+    i64 in 0..TYPES[PARTS] part_type;
+    u8[PARTS] part_pass;
+
+    // What is known about the parts of the tree
+    i64 in 0..TYPES[NODES] node_type;
+    i64 in 0..TYPES[NODES] node_want;   // the type it goes to
+    i64 in 0..TYPES[NODES] node_over;   // what a comparison, an index or a cast works in
+    i64 in 0..SYMS[NODES] node_sym;
+    bool[NODES] node_known;             // a number worked out already
+    i64 in LOW..HIGH[NODES] node_value;
+    i64 in 0..NODES[NODES] order;       // an expression's parts, each before what is inside it
+    i64 in 0..NODES ordered;
+
+    // Statements that are open
+    i64 in 0..SYMS fn;                  // the function they are in
+    i64 in 0..NODES loop_name;          // the name just read, which the next loop takes
+    i64 in 0..DEEP deep;
+    i64 in 0..NODES[DEEP] open_after;   // where to go on
+    u8[DEEP] open_kind;
+    i64 in 0..SYMS[DEEP] open_mark;     // the symbols there were before
+
+    // While a program is printed in HOL4's form
+    bool hol_first;                     // no statement is printed yet in this list
+    u8[FRAMES] later_what;
 
     // Text on its way out
     u8[65536] out;

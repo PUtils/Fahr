@@ -1,0 +1,71 @@
+// What only Fahr has. It checks itself: main gives 0 back, or the number of the first check that fails.
+
+global {
+    ngc clamp i16 low = -32000;
+    ngc modulo i64 in 10..20 turn = 19;
+}
+
+ngc clamp i16 add(clamp i16 a, clamp i16 b) { ret a + b; }
+
+ngc panic i64 sign(panic i64 n) {
+    panic i64 m = n else { ret 2; };
+    ret if (m > 0) 1 else if (m < 0) -1 else 0;
+}
+
+ngc panic i64 named() {
+    panic i64 n = 0;
+    outer: for (panic i64 i = 0; i < 5; i++) {
+        inner: for (panic i64 j = 0; j < 5; j++) {
+            if (j == 2) { continue outer; }
+            if (i == 3) { break outer; }
+            if (j == 4) { break inner; }
+            n++;
+        }
+    }
+    ret n;
+}
+
+ngc panic i64 main() {
+    clamp i16 a = 30000;
+    clamp i16 b = 30000;
+    clamp i16 c = a + b - b;                // 32767, and then 2767
+    if (c != 2767) { ret 1; }
+    modulo i16 m = a + b - b;               // it goes to a modulo, so it wraps
+    if (m != 30000) { ret 2; }
+    if (add(a, b) != 32767) { ret 3; }
+    low = low - 5000;
+    if (low != -32768) { ret 4; }
+    turn = turn + 1;
+    if (turn != 10) { ret 5; }
+    clamp i64 in 0..100 hp = 50;
+    hp = hp + 80;
+    if (hp != 99) { ret 6; }
+    hp = hp * 3 / 10;                       // 99 and then 9
+    if (hp != 9) { ret 7; }
+    i64 in 0..100 n = 50;
+    n = n * 3 / 10;                         // 150 and then 15
+    if (n != 15) { ret 8; }
+    wassertive i8 w = 127;
+    w = w + 1;
+    if (w != -128) { ret 9; }
+    assertive i8 s = 127;
+    s = s - 1;
+    if (s != 126) { ret 10; }
+    if (named() != 6) { ret 11; }
+    if (sign(-5) != -1) { ret 12; }
+    if (sign(0) != 0) { ret 13; }
+    panic i64 x = a > b ? 1 : a == b ? 2 : 3;
+    if (x != 2) { ret 14; }
+    panic i64 big = 300;
+    clamp u8 cut = big as u8;               // the cast follows where it goes
+    modulo u8 wrapped = big as u8;
+    if (cut != 255 or wrapped != 44) { ret 15; }
+    clamp u8 both = big as modulo u8;
+    if (both != 44) { ret 16; }
+    modulo u8 steps = ((x + 198 - 96) * 255 / 63) as modulo u8;     // the steps are in i64
+    if (steps != 164) { ret 17; }
+    modulo i64 far = 9223372036854775807;
+    far++;
+    if (far >= 0) { ret 18; }
+    ret 0;
+}

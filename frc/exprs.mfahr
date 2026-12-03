@@ -1,0 +1,924 @@
+// The type of each part of an expression, from the inside out, and then where each part goes, from the outside in.
+// An expression follows its destination: in clamp u8 x = a + b; the + is done in clamp u8, whatever the modes of a and b are.
+
+// ---- The parts of an expression, in order ----
+
+void to_visit(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    if (n == 0) { ret; }
+    if (waiting >= FRAMES - 1) {
+        too_big("too much in one expression");
+        ret;
+    }
+    waiting = waiting + 1;
+    open_last[waiting] = n;
+}
+
+bool starts_value(i64 in 0..NODES n) {
+    i64 in 0..KINDS k = sort_of(n);
+    ret n != 0 and (k == 0 or k == K_NAME or k == K_INT or k == K_FLOAT or k == K_CHAR or k == K_STRING or k == K_CSTRING or k == K_TEMPLATE or k == K_TRUE or k == K_FALSE or k == K_UNDEFINED or k == K_SELF or k == K_RET or k == K_RETURN);
+}
+
+// The expressions right inside n.
+void visit_kids(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    if (node_rule[n] == 0) { ret; }
+    i64 in 0..NODES k = node_child[n];
+    if (is_rule(n, R_CAST) or is_rule(n, R_COMPARISON) and sort_of(node_next[k]) == K_IS) {
+        to_visit(k, waiting);
+        ret;
+    }
+    if (is_rule(n, R_SUFFIX)) {
+        if (sort_of(k) == K_LBRACKET) { to_visit(node_next[k], waiting); }
+        ret;
+    }
+    if (is_rule(n, R_UNARY) and sort_of(k) == K_LPAREN) {
+        to_visit(last_kid(n), waiting);
+        ret;
+    }
+    bool call = (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and sort_of(k) == K_NAME;
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret; }
+        if (starts_value(k) and not (call and i == 0)) { to_visit(k, waiting); }
+        k = node_next[k];
+    }
+}
+
+// Puts an expression's parts in order, each before what is inside it.
+void put_in_order(i64 in 0..NODES root, bool first_time) {
+    i64 in 0..FRAMES waiting = 0;
+    ordered = 0;
+    to_visit(root, waiting);
+    for (i64 i = 0; i < NODES; i++) {
+        if (waiting < 1 or failed) { ret; }
+        i64 in 0..NODES n = open_last[waiting];
+        waiting = waiting - 1;
+        if (ordered < NODES - 1) {
+            order[ordered] = n;
+            ordered = ordered + 1;
+        }
+        if (first_time) {
+            node_type[n] = 0;
+            node_want[n] = 0;
+            node_over[n] = 0;
+            node_sym[n] = 0;
+            node_known[n] = false;
+            node_value[n] = 0;
+        }
+        visit_kids(n, waiting);
+    }
+}
+
+// ---- Numbers as they are written ----
+
+i64 in 0..16 digit_value(u8 c) {
+    if (c >= '0' and c <= '9') { ret c as i64 - 48; }
+    if (c >= 'a' and c <= 'f') { ret c as i64 - 87; }
+    if (c >= 'A' and c <= 'F') { ret c as i64 - 55; }
+    ret 0;
+}
+
+// A number's value. known says if frc can count that far. fits64 says if it fits in 64 bits at all.
+i64 in LOW..HIGH read_number(i64 in 0..NODES n, edit bool known, edit bool fits64) {
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    modulo u64 v = 0;
+    u64 base = 10;
+    fits64 = true;
+    known = true;
+    if (from < SRC - 2 and src[from] == '0') {
+        if (src[from + 1] == 'x') { base = 16; }
+        if (src[from + 1] == 'b') { base = 2; }
+        if (base != 10) { from = from + 2; }
+    }
+    for (i64 i = from; i < SRC; i++) {
+        if (i >= end) { break; }
+        if (src[i] != '_') {
+            u8 c = src[i];
+            u64 d = digit_value(c) as u64;
+            if (base == 10 and (v > 1844674407370955161 or v == 1844674407370955161 and d > 5)) { fits64 = false; }
+            if (base == 16 and v >= 1152921504606846976) { fits64 = false; }
+            if (base == 2 and v >= 9223372036854775808) { fits64 = false; }
+            v = v * base + d;
+        }
+    }
+    if (v >= 2305843009213693952 or not fits64) {
+        known = false;
+        ret 0;
+    }
+    i64 w = v as i64 else { ret 0; };
+    if (w in LOW..HIGH) { ret w; }
+    ret 0;
+}
+
+i64 in LOW..HIGH read_char(i64 in 0..NODES n) {
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    if (from >= SRC - 12) { ret 0; }
+    u8 c = src[from + 1];
+    if (c == '\\') {
+        u8 d = src[from + 2];
+        if (d == 'n') { ret 10; }
+        if (d == 't') { ret 9; }
+        if (d == '0') { ret 0; }
+        if (d == 'u') {
+            i64 in 0..16777216 v = 0;
+            for (i64 i = from + 4; i < SRC; i++) {
+                u8 e = src[i];
+                if (not hex(e) or v >= 1048576) { ret v; }
+                i64 w = v * 16 + digit_value(e);
+                if (w in 0..16777216) { v = w; }
+            }
+            ret v;
+        }
+        ret d as i64;
+    }
+    if (c < 128) { ret c as i64; }
+    // A character in two to four bytes of UTF-8
+    i64 in 0..2097152 v = 0;
+    i64 in 1..4 more = 1;
+    if (c >= 192) { v = c as i64 - 192; }
+    if (c >= 224) { v = c as i64 - 224; more = 2; }
+    if (c >= 240) { v = c as i64 - 240; more = 3; }
+    for (i64 i = 2; i < 5; i++) {
+        if (i - 2 < more) {
+            i64 e = src[from + i] as i64 - 128;
+            i64 w = v * 64 + e;
+            if (w in 0..2097152) { v = w; }
+        }
+    }
+    ret v;
+}
+
+void is_number(i64 in 0..NODES n, i64 v, bool known) {
+    node_type[n] = t_number;
+    node_known[n] = false;
+    if (v is Undefined) { ret; }
+    if (known and v in LOW..HIGH) {
+        node_known[n] = true;
+        node_value[n] = v;
+    }
+}
+
+// ---- From the inside out ----
+
+void say_two(i64 in 0..NODES n, i64 in 0..TYPES a, i64 in 0..TYPES b) {
+    if (wrong(n)) {
+        say("these two do not go together: ");
+        say_type(a);
+        say(" and ");
+        say_type(b);
+        if (ty_form[a] == F_INT and ty_form[b] == F_INT) { say(". Cast one with as"); }
+        put('\n');
+    }
+}
+
+// What two integers give together. Two different modes are mixed, which is only all right if a destination decides.
+i64 in 0..TYPES together(i64 in 0..NODES n, i64 in 0..TYPES one, i64 in 0..TYPES other) {
+    i64 in 0..TYPES a = without_range(one);
+    i64 in 0..TYPES b = without_range(other);
+    if (a == 0 or b == 0) { ret 0; }
+    if (a == b) { ret a; }
+    if (a == t_number and ty_form[b] == F_INT) { ret b; }
+    if (b == t_number and ty_form[a] == F_INT) { ret a; }
+    if (ty_form[a] != F_INT or ty_form[b] != F_INT or ty_int[a] != ty_int[b]) {
+        say_two(n, one, other);
+        ret 0;
+    }
+    if (ty_mode[a] == M_NONE) { ret b; }
+    if (ty_mode[b] == M_NONE) { ret a; }
+    ret int_type(ty_int[a], M_MIXED);
+}
+
+bool is_int(i64 in 0..NODES n) {
+    i64 in 0..TYPES t = node_type[n];
+    if (t == 0) { ret false; }
+    if (t == t_number or ty_form[t] == F_INT) { ret true; }
+    if (wrong(n)) {
+        say("this has to be an integer, and is ");
+        say_type(t);
+        put('\n');
+    }
+    ret false;
+}
+
+void type_token(i64 in 0..NODES n) {
+    i64 in 0..KINDS k = sort_of(n);
+    if (k == K_INT) {
+        bool known = false;
+        bool fits64 = false;
+        i64 in LOW..HIGH v = read_number(n, known, fits64);
+        is_number(n, v, known);
+        if (not fits64) { complain(n, "this number does not fit in 64 bits, and frc has no wider types yet"); }
+    } else if (k == K_CHAR) {
+        is_number(n, read_char(n), true);
+    } else if (k == K_TRUE or k == K_FALSE) {
+        node_type[n] = t_bool;
+    } else if (k == K_STRING) {
+        node_type[n] = t_text;
+    } else if (k == K_UNDEFINED) {
+        node_type[n] = t_undefined;
+    } else if (k == K_NAME) {
+        i64 in 0..NAMES name = name_at_node(n);
+        i64 in 0..SYMS s = name_sym[name];
+        if (s == 0) {
+            if (wrong(n)) {
+                say("this name is not declared: ");
+                say_name(name);
+                put('\n');
+            }
+            ret;
+        }
+        node_sym[n] = s;
+        if (sym_kind[s] == S_GLOBAL or sym_kind[s] == S_LOCAL) {
+            node_type[n] = sym_type[s];
+        } else {
+            complain(n, "this is not a variable");
+        }
+    } else {
+        not_yet(n, "this kind of value");
+    }
+}
+
+// The type a cast says, with no mode if it says none.
+i64 in 0..TYPES cast_type(i64 in 0..NODES n) {
+    i64 in 0..8 width = 0;
+    if (sort_of(n) == K_INTTYPE) {
+        if (which_int(n, width)) { ret int_type(width, M_NONE); }
+        ret 0;
+    }
+    if (is_rule(n, R_CAST_TYPE)) {
+        i64 in 0..NODES m = node_child[n];
+        i64 in 0..7 mode = mode_of(sort_of(m));
+        if (mode != M_NONE and sort_of(node_next[m]) == K_INTTYPE) {
+            if (which_int(node_next[m], width)) { ret int_type(width, mode); }
+            ret 0;
+        }
+    }
+    not_yet(n, "only casts to integers");
+    ret 0;
+}
+
+void type_unary(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..NODES x = last_kid(n);
+    i64 in 0..KINDS k = sort_of(first);
+    if (k == K_LPAREN) {
+        // (modulo u8)x is x as modulo u8
+        i64 in 0..8 width = 0;
+        i64 in 0..NODES t = node_next[first];
+        i64 in 0..7 mode = mode_of(sort_of(t));
+        if (mode != M_NONE) { t = node_next[t]; }
+        if (sort_of(t) != K_INTTYPE) {
+            not_yet(n, "only casts to integers");
+            ret;
+        }
+        if (is_int(x) and which_int(t, width)) { node_type[n] = int_type(width, mode); }
+    } else if (k == K_MINUS) {
+        if (not is_int(x)) { ret; }
+        if (node_type[x] == t_number) {
+            is_number(n, 0 - node_value[x], node_known[x]);
+            if (not node_known[x]) { not_yet(n, "a negative number this large"); }
+        } else {
+            node_type[n] = without_range(node_type[x]);
+        }
+    } else if (k == K_BANG) {
+        if (node_type[x] == t_bool) { node_type[n] = t_bool; } else { complain(x, "this has to be a bool"); }
+    } else if (k == K_TILDE) {
+        if (is_int(x)) { node_type[n] = without_range(node_type[x]); }
+    } else {
+        not_yet(n, "pointers and await");
+    }
+}
+
+// + - * / % && ^ || << and >>, each with what is on its two sides. Numbers alone are worked out here.
+void type_arithmetic(i64 in 0..NODES n) {
+    i64 in 0..NODES a = node_child[n];
+    if (not is_int(a)) { ret; }
+    i64 in 0..TYPES t = without_range(node_type[a]);
+    i64 v = node_value[a];
+    bool known = node_known[a];
+    for (i64 i = 0; i < NODES; i++) {
+        i64 in 0..NODES o = node_next[a];
+        if (o == 0) { break; }
+        i64 in 0..NODES b = node_next[o];
+        if (not is_int(b)) { ret; }
+        i64 in 0..KINDS k = sort_of(o);
+        if (is_rule(n, R_SHIFT)) {
+            if (t == t_number) { not_yet(n, "shifting a number that has no type"); }
+            if (node_next[b] != 0) { o = b; }
+        } else {
+            t = together(b, t, node_type[b]);
+            if (t == 0) { ret; }
+        }
+        if (not node_known[b]) { known = false; }
+        if (known and t == t_number) {
+            i64 in LOW..HIGH w = node_value[b];
+            i64 u = v else { ret; };
+            if (k == K_PLUS) { v = u + w; }
+            if (k == K_MINUS) { v = u - w; }
+            if (k == K_STAR) { v = u * w; }
+            if (k == K_SLASH or k == K_PERCENT) {
+                if (w > 0) {
+                    if (k == K_SLASH) { v = u / w; } else { v = u % w; }
+                } else if (w < 0) {
+                    if (k == K_SLASH) { v = u / w; } else { v = u % w; }
+                } else {
+                    complain(b, "this divides by zero");
+                    ret;
+                }
+            }
+            if (k != K_PLUS and k != K_MINUS and k != K_STAR and k != K_SLASH and k != K_PERCENT) { known = false; }
+            if (v is Undefined) { known = false; v = 0; }
+        }
+        a = b;
+    }
+    if (t == t_number) {
+        is_number(n, v, known);
+        if (not known) { not_yet(n, "working out numbers this large, or with bits"); }
+    } else {
+        node_type[n] = t;
+    }
+}
+
+void type_comparison(i64 in 0..NODES n) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..NODES o = node_next[a];
+    i64 in 0..NODES b = node_next[o];
+    i64 in 0..KINDS k = sort_of(o);
+    i64 in 0..TYPES t = node_type[a];
+    if (failed or t == 0) { ret; }
+    if (k == K_IS) {
+        if (not is_int(a)) { ret; }
+    } else if (k == K_IN) {
+        i64 in 0..NODES c = last_kid(n);
+        if (not is_int(a) or not is_int(b) or not is_int(c)) { ret; }
+        t = together(b, t, node_type[b]);
+        t = together(c, t, node_type[c]);
+    } else if ((k == K_SAME or k == K_DIFFERENT) and t == t_bool and node_type[b] == t_bool) {
+        node_over[n] = t_bool;
+    } else {
+        if (not is_int(a) or not is_int(b)) { ret; }
+        t = together(b, t, node_type[b]);
+    }
+    if (node_over[n] == 0) {
+        t = without_range(t);
+        if (t == t_number) { t = t_i64; }
+        if (t == 0) { ret; }
+        if (ty_mode[t] == M_MIXED) {
+            complain(o, "these have different overflow modes, and nothing says which one to use: cast one with as");
+            ret;
+        }
+        if (ty_mode[t] == M_NONE) { t = int_type(ty_int[t], M_PANIC); }
+        node_over[n] = t;
+    }
+    node_type[n] = t_bool;
+}
+
+// not, and, or, implies and iff
+void type_logic(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (starts_value(k) and node_type[k] != t_bool) {
+            if (wrong(k)) {
+                say("this has to be a bool, and is ");
+                say_type(node_type[k]);
+                put('\n');
+            }
+            ret;
+        }
+        k = node_next[k];
+    }
+    node_type[n] = t_bool;
+}
+
+// A variable and what follows it: [i] and .name
+void type_place(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    i64 in 0..TYPES t = node_type[k];
+    node_sym[n] = node_sym[k];
+    k = node_next[k];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or t == 0 or failed) { break; }
+        if (not is_rule(k, R_SUFFIX)) {
+            not_yet(k, "this after a value");
+            ret;
+        }
+        i64 in 0..NODES first = node_child[k];
+        i64 in 0..NODES second = node_next[first];
+        if (sort_of(first) == K_LBRACKET) {
+            i64 in 0..NODES close = node_next[second];
+            if (node_next[close] != 0) { not_yet(close, "calling an element"); }
+            if (ty_form[t] != F_ARRAY) {
+                if (wrong(k)) {
+                    say("only an array has elements, and this is ");
+                    say_type(t);
+                    put('\n');
+                }
+                ret;
+            }
+            if (not is_int(second)) { ret; }
+            i64 in 0..TYPES over = without_range(node_type[second]);
+            if (over == t_number) { over = t_i64; }
+            if (ty_mode[over] == M_MIXED) {
+                complain(second, "these have different overflow modes, and nothing says which one to use: cast one with as");
+                ret;
+            }
+            if (ty_mode[over] == M_NONE) { over = int_type(ty_int[over], M_PANIC); }
+            node_over[k] = over;
+            if (node_known[second] and not ty_open[t]) {
+                if (node_value[second] < 0 or node_value[second] >= ty_len[t]) {
+                    if (wrong(second)) {
+                        say("this is outside the array, whose length is ");
+                        say_value(ty_len[t]);
+                        put('\n');
+                    }
+                    ret;
+                }
+            }
+            t = ty_elem[t];
+        } else if (sort_of(first) == K_DOT and node_next[second] == 0) {
+            i64 in 0..NAMES name = name_at_node(second);
+            i64 in 0..TYPES found = 0;
+            if (ty_form[t] == F_ARRAY and name == name_of("len", 0, 3)) {
+                found = t_i64;
+                node_over[k] = t;
+            }
+            if (ty_form[t] == F_STRUCT) {
+                i64 in 0..SYMS s = ty_struct[t];
+                i64 in 0..PARTS from = sym_first[s];
+                for (i64 p = 0; p < PARTS; p++) {
+                    if (p >= from and p - from < sym_count[s] and part_name[p] == name) { found = part_type[p]; }
+                }
+            }
+            if (found == 0) {
+                if (wrong(second)) {
+                    say_type(t);
+                    say(" has no ");
+                    say_name(name);
+                    put('\n');
+                }
+                ret;
+            }
+            t = found;
+        } else {
+            not_yet(k, "methods, and single bits");
+            ret;
+        }
+        k = node_next[k];
+    }
+    node_type[n] = t;
+}
+
+// The first argument of a call, and the one after another.
+i64 in 0..NODES first_argument(i64 in 0..NODES call) {
+    i64 in 0..NODES args = node_next[node_child[call]];
+    i64 in 0..NODES a = node_next[node_child[args]];
+    if (sort_of(a) == K_RPAREN) { ret 0; }
+    ret a;
+}
+
+i64 in 0..NODES next_argument(i64 in 0..NODES a) {
+    i64 in 0..NODES c = node_next[a];
+    if (sort_of(c) == K_COMMA) { ret node_next[c]; }
+    ret 0;
+}
+
+void type_call(i64 in 0..NODES n) {
+    i64 in 0..NODES f = node_child[n];
+    i64 in 0..NODES args = node_next[f];
+    i64 in 0..NAMES name = name_at_node(f);
+    i64 in 0..SYMS s = name_sym[name];
+    if (sort_of(f) != K_NAME or not is_rule(args, R_CALL_ARGS) or node_next[args] != 0) {
+        not_yet(n, "methods, and calling a value");
+        ret;
+    }
+    if (s == 0) {
+        if (wrong(f)) {
+            say("this function is not declared: ");
+            say_name(name);
+            put('\n');
+        }
+        ret;
+    }
+    if (sym_kind[s] != S_FUNCTION and sym_kind[s] != S_HOST) {
+        complain(f, "this is not a function");
+        ret;
+    }
+    if (sort_of(node_child[args]) != K_LPAREN or is_rule(last_kid(args), R_FALLBACK)) {
+        not_yet(args, "a call's types and its fallback");
+        ret;
+    }
+    i64 in 0..PARTS count = 0;
+    i64 in 0..NODES a = first_argument(n);
+    for (i64 i = 0; i < PARTS; i++) {
+        if (a == 0) { break; }
+        if (is_rule(a, R_ARG)) { not_yet(a, "an argument with a name"); }
+        if (count < PARTS - 1) { count = count + 1; }
+        a = next_argument(a);
+    }
+    if (count != sym_count[s]) {
+        if (wrong(f)) {
+            say_name(name);
+            say(" takes ");
+            say_value(sym_count[s]);
+            if (sym_count[s] == 1) { say(" argument, and is given "); } else { say(" arguments, and is given "); }
+            say_value(count);
+            put('\n');
+        }
+        ret;
+    }
+    node_sym[n] = s;
+    node_type[n] = sym_type[s];
+}
+
+void type_part(i64 in 0..NODES n) {
+    if (node_rule[n] == 0) {
+        type_token(n);
+        ret;
+    }
+    i64 in 0..NODES first = node_child[n];
+    if (is_rule(n, R_PRIMARY) or is_rule(n, R_BOUND)) {
+        if (sort_of(first) == K_LPAREN) {
+            i64 in 0..NODES x = node_next[first];
+            node_type[n] = node_type[x];
+            node_known[n] = node_known[x];
+            node_value[n] = node_value[x];
+        } else if (sort_of(first) == K_MINUS) {
+            type_unary(n);
+        } else if (sort_of(first) == K_NAME) {
+            type_call(n);
+        } else {
+            not_yet(n, "lists, maps, alloc and the like");
+        }
+    } else if (is_rule(n, R_CALL)) {
+        type_call(n);
+    } else if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
+        type_place(n);
+    } else if (is_rule(n, R_UNARY)) {
+        type_unary(n);
+    } else if (is_rule(n, R_CAST)) {
+        if (is_int(first)) { node_type[n] = cast_type(last_kid(n)); }
+        if (node_next[node_next[node_next[first]]] != 0) { not_yet(n, "two casts in a row: put the first in parentheses"); }
+    } else if (is_rule(n, R_PRODUCT) or is_rule(n, R_SUM) or is_rule(n, R_SHIFT) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) {
+        type_arithmetic(n);
+    } else if (is_rule(n, R_COMPARISON)) {
+        type_comparison(n);
+    } else if (is_rule(n, R_NOT) or is_rule(n, R_AND) or is_rule(n, R_OR) or is_rule(n, R_IMPLICATION) or is_rule(n, R_EQUIVALENCE)) {
+        type_logic(n);
+    } else if (is_rule(n, R_CHOICE)) {
+        i64 in 0..NODES a = kid(n, 2);
+        i64 in 0..NODES b = kid(n, 4);
+        if (node_type[first] != t_bool) {
+            complain(first, "this has to be a bool");
+        } else if (node_type[a] == node_type[b] and node_type[a] != t_number) {
+            node_type[n] = node_type[a];
+        } else if (is_int(a) and is_int(b)) {
+            node_type[n] = together(b, node_type[a], node_type[b]);
+        }
+    } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX)) {
+        ret;
+    } else {
+        not_yet(n, "this kind of expression");
+    }
+}
+
+// Works out the types in an expression, and gives that of the whole.
+i64 in 0..TYPES type_expression(i64 in 0..NODES root) {
+    put_in_order(root, true);
+    i64 in 0..NODES left = ordered;
+    while (left > 0) {
+        left = left - 1;
+        if (failed) { ret 0; }
+        type_part(order[left]);
+    }
+    ret node_type[root];
+}
+
+// ---- From the outside in ----
+
+// Whether a number as written can go to a type.
+void number_fits(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    bool fits = true;
+    i64 in LOW..HIGH v = node_value[n];
+    if (not node_known[n]) {
+        // It is from 2 to the 61 up. An i64 holds it up to 2 to the 63.
+        fits = ty_int[t] == 7 and not ty_ranged[t];
+        if (ty_int[t] == 3 and not ty_ranged[t]) {
+            bool known = false;
+            bool fits64 = false;
+            modulo u64 big = 0;
+            i64 in 0..SRC1 end = tok_end[node_tok[n]];
+            i64 in LOW..HIGH ignored = read_number(n, known, fits64);
+            for (i64 i = tok_at[node_tok[n]]; i < SRC; i++) {
+                if (i >= end) { break; }
+                if (digit(src[i])) { big = big * 10 + src[i] as u64 - 48; }
+            }
+            if (src[0] == 0 and ignored == 1) { ret; }
+            fits = big < 9223372036854775808;
+        }
+    } else if (ty_ranged[t]) {
+        fits = v >= ty_from[t] and v < ty_to[t];
+    } else {
+        fits = v >= smallest(ty_int[t]) and v < too_large(ty_int[t]);
+        if (ty_mode[t] == M_PANIC and ty_int[t] < 3 and v == smallest(ty_int[t])) { fits = false; }
+    }
+    if (not fits and wrong(n)) {
+        say("this number does not fit in ");
+        say_type(t);
+        put('\n');
+    }
+}
+
+// Whether a value of type from can go to a place of type to.
+bool goes(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to) {
+    if (from == to) { ret true; }
+    if (from == 0 or to == 0) { ret false; }
+    if (ty_form[from] == F_INT and ty_form[to] == F_INT and ty_int[from] == ty_int[to]) { ret true; }
+    if (wrong(n)) {
+        say("this is ");
+        say_type(from);
+        say(", and goes to ");
+        say_type(to);
+        if (ty_form[from] == F_INT and ty_form[to] == F_INT) { say(". Cast it with as"); }
+        put('\n');
+    }
+    ret false;
+}
+
+// Whether what is lent fits the parameter. With edit the types have to be the same. With read, the integers inside can have any mode and range.
+bool lends(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to, bool edits) {
+    i64 in 0..TYPES a = from;
+    i64 in 0..TYPES b = to;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (a == b) { ret true; }
+        if (ty_form[a] == F_ARRAY and ty_form[b] == F_ARRAY and (ty_open[b] or ty_len[a] == ty_len[b])) {
+            a = ty_elem[a];
+            b = ty_elem[b];
+        } else {
+            if (not edits and ty_form[a] == F_INT and ty_form[b] == F_INT and ty_int[a] == ty_int[b]) { ret true; }
+            break;
+        }
+    }
+    if (wrong(n)) {
+        say("this is ");
+        say_type(from);
+        say(", and is lent as ");
+        say_type(to);
+        put('\n');
+    }
+    ret false;
+}
+
+void want_arguments(i64 in 0..NODES call) {
+    i64 in 0..SYMS s = node_sym[call];
+    i64 in 0..NODES a = first_argument(call);
+    i64 in 0..PARTS from = sym_first[s];
+    for (i64 p = 0; p < PARTS; p++) {
+        if (a == 0 or failed) { ret; }
+        if (p >= from) {
+            if (part_pass[p] == P_COPY) {
+                node_want[a] = part_type[p];
+            } else if (node_type[a] == t_text) {
+                if (part_pass[p] == P_EDIT) { complain(a, "text cannot be lent to edit"); }
+                i64 in 0..TYPES e = ty_elem[part_type[p]];
+                if (not ty_open[part_type[p]] or ty_form[e] != F_INT or ty_int[e] != 4) { complain(a, "text goes only to read u8[]"); }
+                node_want[a] = part_type[p];
+            } else {
+                i64 in 0..SYMS v = node_sym[a];
+                bool place = sort_of(a) == K_NAME or is_rule(a, R_POSTFIX);
+                if (v == 0) { place = false; }
+                if (place) { place = sym_kind[v] == S_GLOBAL or sym_kind[v] == S_LOCAL; }
+                if (not place) {
+                    complain(a, "only a variable, or part of one, can be lent");
+                    ret;
+                }
+                if (part_pass[p] == P_EDIT and sym_pass[v] == P_READ) { complain(a, "this was lent to read, so it cannot be lent to edit"); }
+                if (not lends(a, node_type[a], part_type[p], part_pass[p] == P_EDIT)) { ret; }
+                node_want[a] = node_type[a];
+            }
+            a = next_argument(a);
+        }
+    }
+}
+
+// Gives each part right inside n the type it goes to, where n's own is w.
+void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
+    i64 in 0..NODES k = node_child[n];
+    i64 in 0..TYPES t = w;
+    if (node_rule[n] == 0) { ret; }
+    if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX)) { ret; }
+    if ((is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and sort_of(k) == K_NAME) {
+        want_arguments(n);
+        ret;
+    }
+    if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
+        node_want[k] = t_skip;
+        k = node_next[k];
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { ret; }
+            i64 in 0..NODES first = node_child[k];
+            if (sort_of(first) == K_LBRACKET) { node_want[node_next[first]] = node_over[k]; }
+            k = node_next[k];
+        }
+        ret;
+    }
+    if (is_rule(n, R_CAST) or is_rule(n, R_UNARY) and sort_of(k) == K_LPAREN) {
+        i64 in 0..NODES x = k;
+        if (is_rule(n, R_UNARY)) { x = last_kid(n); }
+        i64 in 0..TYPES b = without_range(node_type[x]);
+        if (b == t_number) { b = t_i64; }
+        if (ty_mode[b] == M_MIXED) {
+            complain(x, "these have different overflow modes, and nothing says which one to use: cast one with as");
+            ret;
+        }
+        if (ty_mode[b] == M_NONE) { b = int_type(ty_int[b], M_PANIC); }
+        node_want[x] = b;
+        i64 in 0..TYPES c = node_type[n];
+        if (ty_mode[c] == M_NONE) {
+            c = without_range(w);
+            if (ty_form[c] != F_INT) { ret; }
+        }
+        node_over[n] = c;
+        ret;
+    }
+    if (is_rule(n, R_COMPARISON)) { t = node_over[n]; }
+    // Only the result has to be in a range, so a number inside arithmetic can be any of its type.
+    if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_UNARY) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) { t = without_range(w); }
+    if (is_rule(n, R_CHOICE)) {
+        node_want[k] = t_bool;
+        node_want[kid(n, 2)] = w;
+        node_want[kid(n, 4)] = w;
+        ret;
+    }
+    if (is_rule(n, R_SHIFT)) {
+        // The amount has its own type.
+        node_want[k] = w;
+        i64 in 0..NODES by = last_kid(n);
+        i64 in 0..TYPES b = without_range(node_type[by]);
+        if (b == t_number) { b = t_i64; }
+        node_want[by] = b;
+        ret;
+    }
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret; }
+        if (starts_value(k)) { node_want[k] = t; }
+        k = node_next[k];
+    }
+}
+
+// A choice between numbers, as in a ? 1 : 2, maybe in parentheses. Each of its numbers goes where it goes.
+bool chosen_number(i64 in 0..NODES n) {
+    if (node_type[n] != t_number or node_known[n]) { ret false; }
+    ret is_rule(n, R_CHOICE) or is_rule(n, R_PRIMARY);
+}
+
+// Sends the expression root, whose types are worked out, to a place of type dest.
+void send(i64 in 0..NODES root, i64 in 0..TYPES dest) {
+    if (failed) { ret; }
+    i64 in 0..TYPES from = node_type[root];
+    if (from == t_number and (ty_form[dest] == F_ARRAY or ty_form[dest] == F_STRUCT) and node_known[root] and node_value[root] == 0) {
+        // = 0 clears all of it.
+        node_want[root] = dest;
+        ret;
+    }
+    node_want[root] = dest;
+    for (i64 i = 0; i < NODES; i++) {
+        if (i >= ordered or failed) { ret; }
+        i64 in 0..NODES n = order[i];
+        i64 in 0..TYPES w = node_want[n];
+        i64 in 0..TYPES t = node_type[n];
+        bool holder = is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX);
+        if (w == t_skip or holder) {
+            // Parts of a number that is worked out, and of a place
+            if (t == t_number) { want_skip(n); }
+        } else if (chosen_number(n)) {
+            want_kids(n, w);
+        } else if (t == t_number) {
+            if (ty_form[w] == F_INT) {
+                number_fits(n, w);
+            } else if (n == root or w != 0) {
+                if (wrong(n)) {
+                    say("this is a number, and goes to ");
+                    say_type(w);
+                    put('\n');
+                }
+            }
+            want_skip(n);
+        } else if (t == t_text) {
+            if (ty_form[w] != F_ARRAY) { not_yet(n, "text goes only to a parameter so far"); }
+        } else if (t == t_undefined) {
+            not_yet(n, "Undefined as a value");
+        } else {
+            if (w == 0) { w = t; }
+            if (goes(n, t, w)) { want_kids(n, w); }
+        }
+    }
+}
+
+void want_skip(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    if (node_rule[n] == 0) { ret; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret; }
+        node_want[k] = t_skip;
+        k = node_next[k];
+    }
+}
+
+// A number that has to be known when the program is compiled, as an array's length.
+i64 in LOW..HIGH constant(i64 in 0..NODES n) {
+    i64 in 0..TYPES t = type_expression(n);
+    if (failed) { ret 0; }
+    if (t != t_number or not node_known[n]) {
+        complain(n, "this has to be a number known when the program is compiled");
+        ret 0;
+    }
+    ret node_value[n];
+}
+
+// ---- Types as they are written ----
+
+i64 in 0..TYPES read_base(i64 in 0..NODES n) {
+    i64 in 0..KINDS k = sort_of(n);
+    i64 in 0..8 width = 0;
+    if (k == K_BOOL) { ret t_bool; }
+    if (k == K_VOID) { ret t_void; }
+    if (k == K_TYPENAME) {
+        i64 in 0..SYMS s = name_sym[name_at_node(n)];
+        if (s != 0) {
+            if (sym_kind[s] == S_STRUCT) { ret make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, s); }
+        }
+        if (name_type[name_at_node(n)] == 3) {
+            not_yet(n, "Fahr's own types, such as lists");
+        } else {
+            complain(n, "this type is not declared above here");
+        }
+        ret 0;
+    }
+    if (not is_rule(n, R_BASE_TYPE)) {
+        not_yet(n, "only integers, bool, structs and arrays");
+        ret 0;
+    }
+    i64 in 0..NODES m = node_child[n];
+    i64 in 0..7 mode = mode_of(sort_of(m));
+    if (mode != M_NONE) { m = node_next[m]; }
+    if (sort_of(m) != K_INTTYPE) {
+        not_yet(n, "only integers, bool, structs and arrays");
+        ret 0;
+    }
+    if (not which_int(m, width)) { ret 0; }
+    if (sort_of(node_next[m]) != K_IN) { ret int_type(width, mode); }
+    i64 in 0..NODES a = node_next[node_next[m]];
+    i64 in LOW..HIGH from = constant(a);
+    i64 in 0..NODES b = node_next[node_next[a]];
+    i64 in LOW..HIGH to = constant(b);
+    if (failed) { ret 0; }
+    if (from >= to) { complain(a, "this range is empty: its end is not in it"); }
+    if (from < smallest(width) or to > too_large(width)) { complain(a, "this range does not fit in its type"); }
+    ret make_type(F_INT, width, mode, true, from, to, 0, 0, false, 0);
+}
+
+// The type at n. open says if an array's length can be left out, as in a parameter that is lent.
+i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
+    if (not is_rule(n, R_TYPE)) { ret read_base(n); }
+    i64 in 0..NODES b = node_child[n];
+    i64 in 0..TYPES t = read_base(b);
+    i64 in 0..1000 dims = 0;
+    i64 in 0..NODES k = node_next[b];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or failed) { break; }
+        if (sort_of(k) == K_LBRACKET) {
+            if (dims < 999) { dims = dims + 1; }
+        } else if (sort_of(k) == K_STAR or sort_of(k) == K_PTR or sort_of(k) == K_FN) {
+            not_yet(k, "pointers and functions as values");
+        }
+        k = node_next[k];
+    }
+    // The last length is the innermost one.
+    for (i64 d = 999; d >= 1; d--) {
+        if (d <= dims and not failed) {
+            i64 in 0..1000 seen = 0;
+            k = node_next[b];
+            for (i64 i = 0; i < NODES; i++) {
+                if (k == 0) { break; }
+                if (sort_of(k) == K_LBRACKET and seen < 999) {
+                    seen = seen + 1;
+                    if (seen == d) { break; }
+                }
+                k = node_next[k];
+            }
+            i64 in 0..NODES e = node_next[k];
+            if (sort_of(e) == K_RBRACKET) {
+                if (not open or d != 1) { complain(k, "an array's length can be left out only in a read or edit parameter"); }
+                t = array_type(t, 0, true);
+            } else {
+                i64 in LOW..HIGH count = constant(e);
+                if (count >= 1 and count < LONG) {
+                    t = array_type(t, count, false);
+                } else {
+                    complain(e, "an array's length is from 1 to a billion");
+                }
+            }
+        }
+    }
+    ret t;
+}

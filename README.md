@@ -1,6 +1,6 @@
 <h1><img src="docs/logo/fahr.svg" alt="Fahr" height="64"></h1>
 
-**Status: designed. The language is decided but for a few questions, its meaning in HOL4 is begun, and the compiler reads it, but does not compile yet.**
+**Status: designed. The language is decided but for a few questions, its meaning in HOL4 is begun, and the compiler reads it and checks its names and types, but does not compile yet.**
 
 Fahr is the language planned above [nanoFahr](https://github.com/PUtils/nanoFahr), a sandboxed VM proved in HOL4, and above
 [microFahr](https://github.com/PUtils/microFahr), its first thin slice. A Fahr program runs inside nanoFahr's sandbox, so a bug in

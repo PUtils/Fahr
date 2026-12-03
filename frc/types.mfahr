@@ -1,0 +1,290 @@
+// Types, and the names a program declares.
+
+// ---- The tree ----
+
+bool is_rule(i64 in 0..NODES n, i64 in 0..256 rule) {
+    ret node_rule[n] == rule + 1;
+}
+
+// A token's kind, and 0 for a rule.
+i64 in 0..KINDS sort_of(i64 in 0..NODES n) {
+    if (n == 0 or node_rule[n] != 0) { ret 0; }
+    ret tok_kind[node_tok[n]];
+}
+
+// A part of a rule, the first being 0, and 0 if there is none.
+i64 in 0..NODES kid(i64 in 0..NODES n, i64 in 0..4000 which) {
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < 4000; i++) {
+        if (k == 0 or i >= which) { ret k; }
+        k = node_next[k];
+    }
+    ret k;
+}
+
+i64 in 0..NODES last_kid(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (node_next[k] == 0) { ret k; }
+        k = node_next[k];
+    }
+    ret k;
+}
+
+i64 in 0..NAMES name_at_node(i64 in 0..NODES n) {
+    ret tok_name[node_tok[n]];
+}
+
+// Starts a message about part n. It is false if something was already wrong.
+bool wrong(i64 in 0..NODES n) {
+    ret error_at(tok_use[node_tok[n]]);
+}
+
+void complain(i64 in 0..NODES n, read u8[] text) {
+    if (wrong(n)) {
+        say(text);
+        put('\n');
+    }
+}
+
+// Something that is Fahr, and that frc does not compile yet.
+void not_yet(i64 in 0..NODES n, read u8[] what) {
+    if (wrong(n)) {
+        say("frc cannot compile this yet: ");
+        say(what);
+        put('\n');
+    }
+}
+
+// ---- Types ----
+
+i64 in 0..TYPES make_type(u8 form, i64 in 0..8 width, i64 in 0..7 mode, bool ranged, i64 in LOW..HIGH from, i64 in LOW..HIGH to, i64 in 0..TYPES elem, i64 in 0..LONG count, bool open, i64 in 0..SYMS strukt) {
+    for (i64 t = 1; t < TYPES; t++) {
+        if (t > types) { break; }
+        if (ty_form[t] == form and ty_int[t] == width and ty_mode[t] == mode and ty_elem[t] == elem and ty_len[t] == count and ty_struct[t] == strukt) {
+            bool same = ty_from[t] == from and ty_to[t] == to;
+            if (ty_ranged[t] != ranged or ty_open[t] != open) { same = false; }
+            if (same) { ret t; }
+        }
+    }
+    if (types >= TYPES - 1) {
+        too_big("too many types");
+        ret 0;
+    }
+    types = types + 1;
+    i64 in 0..TYPES t = types;
+    ty_form[t] = form;
+    ty_int[t] = width;
+    ty_mode[t] = mode;
+    ty_ranged[t] = ranged;
+    ty_from[t] = from;
+    ty_to[t] = to;
+    ty_elem[t] = elem;
+    ty_len[t] = count;
+    ty_open[t] = open;
+    ty_struct[t] = strukt;
+    ret t;
+}
+
+i64 in 0..TYPES plain_type(u8 form) {
+    ret make_type(form, 0, M_NONE, false, 0, 0, 0, 0, false, 0);
+}
+
+i64 in 0..TYPES int_type(i64 in 0..8 width, i64 in 0..7 mode) {
+    ret make_type(F_INT, width, mode, false, 0, 0, 0, 0, false, 0);
+}
+
+i64 in 0..TYPES array_type(i64 in 0..TYPES elem, i64 in 0..LONG count, bool open) {
+    ret make_type(F_ARRAY, 0, M_NONE, false, 0, 0, elem, count, open, 0);
+}
+
+void make_types() {
+    t_bool = plain_type(F_BOOL);
+    t_void = plain_type(F_VOID);
+    t_number = plain_type(F_NUMBER);
+    t_text = plain_type(F_TEXT);
+    t_undefined = plain_type(F_UNDEFINED);
+    t_skip = plain_type(F_SKIP);
+    t_i64 = int_type(3, M_PANIC);
+}
+
+void say_value(i64 in LOW..HIGH v) {
+    i64 in 0..2305843009213693953 left = 0;
+    u8[20] digits = 0;
+    bool started = false;
+    if (v < 0) {
+        put('-');
+        left = 0 - v;
+    } else {
+        left = v;
+    }
+    for (i64 i = 19; i >= 0; i--) {
+        digits[i] = (48 + left % 10) as u8;
+        left = left / 10;
+    }
+    for (i64 i = 0; i < 20; i++) {
+        if (digits[i] != '0' or i == 19) { started = true; }
+        if (started) { put(digits[i]); }
+    }
+}
+
+void say_mode(i64 in 0..7 m) {
+    if (m == M_MODULO) { say("modulo "); }
+    if (m == M_CLAMP) { say("clamp "); }
+    if (m == M_PANIC) { say("panic "); }
+    if (m == M_ASSERTIVE) { say("assertive "); }
+    if (m == M_WASSERTIVE) { say("wassertive "); }
+}
+
+void say_int(i64 in 0..8 width) {
+    if (width < 4) { put('i'); } else { put('u'); }
+    if (width == 0 or width == 4) { put('8'); }
+    if (width == 1 or width == 5) { say("16"); }
+    if (width == 2 or width == 6) { say("32"); }
+    if (width == 3 or width == 7) { say("64"); }
+}
+
+void say_type(i64 in 0..TYPES type) {
+    i64 in 0..TYPES t = type;
+    // An array's elements come first, and then its lengths, from the outside in.
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        t = ty_elem[t];
+    }
+    u8 f = ty_form[t];
+    if (f == F_INT) {
+        say_mode(ty_mode[t]);
+        say_int(ty_int[t]);
+        if (ty_ranged[t]) {
+            say(" in ");
+            say_value(ty_from[t]);
+            say("..");
+            say_value(ty_to[t]);
+        }
+    }
+    if (f == F_BOOL) { say("bool"); }
+    if (f == F_VOID) { say("void"); }
+    if (f == F_STRUCT) { say_name(sym_name[ty_struct[t]]); }
+    if (f == F_NUMBER) { say("a number"); }
+    if (f == F_TEXT) { say("text"); }
+    if (f == F_UNDEFINED) { say("Undefined"); }
+    t = type;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { ret; }
+        put('[');
+        if (not ty_open[t]) { say_value(ty_len[t]); }
+        put(']');
+        t = ty_elem[t];
+    }
+}
+
+// Which of the eight integer types the token is. The other widths are for later.
+bool which_int(i64 in 0..NODES n, edit i64 in 0..8 width) {
+    i64 in 0..SRC1 a = tok_at[node_tok[n]];
+    i64 in 0..SRC1 b = tok_end[node_tok[n]];
+    i64 in 0..5 first = 0;
+    if (a >= SRC - 4) { ret false; }
+    if (src[a] == 'u') { first = 4; }
+    i64 count = b - a;
+    if (count == 2 and src[a + 1] == '8') { width = first; ret true; }
+    if (count == 3 and src[a + 1] == '1' and src[a + 2] == '6') { width = first + 1; ret true; }
+    if (count == 3 and src[a + 1] == '3') { width = first + 2; ret true; }
+    if (count == 3 and src[a + 1] == '6') { width = first + 3; ret true; }
+    not_yet(n, "only i8 to i64 and u8 to u64 so far");
+    ret false;
+}
+
+i64 in 0..7 mode_of(i64 in 0..KINDS k) {
+    if (k == K_MODULO) { ret M_MODULO; }
+    if (k == K_CLAMP) { ret M_CLAMP; }
+    if (k == K_PANIC) { ret M_PANIC; }
+    if (k == K_ASSERTIVE) { ret M_ASSERTIVE; }
+    if (k == K_WASSERTIVE) { ret M_WASSERTIVE; }
+    ret M_NONE;
+}
+
+// The smallest number an integer type holds, and the first one that is too large. Those of the 64-bit types are as far as frc counts.
+i64 in LOW..HIGH smallest(i64 in 0..8 width) {
+    if (width == 0) { ret -128; }
+    if (width == 1) { ret -32768; }
+    if (width == 2) { ret -2147483648; }
+    if (width == 3) { ret LOW; }
+    ret 0;
+}
+
+i64 in LOW..HIGH too_large(i64 in 0..8 width) {
+    if (width == 0) { ret 128; }
+    if (width == 1) { ret 32768; }
+    if (width == 2) { ret 2147483648; }
+    if (width == 4) { ret 256; }
+    if (width == 5) { ret 65536; }
+    if (width == 6) { ret 4294967296; }
+    ret HIGH - 1;
+}
+
+// A type without its range, as arithmetic on it has it. A range with no mode is proved where it is written, and in between it is panic.
+i64 in 0..TYPES without_range(i64 in 0..TYPES t) {
+    if (ty_form[t] != F_INT or not ty_ranged[t]) { ret t; }
+    if (ty_mode[t] == M_NONE) { ret int_type(ty_int[t], M_PANIC); }
+    ret int_type(ty_int[t], ty_mode[t]);
+}
+
+// ---- Names ----
+
+bool name_free(i64 in 0..NODES n) {
+    i64 in 0..NAMES name = name_at_node(n);
+    if (name_sym[name] == 0) { ret true; }
+    if (wrong(n)) {
+        say("this name is already taken: ");
+        say_name(name);
+        put('\n');
+    }
+    ret false;
+}
+
+i64 in 0..SYMS declare(i64 in 0..NODES n, u8 what, i64 in 0..TYPES type, i64 in 0..NODES node) {
+    if (not name_free(n)) { ret 0; }
+    if (syms >= SYMS - 1) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS s = syms;
+    sym_kind[s] = what;
+    sym_name[s] = name_at_node(n);
+    sym_type[s] = type;
+    sym_node[s] = node;
+    sym_pass[s] = P_COPY;
+    name_sym[name_at_node(n)] = s;
+    ret s;
+}
+
+// Forgets the names declared since there were mark symbols.
+void leave_scope(i64 in 0..SYMS mark) {
+    i64 in 0..SYMS s = syms;
+    while (s > mark) {
+        name_sym[sym_name[s]] = 0;
+        if (s > 0) { s = s - 1; }
+    }
+}
+
+void add_part(i64 in 0..SYMS s, i64 in 0..NODES n, i64 in 0..TYPES type, u8 pass) {
+    i64 in 0..NAMES name = name_at_node(n);
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= parts) { break; }
+        if (i >= sym_first[s] and part_name[i] == name) {
+            complain(n, "this name is already taken here");
+            ret;
+        }
+    }
+    i64 in 0..PARTS count = sym_count[s];
+    if (parts >= PARTS - 1 or count >= PARTS - 1) {
+        too_big("too many parameters and fields");
+        ret;
+    }
+    part_name[parts] = name;
+    part_type[parts] = type;
+    part_pass[parts] = pass;
+    parts = parts + 1;
+    sym_count[s] = count + 1;
+}

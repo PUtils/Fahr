@@ -1,6 +1,6 @@
 <h1><img src="logo/fahr-mark.svg" alt="" height="32"> Fahr</h1>
 
-**Status: designed, 2026-12-03. [The compiler](../frc/README.md) reads Fahr, and does not compile it yet.** This page is what is decided about Fahr: its syntax, what it means, its library and its tools. The shape of a
+**Status: designed, 2026-12-03. [The compiler](../frc/README.md) reads Fahr and checks its names and types, and does not compile it yet.** This page is what is decided about Fahr: its syntax, what it means, its library and its tools. The shape of a
 program is in [the grammar](grammar.md), and [the core's meaning](../hol) is being defined in HOL4. A few questions are [still open](#what-is-still-open).
 
 Links to nanoFahr go to its `main` branch. Links to microFahr's proof work go to its `pr1nted/prover-in-mfc` branch, where it is.

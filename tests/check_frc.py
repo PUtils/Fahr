@@ -17,13 +17,16 @@ ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "exprs", "stmts", "hol", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
 def build():
     subprocess.run([sys.executable, os.path.join(ROOT, "frc", "tables.py"), "--check"], check=True)
     os.makedirs(os.path.dirname(FRC), exist_ok=True)
+    if os.path.exists(FRC):
+        # macOS stops a program whose file was written over.
+        os.remove(FRC)
     subprocess.run([MFC] + [os.path.join(ROOT, "frc", f + ".mfahr") for f in FILES] + ["-o", FRC], check=True)
 
 
@@ -53,6 +56,40 @@ TOLD = {"ngc void f() { i64 x = 3; }": "1:16: error: this does not say what happ
         "ngc void f() {\n  if (a) b = 1;\n}": "2:10: error: expected { here, not b", "ngc void f() { x = 1 ": "expected ; here, not the end of the file", "ngc void f() { x = 'ab'; }": "not one character",
         "ngc void f() { x = \"ab; }": "no closing", "@A (1)\n@A (2)": "2:2: error: this label is already defined", "@A ()\n": "this label has no value",
         "@N (3 +)\nngc void f() {\n  x = N;\n}": "3:7: error: expected a value here, not )"}
+
+
+# Wrong names and types: the source, and a part of what is said. $ stands for a function's start, ngc void f() {
+WRONG = {
+    "$ x = 1; }": "1:16: error: this name is not declared: x", "$ panic i64 a = b; }": "not declared: b", "$ g(); }": "1:16: error: this function is not declared: g",
+    "$ panic i64 a = 1; panic i64 a = 2; }": "1:43: error: this name is already taken: a", "$ panic i64 f = 1; }": "already taken: f",
+    "global { ngc bool g; } $ bool g = true; }": "already taken: g", "$ { panic i64 a = 1; } a = 2; }": "not declared: a", "$ for (panic i64 i = 0; i < 3; i++) { } i = 1; }": "not declared: i",
+    "ngc void g(panic i64 a, bool a) { }": "already taken here", "struct P { bool a; bool a; }": "already taken here", "struct P { P p; }": "this type is not declared above here",
+    "$ P p = 0; } struct P { bool a; }": "", "ngc P g() { P p = 0; ret p; } struct P { bool a; }": "this type is not declared above here",
+    "$ panic i64 a = true; }": "this is bool, and goes to panic i64", "$ bool a = 1; }": "this is a number, and goes to bool", "$ panic i64 a = 1; panic i32 b = a; }": "this is panic i64, and goes to panic i32. Cast it with as",
+    "$ panic i64 a = 1; panic u8 b = 2; bool c = a < b; }": "these two do not go together: panic i64 and panic u8. Cast one with as", "$ panic i64 a = 1; if (a) { } }": "a condition is a bool, and this is panic i64",
+    "$ if (1) { } }": "a condition is a bool, and this is a number", "$ bool a = true + 1; }": "this has to be an integer, and is bool", "$ bool a = not 1; }": "this has to be a bool, and is a number", "$ bool a = 1 and true; }": "this has to be a bool, and is a number",
+    "$ panic u8 a = 256; }": "this number does not fit in panic u8", "$ panic i8 a = -128; }": "does not fit in panic i8", "$ modulo i8 a = -128; }": "", "$ modulo u8 a = 256; }": "does not fit in modulo u8", "$ panic u8 a = -1; }": "does not fit",
+    "$ i64 in 0..10 a = 10; }": "does not fit in i64 in 0..10", "$ i64 in 0..10 a = 9; a = a + 100; }": "", "$ panic i64 a = 9223372036854775808; }": "does not fit in panic i64", "$ modulo u64 a = 18446744073709551615; }": "",
+    "$ modulo u64 a = 18446744073709551616; }": "does not fit in 64 bits", "$ panic u8 a = 1; a = a + 300; }": "1:40: error: this number does not fit in panic u8", "$ panic i64 a = 5 / 0; }": "this divides by zero",
+    "$ clamp i16 a = 1; modulo i16 b = 2; bool c = a + b > 0; }": "these have different overflow modes, and nothing says which one to use", "$ clamp i16 a = 1; modulo i16 b = 2; panic i16 c = a + b; }": "",
+    "$ clamp i16 a = 1; modulo i16 b = 2; bool c = a < b; }": "different overflow modes", "$ clamp i16 a = 1; modulo i16 b = 2; panic u8[9] x = 0; x[a + b] = 1; }": "different overflow modes",
+    "$ clamp i16 a = 1; modulo i16 b = 2; panic i64 c = (a + b) as i64; }": "different overflow modes", "$ i64 in 5..5 a = 5; }": "this range is empty", "$ panic u8 in 0..300 a = 5; }": "this range does not fit in its type",
+    "$ panic i64 n = 3; panic u8[n] a = 0; }": "this has to be a number known when the program is compiled", "$ panic u8[0] a = 0; }": "an array's length is from 1", "$ panic u8[] a = 0; }": "length can be left out only", "@N (2)\n$ panic u8[N * N - 1] a = 0; a[2] = 1; }": "",
+    "@N (2)\n$ panic u8[N * N - 1] a = 0; a[3] = 1; }": "this is outside the array, whose length is 3", "$ panic u8[3] a = 0; a[true] = 1; }": "this has to be an integer, and is bool", "$ panic u8 a = 0; a[0] = 1; }": "only an array has elements, and this is panic u8",
+    "$ i64 in 1..5[3] a = 0; }": "this cannot be cleared: a range in it leaves 0 out", "global { ngc i64 in 1..5 a; }": "this range leaves 0 out", "global { ngc i64 in 1..5 a = 1; }": "", "global { ngc panic i64 a = 1; ngc panic i64 b = a; }": "a global starts as a constant",
+    "struct P { bool a; } $ P p = 0; p.b = true; }": "P has no b", "struct P { bool a; } $ P p = 0; p.a = 3; }": "this is a number, and goes to bool", "struct P { bool a; } struct Q { bool a; } $ P p = 0; Q q = p; }": "this is P, and goes to Q",
+    "struct P { i64 in 2..3 a; } $ P p = 0; }": "leaves 0 out", "$ panic u8[3] a = 0; panic u8[4] b = a; }": "this is panic u8[3], and goes to panic u8[4]", "$ ret 1; }": "this function is void", "ngc panic i64 g() { ret; }": "so ret needs a value",
+    "ngc panic i64 g() { ret true; }": "this is bool, and goes to panic i64", "ngc panic i64 g(panic i64 a) { ret if (a) 1 else 2; }": "a condition is a bool", "ngc clamp i64 g() { unbound ret if (true) 1; }": "this can give Undefined",
+    "$ panic u8 a = true ? 1 : 2; }": "", "$ panic u8 a = true ? 1 : 300; }": "1:40: error: this number does not fit in panic u8", "$ panic u8 a = (true ? 1 : true ? 300 : 2); }": "does not fit in panic u8", "$ bool a = true ? 1 : 2; }": "this is a number, and goes to bool",
+    "$ break; }": "this is not inside a loop", "$ while (true) { break a; } }": "no loop around this has that name", "$ a: while (true) { } while (true) { break a; } }": "no loop around this has that name", "$ a: while (true) { a: while (true) { } } }": "already taken: a",
+    "$ while (true) { if (true) { continue; } } }": "", "$ panic u8 a = 1 else { ret; }; }": "panic u8 is never Undefined", "$ panic i64 a = 1 skip; }": "which this function's type does not have", "ngc panic i64 g() { panic i64 a = 1 skip; ret a; }": "",
+    "ngc void g(panic i64 a) { } $ g(); }": "g takes 1 argument, and is given 0", "ngc void g(panic i64 a) { } $ g(true); }": "this is bool, and goes to panic i64", "ngc void g(panic i64 a) { } $ panic i64 x = g(1); }": "this is void, and goes to panic i64",
+    "ngc void g(edit panic i64 a) { } $ g(1); }": "only a variable, or part of one, can be lent", "ngc void g(edit panic i64 a) { } $ clamp i64 x = 1; g(x); }": "this is clamp i64, and is lent as panic i64", "ngc void g(read panic i64 a) { } $ clamp i64 x = 1; g(x); }": "",
+    "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
+    "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
+    "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
+    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: only integers, bool", "enum E { a }": "frc cannot compile this yet: only structs", "$ panic i128 a = 1; }": "frc cannot compile this yet: only i8 to i64",
+}
 
 
 class Tree:
@@ -217,8 +254,12 @@ def main():
     fixed = len(cases)
     cases += made_up(rules, count, random.Random(seed))
     bad, refusals = [], 0
+    for code, part in WRONG.items():
+        status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
+        if status != int(part != "") or part not in out or part and (not out.startswith("a.fahr:") or out.count("\n") != 1):
+            bad.append(f"{code!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
     for code, part in TOLD.items():
-        status, out = run("check", "a.fahr", code + "\n")
+        status, out = run("read", "a.fahr", code + "\n")
         if status != 1 or part not in out or not out.startswith("a.fahr:") or out.count("\n") != 1:
             bad.append(f"{code!r}: should say {part!r}, and gives {status} and {out!r}")
     for k, (name, kind, code) in enumerate(cases):
@@ -243,7 +284,7 @@ def main():
             bad.append(f"{where}: part {d} of the tree differs: frc has {a[d - 3:d + 3]}, and the grammar {b[d - 3:d + 3]}")
     if bad:
         sys.exit("\n".join(bad[:10] + [f"{len(bad)} of {len(cases)} are wrong"]))
-    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are")
+    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types")
 
 
 if __name__ == "__main__":

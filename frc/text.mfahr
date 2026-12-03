@@ -78,6 +78,7 @@ void say_source(i64 in 0..SRC1 from, i64 in 0..SRC1 end) {
 bool error_at(i64 in 0..SRC1 at) {
     if (failed) { ret false; }
     failed = true;
+    out_len = 0;                        // what was being printed is not whole
     i64 in 1..(SRC + 2) line = 1;
     i64 in 0..SRC1 start = 0;
     bool more = true;

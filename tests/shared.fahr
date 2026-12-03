@@ -1,0 +1,161 @@
+// What Fahr and microFahr share, run by both: hol/programs.py compares what this prints.
+
+@SIDE (3)
+
+host void print(read panic u8[] text) = 1;
+
+struct Spot {
+    panic i64 x;
+    panic i8[2] small;
+    bool seen;
+}
+
+struct Pair {
+    Spot first;
+    Spot second;
+}
+
+global {
+    ngc modulo u32 seed = 0xFFFF_FFF0;
+    ngc panic i64[SIDE][SIDE + 1] grid;
+    ngc Pair both;
+    ngc bool done;
+    ngc i64 in 0..10 digit = 7;
+}
+
+// Prints a number and a space.
+ngc void show(panic i64 n) {
+    panic u8[21] text = 0;
+    panic u8[1] one = 0;
+    if (n is Undefined) {
+        print("Undefined ");
+        ret;
+    }
+    panic i64 left = n;
+    if (n < 0) { print("-"); left = -n; }
+    for (panic i64 i = 20; i >= 0; i--) {
+        panic i64 l = left else { ret; };
+        if (l >= 0) {
+            text[i] = (48 + l % 10) as modulo u8;
+            left = l / 10;
+        }
+    }
+    bool started = false;
+    for (panic i64 i = 0; i < 21; i++) {
+        if (text[i] != '0' or i == 20) { started = true; }
+        if (started) { one[0] = text[i]; print(one); }
+    }
+    print(" ");
+}
+
+ngc panic i64 twice(panic i64 n) { ret n * 2; }
+
+// Gives Undefined back if it gets one.
+ngc panic i64 next(panic i64 n) {
+    panic i64 m = n skip;
+    if (m > 5) { ret m - 5; }
+    ret m + 1;
+}
+
+ngc void mark(edit Spot s, read panic i64[] row, panic i8 by) {
+    panic i64 i = 1;
+    if (i in 0..row.len) { s.x = s.x + row[i] + row.len; }
+    s.small[1] = s.small[0] + by;
+    s.seen = not s.seen;
+}
+
+ngc void count(edit panic i64[SIDE + 1] row) {
+    for (panic i64 i = 0; i < row.len; i++) { row[i] = row[i] + i * i; }
+}
+
+ngc modulo u32 random() {
+    seed = seed * 5 + 3;
+    ret seed;
+}
+
+ngc panic i64 or_five(panic i64 n) {
+    panic i64 known = n else { ret 5; };
+    ret known + 1;
+}
+
+// Leaves the loop, and goes on with it, from inside an if.
+ngc panic i64 loops() {
+    panic i64 n = 0;
+    for (panic i64 i = 0; i < 10; i++) {
+        if (i == 2) { continue; }
+        if (i == 7) { break; }
+        for (panic i64 j = 3; j >= 1; j--) {
+            if (j == 2) { continue; }
+            n = n + i * j;
+        }
+    }
+    bool go = true;
+    while (go) {
+        n = n + 1;
+        panic i64 m = n else { ret -1; };
+        if (m > 100) { go = false; } else if (m == 50) { n = 99; } else { n = m + 1; }
+    }
+    ret n;
+}
+
+ngc i64 in 0..10 last_digit(panic i64 n) {
+    if (n is Undefined) { ret 0; }
+    if (n in 0..1000) { ret n % 10; }
+    ret 9;
+}
+
+ngc void numbers() {
+    panic i64 a = -7;
+    panic i64 b = 2;
+    show(7 / 2); show(-7 / 2); show(a / 2); show(a % 2); show(a * b - b + 1); show((a + b) * (a - b));
+    show(-a); show('\n'); show(0x1f); show(10 - 3 - 2); show(100 / 10 / 5); show(2 + 3 * 4);
+    panic i8 s = 127;
+    show(s as i64); s++;
+    show(s as i64);
+    panic i64 big = 9223372036854775807;
+    big = big + 1;
+    show(big); show(next(big)); show(next(3)); show(next(9)); show(or_five(big)); show(or_five(8));
+    show((300 as modulo u8) as i64);
+    show(random() as i64); show(random() as i64);
+    modulo u8 low = 250;
+    low = low + 10;
+    show(low as i64);
+    panic i32 wide = 70000;
+    show((wide as i16) as i64);
+    show((wide as modulo u16) as i64);
+    show(last_digit(123)); show(last_digit(5000)); show(last_digit(big));
+    show(digit);
+    digit = 3;
+    show(digit + 1);
+}
+
+ngc void places() {
+    Spot alone = 0;
+    Pair two = both;
+    alone.x = 5;
+    alone.small[0] = -3;
+    two.second = alone;
+    two.second.small[1] = 9;
+    show(alone.small[1] as i64); show(two.second.small[1] as i64); show(two.first.x);
+    count(grid[1]); count(grid[1]); count(grid[2]);
+    mark(both.second, grid[1], 4);
+    mark(both.second, grid[2], 4);
+    show(both.second.x); show(both.second.small[1] as i64);
+    if (both.second.seen or done) { print("seen "); }
+    if (not both.first.seen and grid[1][1] is Undefined or 3 > 2) { print("not "); }
+    for (panic i64 y = 0; y < SIDE; y++) {
+        for (panic i64 x = 0; x < SIDE + 1; x++) { show(grid[y][x]); }
+    }
+    grid = 0;
+    show(grid[2][3]);
+    two = 0;
+    show(two.second.x);
+    print("a\tb\"c\\ ");
+}
+
+ngc panic i64 main() {
+    numbers();
+    places();
+    show(loops());
+    ret 7;
+}

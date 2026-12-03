@@ -1,0 +1,513 @@
+// What a program declares, and the statements of its functions.
+
+@W_PLAIN (0)        // what is open is only a list of statements
+@W_SCOPE (1)        // the names declared in it end with it
+@W_LOOP (2)         // the same, and break and continue are for it
+
+// Whether = 0 can clear this type: a range inside it has to have 0 in it.
+bool clears(i64 in 0..TYPES type) {
+    i64 in 0..TYPES t = type;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        t = ty_elem[t];
+    }
+    if (ty_form[t] == F_STRUCT) { ret sym_clear[ty_struct[t]]; }
+    if (ty_form[t] == F_INT and ty_ranged[t]) { ret ty_from[t] <= 0 and ty_to[t] > 0; }
+    ret true;
+}
+
+bool no_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (t != t_void) { ret false; }
+    complain(n, "void is only for a function that gives nothing back");
+    ret true;
+}
+
+// ---- Declarations ----
+
+void read_struct(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    if (sort_of(k) != K_STRUCT) { k = node_next[k]; }
+    k = node_next[k];
+    i64 in 0..SYMS s = declare(k, S_STRUCT, 0, n);
+    if (s == 0) { ret; }
+    k = node_next[k];
+    if (sort_of(k) != K_LBRACE) {
+        not_yet(k, "generic structs");
+        ret;
+    }
+    k = node_next[k];
+    sym_first[s] = parts;
+    sym_count[s] = 0;
+    sym_clear[s] = true;
+    name_sym[sym_name[s]] = 0;
+    for (i64 i = 0; i < NODES; i++) {
+        if (failed or sort_of(k) == K_RBRACE) { break; }
+        i64 in 0..TYPES t = read_type(k, false);
+        if (failed or no_value(k, t)) { ret; }
+        k = node_next[k];
+        add_part(s, k, t, P_COPY);
+        if (not clears(t)) { sym_clear[s] = false; }
+        k = node_next[node_next[k]];
+    }
+    name_sym[sym_name[s]] = s;
+}
+
+void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
+    i64 in 0..NODES k = params;
+    if (is_rule(params, R_PARAMS)) { k = node_child[params]; }
+    sym_first[s] = parts;
+    sym_count[s] = 0;
+    for (i64 i = 0; i < NODES; i++) {
+        if (failed or k == 0) { ret; }
+        if (is_rule(k, R_PARAM)) {
+            i64 in 0..NODES p = node_child[k];
+            u8 pass = P_COPY;
+            if (sort_of(p) == K_READ) { pass = P_READ; }
+            if (sort_of(p) == K_EDIT) { pass = P_EDIT; }
+            if (pass != P_COPY) { p = node_next[p]; }
+            if (node_next[p] == 0 or node_next[node_next[p]] != 0) {
+                not_yet(k, "many, and self");
+                ret;
+            }
+            i64 in 0..TYPES t = read_type(p, pass != P_COPY);
+            if (failed or no_value(p, t)) { ret; }
+            add_part(s, node_next[p], t, pass);
+        } else if (sort_of(k) == K_RPAREN) {
+            ret;
+        } else if (sort_of(k) != K_COMMA) {
+            not_yet(k, "this kind of parameter");
+        }
+        if (k == params) { ret; }
+        k = node_next[k];
+    }
+}
+
+void read_globals(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_next[node_next[node_child[n]]];
+    for (i64 i = 0; i < NODES; i++) {
+        if (failed or sort_of(k) == K_RBRACE) { ret; }
+        k = node_next[k];
+        i64 in 0..TYPES t = read_type(k, false);
+        if (failed or no_value(k, t)) { ret; }
+        k = node_next[k];
+        i64 in 0..NODES name = k;
+        i64 in 0..NODES first = 0;
+        k = node_next[k];
+        if (sort_of(k) == K_EQUALS) {
+            first = node_next[k];
+            k = node_next[first];
+            type_expression(first);
+            send(first, t);
+            if (failed) { ret; }
+            bool constant_value = node_type[first] == t_number or sort_of(first) == K_TRUE or sort_of(first) == K_FALSE;
+            if (not constant_value) { complain(first, "a global starts as a constant"); }
+        } else if (not clears(t)) {
+            complain(name, "a global with no first value starts as 0, and this range leaves 0 out");
+        }
+        i64 in 0..SYMS s = declare(name, S_GLOBAL, t, first);
+        if (s == 0) { ret; }
+        k = node_next[k];
+    }
+}
+
+void read_host(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_next[node_child[n]];
+    i64 in 0..TYPES t = read_type(k, false);
+    if (failed) { ret; }
+    k = node_next[k];
+    i64 in 0..SYMS s = declare(k, S_HOST, t, n);
+    if (s == 0) { ret; }
+    k = node_next[node_next[k]];
+    if (sort_of(k) != K_RPAREN) { read_params(s, k); } else { sym_first[s] = parts; }
+    i64 in 0..NODES number = last_kid(n);
+    // The last part is the ; and the number is before its = sign.
+    k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (node_next[k] == number or k == 0) { break; }
+        k = node_next[k];
+    }
+    if (sort_of(k) != K_INT) {
+        not_yet(k, "host calls with a name of their own");
+        ret;
+    }
+    type_expression(k);
+    sym_node[s] = k;
+    for (i64 i = 1; i < SYMS; i++) {
+        if (i >= s) { break; }
+        if (sym_kind[i] == S_HOST and node_value[sym_node[i]] == node_value[k]) { complain(k, "this capability already has a name"); }
+    }
+    i64 in 0..PARTS from = sym_first[s];
+    for (i64 p = 0; p < PARTS; p++) {
+        if (p >= parts) { ret; }
+        if (p >= from and ty_ranged[part_type[p]]) { complain(n, "a host cannot keep a range, so its parameters have none"); }
+    }
+}
+
+// A function's name, parameters and result. Its body is read once every function is known.
+void read_header(i64 in 0..NODES n) {
+    i64 in 0..NODES h = node_child[n];
+    if (not is_rule(h, R_HEADER)) {
+        not_yet(n, "parameters with their types after the parentheses");
+        ret;
+    }
+    i64 in 0..NODES k = node_child[h];
+    if (is_rule(k, R_WORDS)) {
+        i64 in 0..NODES w = node_child[k];
+        for (i64 i = 0; i < NODES; i++) {
+            if (w == 0) { break; }
+            i64 in 0..KINDS word = sort_of(w);
+            if (word != K_GC and word != K_NGC and word != K_RECURSIVE and word != K_UNBOUND) { not_yet(w, "this word in front of a function"); }
+            w = node_next[w];
+        }
+    }
+    k = node_next[k];
+    i64 in 0..TYPES t = read_type(k, false);
+    if (failed) { ret; }
+    k = node_next[k];
+    i64 in 0..SYMS s = declare(k, S_FUNCTION, t, n);
+    if (s == 0) { ret; }
+    k = node_next[k];
+    if (sort_of(k) != K_LPAREN) {
+        not_yet(k, "generic functions");
+        ret;
+    }
+    k = node_next[k];
+    if (sort_of(k) != K_RPAREN) { read_params(s, k); } else { sym_first[s] = parts; }
+}
+
+// ---- Statements ----
+
+void open_up(i64 in 0..NODES after, u8 what, i64 in 0..SYMS mark) {
+    if (deep >= DEEP - 1) {
+        too_big("statements too deep inside each other");
+        ret;
+    }
+    deep = deep + 1;
+    open_after[deep] = after;
+    open_kind[deep] = what;
+    open_mark[deep] = mark;
+}
+
+void check_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    type_expression(n);
+    send(n, t);
+    if (not failed and node_type[n] == t_number and not clears(t) and (ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT)) {
+        complain(n, "this cannot be cleared: a range in it leaves 0 out");
+    }
+}
+
+// What is done if a value is Undefined. A block is entered like any other.
+i64 in 0..NODES check_handler(i64 in 0..NODES h, i64 in 0..TYPES t) {
+    if (h == 0) { ret 0; }
+    if (ty_form[t] != F_INT or ty_int[t] > 3 or ty_ranged[t] or ty_mode[t] != M_PANIC) {
+        if (wrong(h)) {
+            say_type(t);
+            say(" is never Undefined, so this does nothing\n");
+        }
+        ret 0;
+    }
+    if (sort_of(h) == K_SKIP) {
+        i64 in 0..TYPES r = sym_type[fn];
+        if (ty_form[r] != F_INT or ty_int[r] > 3 or ty_ranged[r] or ty_mode[r] != M_PANIC) { complain(h, "skip gives Undefined back, which this function's type does not have"); }
+        ret 0;
+    }
+    ret last_kid(h);
+}
+
+i64 in 0..SYMS declare_local(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    i64 in 0..SYMS s = declare(n, S_LOCAL, t, n);
+    node_sym[n] = s;
+    ret s;
+}
+
+// T x = value handler. Gives the handler's block, if there is one.
+i64 in 0..NODES check_declaration(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    i64 in 0..TYPES t = read_type(k, false);
+    if (failed or no_value(k, t)) { ret 0; }
+    node_over[n] = t;
+    i64 in 0..NODES name = node_next[k];
+    i64 in 0..NODES value = node_next[node_next[name]];
+    if (value != 0) {
+        check_value(value, t);
+        if (failed) { ret 0; }
+    }
+    i64 in 0..SYMS s = declare_local(name, t);
+    if (s == 0) { ret 0; }
+    ret check_handler(node_next[value], t);
+}
+
+// The type of a place that is written to.
+i64 in 0..TYPES check_target(i64 in 0..NODES n) {
+    if (is_rule(n, R_TARGET)) {
+        not_yet(n, "pointers");
+        ret 0;
+    }
+    i64 in 0..TYPES t = type_expression(n);
+    if (failed) { ret 0; }
+    send(n, t);
+    i64 in 0..SYMS s = node_sym[n];
+    if (s == 0) {
+        complain(n, "this is not a variable");
+    } else if (sym_pass[s] == P_READ) {
+        complain(n, "this was lent to read, so it cannot be written");
+    }
+    ret t;
+}
+
+i64 in 0..NODES check_simple(i64 in 0..NODES n) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..NODES b = node_next[a];
+    if (sort_of(b) == K_EQUALS) {
+        i64 in 0..TYPES t = check_target(a);
+        i64 in 0..NODES value = node_next[b];
+        if (failed) { ret 0; }
+        check_value(value, t);
+        ret check_handler(node_next[value], t);
+    }
+    i64 in 0..NODES place = 0;
+    if (sort_of(a) == K_UP or sort_of(a) == K_DOWN) { place = b; }
+    if (sort_of(b) == K_UP or sort_of(b) == K_DOWN) { place = a; }
+    if (place == 0) {
+        not_yet(n, "this statement");
+        ret 0;
+    }
+    i64 in 0..TYPES t = check_target(place);
+    if (not failed and ty_form[t] != F_INT) { complain(place, "only an integer can be counted up or down"); }
+    ret 0;
+}
+
+void check_condition(i64 in 0..NODES n) {
+    type_expression(n);
+    if (failed) { ret; }
+    if (node_type[n] != t_bool) {
+        if (wrong(n)) {
+            say("a condition is a bool, and this is ");
+            say_type(node_type[n]);
+            put('\n');
+        }
+        ret;
+    }
+    send(n, t_bool);
+}
+
+void check_return(i64 in 0..NODES n) {
+    i64 in 0..TYPES t = sym_type[fn];
+    i64 in 0..NODES k = node_child[n];
+    if (sort_of(k) == K_UNBOUND) { k = node_next[k]; }
+    k = node_next[k];
+    if (sort_of(k) == K_SEMI) {
+        if (t != t_void) {
+            if (wrong(n)) {
+                say("this function gives back ");
+                say_type(t);
+                say(", so ret needs a value\n");
+            }
+        }
+        ret;
+    }
+    if (t == t_void) {
+        complain(k, "this function is void, so it gives nothing back");
+        ret;
+    }
+    if (is_rule(k, R_RETURN_IF)) {
+        i64 in 0..NODES p = node_child[k];
+        for (i64 i = 0; i < NODES; i++) {
+            if (p == 0 or failed) { break; }
+            if (sort_of(p) == K_LPAREN) {
+                p = node_next[p];
+                check_condition(p);
+                p = node_next[node_next[p]];
+                check_value(p, t);
+            }
+            p = node_next[p];
+        }
+        k = node_next[k];
+        if (sort_of(k) != K_ELSE) {
+            if (ty_form[t] != F_INT or ty_int[t] > 3 or ty_ranged[t] or ty_mode[t] != M_PANIC) { complain(n, "this can give Undefined, which this function's type does not have: add an else"); }
+            ret;
+        }
+        k = node_next[k];
+    }
+    if (not failed) { check_value(k, t); }
+}
+
+// break and continue
+void check_jump(i64 in 0..NODES n) {
+    i64 in 0..NODES name = node_next[node_child[n]];
+    if (sort_of(name) == K_SWITCH) {
+        not_yet(n, "switch");
+        ret;
+    }
+    if (sort_of(name) == K_NAME) {
+        i64 in 0..SYMS s = name_sym[name_at_node(name)];
+        bool found = false;
+        if (s != 0) { found = sym_kind[s] == S_LOOP; }
+        if (not found) { complain(name, "no loop around this has that name"); }
+        ret;
+    }
+    for (i64 i = 1; i < DEEP; i++) {
+        if (i <= deep and open_kind[i] == W_LOOP) { ret; }
+    }
+    complain(n, "this is not inside a loop");
+}
+
+// The statement at n. Gives the statement to go on with, and opens what is inside this one.
+i64 in 0..NODES check_statement(i64 in 0..NODES n) {
+    i64 in 0..NODES after = node_next[n];
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..SYMS mark = syms;
+    if (loop_name != 0 and not is_rule(n, R_WHILE) and not is_rule(n, R_FOR) and not is_rule(n, R_LOOP)) {
+        not_yet(loop_name, "labels that are not a loop's name");
+        ret 0;
+    }
+    if (is_rule(n, R_BLOCK)) {
+        open_up(after, W_SCOPE, mark);
+        ret node_next[first];
+    }
+    if (is_rule(n, R_IF)) {
+        i64 in 0..NODES cond = kid(n, 2);
+        i64 in 0..NODES then = kid(n, 4);
+        i64 in 0..NODES other = kid(n, 6);
+        check_condition(cond);
+        open_up(after, W_PLAIN, mark);
+        if (other != 0) { open_up(other, W_SCOPE, mark); } else { open_up(0, W_SCOPE, mark); }
+        ret node_next[node_child[then]];
+    }
+    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR)) {
+        i64 in 0..NODES l = n;
+        if (is_rule(n, R_LOOP)) { l = last_kid(n); }
+        open_up(after, W_LOOP, mark);
+        if (loop_name != 0) {
+            i64 in 0..SYMS s = declare(loop_name, S_LOOP, 0, loop_name);
+            node_sym[l] = s;
+            loop_name = 0;
+        }
+        if (is_rule(l, R_WHILE)) {
+            check_condition(kid(l, 2));
+        } else if (is_rule(l, R_FOR)) {
+            i64 in 0..NODES p = kid(l, 2);
+            if (is_rule(p, R_DECLARATION)) {
+                if (check_declaration(p) != 0) { not_yet(p, "else inside for"); }
+                p = node_next[p];
+            } else if (sort_of(p) != K_SEMI) {
+                if (check_part(p) != 0) { not_yet(p, "else inside for"); }
+                p = node_next[p];
+            }
+            p = node_next[p];
+            if (sort_of(p) != K_SEMI and not failed) {
+                check_condition(p);
+                p = node_next[p];
+            }
+            p = node_next[p];
+            if (sort_of(p) != K_RPAREN and not failed) {
+                if (check_part(p) != 0) { not_yet(p, "else inside for"); }
+            }
+        } else {
+            not_yet(l, "for over a list");
+        }
+        ret node_next[node_child[last_kid(l)]];
+    }
+    if (is_rule(n, R_RETURN)) {
+        check_return(n);
+        ret after;
+    }
+    if (not is_rule(n, R_STATEMENT)) {
+        not_yet(n, "this statement");
+        ret 0;
+    }
+    i64 in 0..KINDS k = sort_of(first);
+    if (k == K_NAME and sort_of(node_next[first]) == K_COLON) {
+        loop_name = first;
+        ret after;
+    }
+    if (k == K_BREAK or k == K_CONTINUE) {
+        check_jump(n);
+        ret after;
+    }
+    i64 in 0..NODES inside = 0;
+    if (is_rule(first, R_DECLARATION)) {
+        inside = check_declaration(first);
+    } else {
+        inside = check_part(first);
+    }
+    if (inside != 0) {
+        open_up(after, W_SCOPE, syms);
+        ret node_next[node_child[inside]];
+    }
+    ret after;
+}
+
+// An assignment, a count or a call, as a statement or in a for.
+i64 in 0..NODES check_part(i64 in 0..NODES n) {
+    if (is_rule(n, R_SIMPLE)) { ret check_simple(n); }
+    if (is_rule(n, R_CALL)) {
+        type_expression(n);
+        if (not failed) { send(n, node_type[n]); }
+        ret 0;
+    }
+    not_yet(n, "this statement");
+    ret 0;
+}
+
+void check_body(i64 in 0..SYMS s) {
+    i64 in 0..SYMS mark = syms;
+    fn = s;
+    deep = 0;
+    loop_name = 0;
+    i64 in 0..PARTS from = sym_first[s];
+    i64 in 0..PARTS count = sym_count[s];
+    i64 in 0..NODES h = node_child[sym_node[s]];
+    // A parameter's name is the last part of it.
+    i64 in 0..NODES k = node_next[node_next[node_next[node_next[node_child[h]]]]];
+    if (is_rule(k, R_PARAMS)) { k = node_child[k]; }
+    for (i64 p = 0; p < PARTS; p++) {
+        if (p >= from and p - from < count) {
+            i64 in 0..NODES name = last_kid(k);
+            i64 in 0..SYMS v = declare(name, S_LOCAL, part_type[p], k);
+            if (v == 0) { ret; }
+            sym_pass[v] = part_pass[p];
+            k = node_next[node_next[k]];
+        }
+    }
+    i64 in 0..NODES n = node_next[node_child[last_kid(sym_node[s])]];
+    while (not failed) {
+        if (n == 0 or sort_of(n) == K_RBRACE) {
+            if (loop_name != 0) {
+                complain(loop_name, "a loop's name is in front of its loop");
+                ret;
+            }
+            if (deep < 1) { break; }
+            if (open_kind[deep] != W_PLAIN) { leave_scope(open_mark[deep]); }
+            n = open_after[deep];
+            if (deep >= 1) { deep = deep - 1; }
+        } else {
+            n = check_statement(n);
+        }
+    }
+    leave_scope(mark);
+}
+
+void check_program(i64 in 0..NODES root) {
+    i64 in 0..NODES n = node_child[root];
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0 or failed) { break; }
+        if (is_rule(n, R_STRUCT)) {
+            read_struct(n);
+        } else if (is_rule(n, R_GLOBAL)) {
+            read_globals(n);
+        } else if (is_rule(n, R_HOST)) {
+            read_host(n);
+        } else if (is_rule(n, R_FUNCTION)) {
+            read_header(n);
+        } else {
+            not_yet(n, "only structs, globals, hosts and functions");
+        }
+        n = node_next[n];
+    }
+    i64 in 0..SYMS declared = syms;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > declared or failed) { ret; }
+        if (sym_kind[s] == S_FUNCTION) { check_body(s); }
+    }
+}

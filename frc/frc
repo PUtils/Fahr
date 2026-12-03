@@ -1,9 +1,11 @@
 #!/bin/sh
-# frc, the Fahr compiler. So far it reads a program and says where its first mistake is.
+# frc, the Fahr compiler. So far it reads and checks a program, and says where its first mistake is.
 #
-#   frc check FILE    says nothing if FILE can be read
-#   frc tree FILE     prints the program's tree
-case "$1" in check|tree) ;; *) sed -n 's/^#   /usage: /p' "$0" >&2; exit 2 ;; esac
+#   frc check FILE    checks FILE's names and types, and says nothing if they are right
+#   frc read FILE     checks only how FILE is written, for all of Fahr
+#   frc tree FILE     prints FILE's tree
+#   frc hol FILE      prints FILE as the definition in HOL4 has it
+case "$1" in check|read|tree|hol) ;; *) sed -n 's/^#   /usage: /p' "$0" >&2; exit 2 ;; esac
 [ $# -eq 2 ] && [ -f "$2" ] || { echo "frc: no such file: $2" >&2; exit 2; }
 exe=$(dirname "$0")/../build/frc
 [ -x "$exe" ] || { echo "frc: not built yet: run python3 tests/check_frc.py" >&2; exit 2; }

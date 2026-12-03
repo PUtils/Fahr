@@ -1,0 +1,837 @@
+// Prints a checked program as the definition in HOL4 has it: hol/fahrScript.sml. A call inside an expression is done before its statement, in order, and its result
+// kept in a variable of its own, since the definition has calls only as statements.
+
+void hol_number(i64 in LOW..HIGH v) {
+    if (v < 0) { put('('); }
+    say_value(v);
+    if (v < 0) { put(')'); }
+}
+
+// A number as it is written in the source, for one too large for frc to count to.
+void hol_digits(i64 in 0..NODES n) {
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    if (from < SRC - 1) {
+        if (src[from + 1] == 'x' or src[from + 1] == 'b') { not_yet(n, "a hexadecimal number this large, in HOL4's form"); }
+    }
+    for (i64 i = from; i < SRC; i++) {
+        if (i >= end) { ret; }
+        if (src[i] != '_') { put(src[i]); }
+    }
+}
+
+void hol_mode(i64 in 0..7 m) {
+    if (m == M_MODULO) { say("Modulo"); }
+    if (m == M_CLAMP) { say("Clamp"); }
+    if (m == M_PANIC) { say("Panic"); }
+    if (m == M_ASSERTIVE) { say("Assertive"); }
+    if (m == M_WASSERTIVE) { say("Wassertive"); }
+}
+
+// An integer type, as a destination: (ty Panic I64) or (rg NONE I64 0 100)
+void hol_dest(i64 in 0..TYPES t) {
+    if (ty_ranged[t]) {
+        say("(rg ");
+        if (ty_mode[t] == M_NONE) {
+            say("NONE ");
+        } else {
+            say("(SOME ");
+            hol_mode(ty_mode[t]);
+            say(") ");
+        }
+    } else {
+        say("(ty ");
+        hol_mode(ty_mode[t]);
+        put(' ');
+    }
+    i64 in 0..8 w = ty_int[t];
+    if (w < 4) { put('I'); } else { put('U'); }
+    if (w == 0 or w == 4) { put('8'); }
+    if (w == 1 or w == 5) { say("16"); }
+    if (w == 2 or w == 6) { say("32"); }
+    if (w == 3 or w == 7) { say("64"); }
+    if (ty_ranged[t]) {
+        put(' ');
+        hol_number(ty_from[t]);
+        put(' ');
+        hol_number(ty_to[t]);
+    }
+    put(')');
+}
+
+void hol_type(i64 in 0..TYPES type) {
+    i64 in 0..TYPES t = type;
+    i64 in 0..TYPES nested = 0;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        if (ty_open[t]) {
+            say("(Array NONE ");
+        } else {
+            say("(Array (SOME ");
+            say_value(ty_len[t]);
+            say(") ");
+        }
+        if (nested < TYPES - 1) { nested = nested + 1; }
+        t = ty_elem[t];
+    }
+    if (ty_form[t] == F_INT) {
+        say("(Int ");
+        hol_dest(t);
+        put(')');
+    } else if (ty_form[t] == F_STRUCT) {
+        say("struct_");
+        say_value(ty_struct[t]);
+    } else {
+        say("Truth");
+    }
+    for (i64 i = 0; i < TYPES; i++) {
+        if (i >= nested) { ret; }
+        put(')');
+    }
+}
+
+void hol_variable(i64 in 0..SYMS s) {
+    if (sym_kind[s] == S_GLOBAL) { say("(Global \""); } else { say("(Local \""); }
+    say_name(sym_name[s]);
+    say("\")");
+}
+
+// The variable that keeps a call's result.
+void hol_result(i64 in 0..NODES call) {
+    say("\"call ");
+    say_value(call);
+    put('"');
+}
+
+// ---- Expressions ----
+
+// What is still to be printed, the next thing last: a part of the tree, or one of these.
+@H_CLOSE (1)        // )
+@H_SPACE (2)
+@H_DEST (3)         // what the part's comparison, index or cast works in
+@H_FIELD (4)        // the name of a field
+@H_CONST (5)        // a number, with nothing around it
+@H_WANT (6)         // what the part goes to
+@H_LESS (7)         // the middle of b <= a and a < c
+
+void later(i64 in 0..NODES n, u8 what, edit i64 in 0..FRAMES waiting) {
+    if (waiting >= FRAMES - 1) {
+        too_big("too much in one expression");
+        ret;
+    }
+    waiting = waiting + 1;
+    open_last[waiting] = n;
+    later_what[waiting] = what;
+}
+
+// The operators of a chain such as a + b - c, which groups to the left: the last one is the outermost.
+void hol_chain(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..NODES last = last_kid(n);
+    i64 in 0..NODES count = 0;
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (node_next[k] == 0) { break; }
+        if (count < NODES - 1) { count = count + 1; }
+        k = node_next[k];
+    }
+    // There are count / 2 operators. Each is printed in front, from the last to the first.
+    for (i64 i = 999; i >= 1; i--) {
+        if (i * 2 <= count) {
+            i64 in 0..KINDS o = sort_of(kid(n, i * 2 - 1));
+            if (is_rule(n, R_AND)) { say("(And "); }
+            if (is_rule(n, R_OR)) { say("(Or "); }
+            if (o == K_PLUS) { say("(Bin Plus "); }
+            if (o == K_MINUS) { say("(Bin Minus "); }
+            if (o == K_STAR) { say("(Bin Times "); }
+            if (o == K_SLASH) { say("(Bin Divide "); }
+            if (o == K_PERCENT) { say("(Bin Remainder "); }
+        }
+    }
+    if (count >= 1998) { too_big("too much in one expression"); }
+    for (i64 i = 999; i >= 1; i--) {
+        if (i * 2 <= count) {
+            later(0, H_CLOSE, waiting);
+            later(kid(n, i * 2), 0, waiting);
+            later(0, H_SPACE, waiting);
+        }
+    }
+    if (last != 0) { later(node_child[n], 0, waiting); }
+}
+
+void hol_comparison(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..KINDS o = sort_of(node_next[a]);
+    i64 in 0..NODES b = node_next[node_next[a]];
+    if (o != K_IS and o != K_IN and node_over[n] == t_bool) {
+        not_yet(n, "comparing two bools, in HOL4's form");
+        ret;
+    }
+    later(0, H_CLOSE, waiting);
+    if (o == K_IS) {
+        say("(IsUndefined ");
+        later(a, 0, waiting);
+    } else if (o == K_IN) {
+        i64 in 0..NODES c = last_kid(n);
+        if (not node_known[b] or not node_known[c]) {
+            // a in b..c is b <= a and a < c.
+            say("(And (Compare AtMost ");
+            hol_dest(node_over[n]);
+            put(' ');
+            later(0, H_CLOSE, waiting);
+            later(c, 0, waiting);
+            later(0, H_SPACE, waiting);
+            later(a, 0, waiting);
+            later(n, H_LESS, waiting);
+            later(a, 0, waiting);
+            later(0, H_SPACE, waiting);
+            later(b, 0, waiting);
+            ret;
+        }
+        say("(In ");
+        later(c, H_CONST, waiting);
+        later(0, H_SPACE, waiting);
+        later(b, H_CONST, waiting);
+        later(0, H_SPACE, waiting);
+        later(a, 0, waiting);
+    } else {
+        bool swapped = o == K_MORE or o == K_AT_LEAST;
+        if (o == K_DIFFERENT) {
+            say("(Not ");
+            later(0, H_CLOSE, waiting);
+        }
+        if (o == K_SAME or o == K_DIFFERENT) { say("(Compare Equal "); }
+        if (o == K_LESS or o == K_MORE) { say("(Compare Less "); }
+        if (o == K_AT_MOST or o == K_AT_LEAST) { say("(Compare AtMost "); }
+        if (swapped) { later(a, 0, waiting); } else { later(b, 0, waiting); }
+        later(0, H_SPACE, waiting);
+        if (swapped) { later(b, 0, waiting); } else { later(a, 0, waiting); }
+    }
+    hol_dest(node_over[n]);
+    put(' ');
+}
+
+// A variable's element or field, whose parts group to the left.
+void hol_place(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..1000 count = 0;
+    i64 in 0..NODES k = node_next[node_child[n]];
+    for (i64 i = 0; i < 1000; i++) {
+        if (k == 0) { break; }
+        if (count < 999) { count = count + 1; }
+        k = node_next[k];
+    }
+    if (k != 0) { too_big("too much in one expression"); }
+    for (i64 i = 999; i >= 1; i--) {
+        if (i <= count) {
+            k = kid(n, i);
+            i64 in 0..NODES first = node_child[k];
+            if (sort_of(first) == K_LBRACKET) {
+                say("(Index ");
+                later(0, H_CLOSE, waiting);
+                later(node_next[first], 0, waiting);
+                later(0, H_SPACE, waiting);
+                later(k, H_DEST, waiting);
+                later(0, H_SPACE, waiting);
+            } else if (node_over[k] != 0) {
+                say("(Length ");
+                later(0, H_CLOSE, waiting);
+            } else {
+                say("(Field ");
+                later(0, H_CLOSE, waiting);
+                later(node_next[first], H_FIELD, waiting);
+                later(0, H_SPACE, waiting);
+            }
+        }
+    }
+    later(node_child[n], 0, waiting);
+}
+
+void hol_text(i64 in 0..NODES n) {
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    say("(Text ");
+    for (i64 i = tok_at[node_tok[n]]; i < SRC - 1; i++) {
+        if (i >= end) { break; }
+        if (src[i] >= 128 or src[i] == '\\' and (src[i + 1] == 'u' or src[i + 1] == '\'')) {
+            not_yet(n, "this character in text, in HOL4's form");
+            ret;
+        }
+        put(src[i]);
+        if (src[i] == '\\' and src[i + 1] == '0') { say("00"); }
+    }
+    put(')');
+}
+
+void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..KINDS k = sort_of(n);
+    i64 in 0..NODES first = node_child[n];
+    if (node_type[n] == t_number and not chosen_number(n)) {
+        i64 in 0..TYPES w = node_want[n];
+        if (ty_form[w] == F_ARRAY or ty_form[w] == F_STRUCT) {
+            say("(Clear ");
+            hol_type(w);
+            put(')');
+            ret;
+        }
+        say("(Const ");
+        if (node_known[n]) { hol_number(node_value[n]); } else { hol_digits(n); }
+        put(')');
+    } else if (k == K_NAME) {
+        say("(Var ");
+        hol_variable(node_sym[n]);
+        put(')');
+    } else if (k == K_TRUE) {
+        say("(BoolConst T)");
+    } else if (k == K_FALSE) {
+        say("(BoolConst F)");
+    } else if (k == K_STRING) {
+        hol_text(n);
+    } else if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
+        later(node_next[first], 0, waiting);
+    } else if (is_rule(n, R_PRIMARY)) {
+        say("(Var (Local ");
+        hol_result(n);
+        say("))");
+    } else if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
+        hol_place(n, waiting);
+    } else if (is_rule(n, R_CAST) or is_rule(n, R_UNARY) and sort_of(first) == K_LPAREN) {
+        i64 in 0..NODES x = first;
+        if (is_rule(n, R_UNARY)) { x = last_kid(n); }
+        say("(Cast ");
+        hol_dest(node_over[n]);
+        put(' ');
+        later(0, H_CLOSE, waiting);
+        later(x, 0, waiting);
+        later(0, H_SPACE, waiting);
+        later(x, H_WANT, waiting);
+    } else if (is_rule(n, R_UNARY) and sort_of(first) == K_MINUS) {
+        say("(Bin Minus (Const 0) ");
+        later(0, H_CLOSE, waiting);
+        later(last_kid(n), 0, waiting);
+    } else if (is_rule(n, R_NOT) or is_rule(n, R_UNARY) and sort_of(first) == K_BANG) {
+        say("(Not ");
+        later(0, H_CLOSE, waiting);
+        later(last_kid(n), 0, waiting);
+    } else if (is_rule(n, R_COMPARISON)) {
+        hol_comparison(n, waiting);
+    } else if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_AND) or is_rule(n, R_OR)) {
+        hol_chain(n, waiting);
+    } else if (is_rule(n, R_CHOICE)) {
+        say("(Choose ");
+        later(0, H_CLOSE, waiting);
+        later(kid(n, 4), 0, waiting);
+        later(0, H_SPACE, waiting);
+        later(kid(n, 2), 0, waiting);
+        later(0, H_SPACE, waiting);
+        later(first, 0, waiting);
+    } else {
+        not_yet(n, "this, in HOL4's form");
+    }
+}
+
+void hol_expression(i64 in 0..NODES root) {
+    i64 in 0..FRAMES waiting = 0;
+    later(root, 0, waiting);
+    for (i64 i = 0; i < LOG; i++) {
+        if (waiting < 1 or failed) { ret; }
+        i64 in 0..NODES n = open_last[waiting];
+        u8 what = later_what[waiting];
+        waiting = waiting - 1;
+        if (what == 0) { hol_part(n, waiting); }
+        if (what == H_CLOSE) { put(')'); }
+        if (what == H_SPACE) { put(' '); }
+        if (what == H_DEST) { hol_dest(node_over[n]); }
+        if (what == H_WANT) { hol_dest(node_want[n]); }
+        if (what == H_CONST) { hol_number(node_value[n]); }
+        if (what == H_LESS) {
+            say(") (Compare Less ");
+            hol_dest(node_over[n]);
+            put(' ');
+        }
+        if (what == H_FIELD) {
+            put('"');
+            say_name(name_at_node(n));
+            put('"');
+        }
+    }
+}
+
+// ---- Statements ----
+
+// Starts the next statement of a list.
+void hol_next() {
+    if (hol_first) { hol_first = false; } else { say(";\n    "); }
+}
+
+// A place's variable, and the steps to the part of it.
+void hol_steps(i64 in 0..NODES n) {
+    i64 in 0..NODES k = 0;
+    if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) { k = node_next[node_child[n]]; }
+    hol_variable(node_sym[n]);
+    say(" [");
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        i64 in 0..NODES first = node_child[k];
+        if (sort_of(first) == K_LBRACKET) {
+            say("At ");
+            hol_dest(node_over[k]);
+            put(' ');
+            hol_expression(node_next[first]);
+        } else {
+            say("Dot \"");
+            say_name(name_at_node(node_next[first]));
+            put('"');
+        }
+        k = node_next[k];
+        if (k != 0) { say("; "); }
+    }
+    put(']');
+}
+
+void hol_call(i64 in 0..NODES n) {
+    i64 in 0..SYMS s = node_sym[n];
+    i64 in 0..PARTS from = sym_first[s];
+    i64 in 0..NODES a = first_argument(n);
+    put('"');
+    say_name(sym_name[s]);
+    say("\" [");
+    for (i64 p = 0; p < PARTS; p++) {
+        if (a == 0 or failed) { break; }
+        if (p >= from) {
+            if (part_pass[p] == P_COPY or node_type[a] == t_text) {
+                say("Value ");
+                hol_expression(a);
+            } else {
+                say("Lend ");
+                hol_steps(a);
+            }
+            a = next_argument(a);
+            if (a != 0) { say("; "); }
+        }
+    }
+    put(']');
+}
+
+// The calls inside an expression, in the order they are done. skipped is one that its statement does itself.
+void hol_calls(i64 in 0..NODES root, i64 in 0..NODES skipped) {
+    bool decides = false;
+    put_in_order(root, false);
+    for (i64 i = 0; i < NODES; i++) {
+        if (i >= ordered) { break; }
+        i64 in 0..NODES n = order[i];
+        if (is_rule(n, R_AND) or is_rule(n, R_OR) or is_rule(n, R_CHOICE)) { decides = true; }
+    }
+    i64 in 0..NODES left = ordered;
+    while (left > 0) {
+        left = left - 1;
+        if (not failed) {
+            i64 in 0..NODES n = order[left];
+            if (is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_NAME and n != skipped) {
+                if (decides) { not_yet(n, "a call that may not be done, in HOL4's form"); }
+                hol_next();
+                say("Call (SOME (");
+                hol_result(n);
+                say(", ");
+                hol_type(node_type[n]);
+                say(")) ");
+                hol_call(n);
+            }
+        }
+    }
+}
+
+void hol_no_calls(i64 in 0..NODES root) {
+    put_in_order(root, false);
+    for (i64 i = 0; i < NODES; i++) {
+        if (i >= ordered) { ret; }
+        i64 in 0..NODES n = order[i];
+        if (is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_NAME) { not_yet(n, "a call in a loop's condition, in HOL4's form"); }
+    }
+}
+
+// Puts a value in a local, declared as type t or already there.
+void hol_assign(i64 in 0..SYMS s, i64 in 0..TYPES t, i64 in 0..NODES value) {
+    bool call = is_rule(value, R_PRIMARY) and sort_of(node_child[value]) == K_NAME;
+    if (call) { hol_calls(value, value); } else { hol_calls(value, 0); }
+    hol_next();
+    if (call) {
+        say("Call (SOME (\"");
+        say_name(sym_name[s]);
+        say("\", ");
+        hol_type(t);
+        say(")) ");
+        hol_call(value);
+    } else {
+        say("Assign \"");
+        say_name(sym_name[s]);
+        say("\" ");
+        hol_type(t);
+        put(' ');
+        hol_expression(value);
+    }
+}
+
+// What is done if the variable just written, or part of it, is Undefined. Gives the block that is left open, if there is one.
+i64 in 0..NODES hol_handler(i64 in 0..NODES h, i64 in 0..NODES place, i64 in 0..SYMS s, i64 in 0..TYPES t) {
+    if (h == 0) { ret 0; }
+    hol_next();
+    say("If (IsUndefined ");
+    hol_dest(t);
+    put(' ');
+    if (place != 0) {
+        hol_expression(place);
+    } else {
+        say("(Var ");
+        hol_variable(s);
+        put(')');
+    }
+    say(") (block [");
+    if (sort_of(h) == K_SKIP) {
+        say("Return ");
+        hol_type(sym_type[fn]);
+        put(' ');
+        if (place != 0) {
+            hol_expression(place);
+        } else {
+            say("(Var ");
+            hol_variable(s);
+            put(')');
+        }
+        say("]) Skip");
+        ret 0;
+    }
+    ret last_kid(h);
+}
+
+i64 in 0..NODES hol_declaration(i64 in 0..NODES n) {
+    i64 in 0..NODES name = node_next[node_child[n]];
+    i64 in 0..NODES value = node_next[node_next[name]];
+    i64 in 0..SYMS s = node_sym[name];
+    // One with no value yet is nothing to do: it has one before it is read.
+    if (value == 0) { ret 0; }
+    hol_assign(s, node_over[n], value);
+    ret hol_handler(node_next[value], 0, s, node_over[n]);
+}
+
+i64 in 0..NODES hol_simple(i64 in 0..NODES n) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..NODES b = node_next[a];
+    if (is_rule(n, R_CALL)) {
+        i64 in 0..NODES arg = first_argument(n);
+        for (i64 i = 0; i < PARTS; i++) {
+            if (arg == 0) { break; }
+            hol_calls(arg, 0);
+            arg = next_argument(arg);
+        }
+        hol_next();
+        say("Call NONE ");
+        hol_call(n);
+        ret 0;
+    }
+    if (sort_of(b) == K_EQUALS) {
+        i64 in 0..NODES value = node_next[b];
+        i64 in 0..TYPES t = node_want[a];
+        i64 in 0..SYMS s = node_sym[a];
+        if (sort_of(a) == K_NAME and sym_kind[s] == S_LOCAL) {
+            hol_assign(s, t, value);
+        } else {
+            hol_calls(a, 0);
+            hol_calls(value, 0);
+            hol_next();
+            say("Store ");
+            hol_steps(a);
+            put(' ');
+            hol_type(t);
+            put(' ');
+            hol_expression(value);
+        }
+        ret hol_handler(node_next[value], a, s, t);
+    }
+    i64 in 0..NODES place = a;
+    bool up = sort_of(b) == K_UP;
+    if (sort_of(a) == K_UP or sort_of(a) == K_DOWN) {
+        place = b;
+        up = sort_of(a) == K_UP;
+    }
+    hol_calls(place, 0);
+    hol_next();
+    say("Store ");
+    hol_steps(place);
+    put(' ');
+    hol_type(node_want[place]);
+    if (up) { say(" (Bin Plus "); } else { say(" (Bin Minus "); }
+    hol_expression(place);
+    say(" (Const 1))");
+    ret 0;
+}
+
+void hol_return(i64 in 0..NODES n) {
+    i64 in 0..TYPES t = sym_type[fn];
+    i64 in 0..NODES k = node_child[n];
+    if (sort_of(k) == K_UNBOUND) { not_yet(n, "unbound ret, in HOL4's form"); }
+    k = node_next[k];
+    if (sort_of(k) == K_SEMI) {
+        hol_next();
+        say("ReturnVoid");
+        ret;
+    }
+    i64 in 0..NODES depth = 0;
+    if (is_rule(k, R_RETURN_IF)) {
+        i64 in 0..NODES p = node_child[k];
+        for (i64 i = 0; i < NODES; i++) {
+            if (p == 0 or failed) { break; }
+            if (sort_of(p) == K_LPAREN) {
+                p = node_next[p];
+                if (depth == 0) { hol_calls(p, 0); } else { hol_no_calls(p); }
+                hol_next();
+                say("If ");
+                hol_expression(p);
+                p = node_next[node_next[p]];
+                say(" (block [");
+                hol_first = true;
+                hol_calls(p, 0);
+                hol_next();
+                say("Return ");
+                hol_type(t);
+                put(' ');
+                hol_expression(p);
+                say("]) (block [");
+                hol_first = true;
+                if (depth < NODES - 1) { depth = depth + 1; }
+            }
+            p = node_next[p];
+        }
+        k = node_next[node_next[k]];
+    }
+    hol_calls(k, 0);
+    hol_next();
+    say("Return ");
+    hol_type(t);
+    put(' ');
+    hol_expression(k);
+    for (i64 i = 0; i < NODES; i++) {
+        if (i >= depth) { ret; }
+        say("])");
+    }
+}
+
+// What is printed when an open list of statements ends
+@E_NOTHING (0)
+@E_THEN (1)         // ]) and what is open after this is the else
+@E_IF (2)           // ]) Skip
+@E_BLOCK (3)        // ])
+
+void hol_loop_name(i64 in 0..NODES n) {
+    i64 in 0..NODES name = node_next[node_child[n]];
+    if (sort_of(name) == K_NAME) {
+        say("(SOME \"");
+        say_name(name_at_node(name));
+        say("\")");
+    } else {
+        say("NONE");
+    }
+}
+
+i64 in 0..NODES hol_statement(i64 in 0..NODES n) {
+    i64 in 0..NODES after = node_next[n];
+    i64 in 0..NODES first = node_child[n];
+    if (is_rule(n, R_BLOCK)) {
+        open_up(after, E_NOTHING, 0);
+        ret node_next[first];
+    }
+    if (is_rule(n, R_IF)) {
+        i64 in 0..NODES cond = kid(n, 2);
+        i64 in 0..NODES other = kid(n, 6);
+        hol_calls(cond, 0);
+        hol_next();
+        say("If ");
+        hol_expression(cond);
+        say(" (block [");
+        hol_first = true;
+        if (other != 0) {
+            open_up(after, E_BLOCK, 0);
+            open_up(other, E_THEN, 0);
+        } else {
+            open_up(after, E_IF, 0);
+        }
+        ret node_next[node_child[kid(n, 4)]];
+    }
+    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR)) {
+        i64 in 0..NODES l = n;
+        if (is_rule(n, R_LOOP)) { l = last_kid(n); }
+        i64 in 0..NODES cond = kid(l, 2);
+        i64 in 0..NODES step = 0;
+        if (is_rule(l, R_FOR)) {
+            i64 in 0..NODES p = cond;
+            if (is_rule(p, R_DECLARATION)) {
+                hol_declaration(p);
+                p = node_next[p];
+            } else if (sort_of(p) != K_SEMI) {
+                hol_simple(p);
+                p = node_next[p];
+            }
+            cond = node_next[p];
+            step = node_next[cond];
+            if (sort_of(cond) == K_SEMI) { cond = 0; } else { step = node_next[step]; }
+            if (sort_of(step) == K_RPAREN) { step = 0; }
+        }
+        if (cond != 0) { hol_no_calls(cond); }
+        hol_next();
+        say("Loop ");
+        if (node_sym[l] != 0) {
+            say("(SOME \"");
+            say_name(sym_name[node_sym[l]]);
+            say("\") ");
+        } else {
+            say("NONE ");
+        }
+        if (cond != 0) { hol_expression(cond); } else { say("(BoolConst T)"); }
+        say(" (block [");
+        hol_first = true;
+        if (step != 0) { hol_simple(step); }
+        say("]) (block [");
+        hol_first = true;
+        open_up(after, E_BLOCK, 0);
+        ret node_next[node_child[last_kid(l)]];
+    }
+    if (is_rule(n, R_RETURN)) {
+        hol_return(n);
+        ret after;
+    }
+    i64 in 0..KINDS k = sort_of(first);
+    if (k == K_NAME) { ret after; }
+    if (k == K_BREAK or k == K_CONTINUE) {
+        hol_next();
+        if (k == K_BREAK) { say("Break "); } else { say("Continue "); }
+        hol_loop_name(n);
+        ret after;
+    }
+    i64 in 0..NODES inside = 0;
+    if (is_rule(first, R_DECLARATION)) { inside = hol_declaration(first); } else { inside = hol_simple(first); }
+    if (inside != 0) {
+        hol_first = true;
+        open_up(after, E_IF, 0);
+        ret node_next[node_child[inside]];
+    }
+    ret after;
+}
+
+void hol_params(i64 in 0..SYMS s) {
+    i64 in 0..PARTS from = sym_first[s];
+    put('[');
+    for (i64 p = 0; p < PARTS; p++) {
+        if (p >= from) {
+            if (p - from >= sym_count[s]) { break; }
+            if (p > from) { say("; "); }
+            say("(\"");
+            say_name(part_name[p]);
+            say("\", ");
+            if (part_pass[p] == P_COPY) { say("Copy, "); }
+            if (part_pass[p] == P_READ) { say("Read, "); }
+            if (part_pass[p] == P_EDIT) { say("Edit, "); }
+            hol_type(part_type[p]);
+            put(')');
+        }
+    }
+    put(']');
+}
+
+void hol_function(i64 in 0..SYMS s) {
+    fn = s;
+    deep = 0;
+    say("Fun ");
+    hol_params(s);
+    say("\n   (block [");
+    hol_first = true;
+    i64 in 0..NODES n = node_next[node_child[last_kid(sym_node[s])]];
+    while (not failed) {
+        if (n == 0 or sort_of(n) == K_RBRACE) {
+            if (deep < 1) { break; }
+            u8 e = open_kind[deep];
+            n = open_after[deep];
+            if (deep >= 1) { deep = deep - 1; }
+            if (e == E_THEN) {
+                say("]) (block [");
+                hol_first = true;
+            }
+            if (e == E_IF) { say("]) Skip"); }
+            if (e == E_BLOCK) { say("])"); }
+            if (e != E_NOTHING and e != E_THEN) { hol_first = false; }
+        } else {
+            n = hol_statement(n);
+        }
+    }
+    say("])");
+}
+
+// The whole program, as SML for a theory that has the overloads ty, rg and block, and the function program. prefix is in front of every name it defines.
+void hol_program() {
+    i64 in 0..SYMS declared = syms;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > declared or failed) { break; }
+        if (sym_kind[s] == S_STRUCT) {
+            say("Overload struct_");
+            say_value(s);
+            say("[local] = ``Struct [");
+            for (i64 p = 0; p < PARTS; p++) {
+                if (p >= sym_first[s]) {
+                    if (p - sym_first[s] >= sym_count[s]) { break; }
+                    if (p > sym_first[s]) { say("; "); }
+                    say("(\"");
+                    say_name(part_name[p]);
+                    say("\", ");
+                    hol_type(part_type[p]);
+                    put(')');
+                }
+            }
+            say("]``\n\n");
+        }
+    }
+    say("val globals = ``[");
+    bool some = false;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > declared or failed) { break; }
+        if (sym_kind[s] == S_GLOBAL) {
+            if (some) { say(";\n  "); }
+            some = true;
+            say("(\"");
+            say_name(sym_name[s]);
+            say("\", ");
+            hol_type(sym_type[s]);
+            if (sym_node[s] != 0) {
+                say(", SOME ");
+                hol_expression(sym_node[s]);
+                put(')');
+            } else {
+                say(", NONE)");
+            }
+        }
+    }
+    say("] : (string # kind # exp option) list``;\n\nval functions = [");
+    some = false;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > declared or failed) { break; }
+        if (sym_kind[s] == S_FUNCTION or sym_kind[s] == S_HOST) {
+            if (some) { say(",\n\n  "); }
+            some = true;
+            say("(\"");
+            say_name(sym_name[s]);
+            say("\", ``");
+            if (sym_kind[s] == S_HOST) {
+                say("Host ");
+                hol_params(s);
+                put(' ');
+                hol_number(node_value[sym_node[s]]);
+                if (sym_type[s] == t_void) {
+                    say(" NONE");
+                } else {
+                    say(" (SOME ");
+                    hol_type(sym_type[s]);
+                    put(')');
+                }
+            } else {
+                hol_function(s);
+            }
+            say("``)");
+        }
+    }
+    say("];\n");
+}
