@@ -1,0 +1,74 @@
+// Functions that do not do what they say, or that can go wrong. tests/check_prove.py makes sure that HOL4 proves none of them but the last.
+
+ngc panic i64 bad_larger(panic i64 a, panic i64 b)
+    requires not (a is Undefined) and not (b is Undefined)
+    ensures ret >= a and ret >= b
+{
+    ret if (a > b) b else a;
+}
+
+ngc panic i64 bad_halves(i64 in 0..1000 from, i64 in 0..1000 to)
+{
+    i64 in 0..1000 lo = from;
+    i64 in 0..1000 hi = to;
+    while (lo < hi)
+        decreases hi - lo
+    {
+        panic i64 mid = lo + (hi - lo) / 2;
+        if (mid % 3 == 0) { lo = mid; } else { hi = mid; }
+    }
+    ret 0;
+}
+
+ngc modulo u8 bad_brighter(modulo u8 a, modulo u8 b)
+    ensures ret >= a and ret >= b
+{
+    ret a + b;
+}
+
+// It adds up the numbers below n, and not up to n.
+ngc panic i64 bad_sum(i64 in 0..1000 n)
+    ensures 2 * ret == n * (n + 1)
+{
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < n; i++)
+        invariant total >= 0 and total <= 1000 * i and 2 * total == i * (i - 1)
+    {
+        total = total + i;
+    }
+    ret total;
+}
+
+// It can go past its range.
+ngc panic i64 bad_range(i64 in 0..100 n)
+{
+    i64 in 0..100 m = n;
+    for (panic i64 i = 0; i < 10; i++) { m = m + 1; }
+    ret m;
+}
+
+ngc panic i64 helper(i64 in 0..100 n)
+    requires n > 10
+    ensures ret > 10
+{
+    ret n;
+}
+
+ngc panic i64 bad_call(i64 in 0..100 n)
+{
+    ret helper(n);
+}
+
+// It does not end, though nothing in it goes wrong.
+ngc panic i64 bad_end(i64 in 0..100 n)
+{
+    i64 in 0..100 i = n;
+    while (i != 5)
+        decreases i
+    {
+        if (i > 0) { i = i - 1; }
+    }
+    ret i;
+}
+
+ngc panic i64 main() { ret 0; }

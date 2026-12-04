@@ -1,7 +1,7 @@
 <h1><img src="../docs/logo/fahr-mark.svg" alt="" height="32"> The core's meaning, in HOL4</h1>
 
-**Status: begun, 2026-12-02.** What a program in [the core](../docs/grammar.md) means, as definitions in HOL4 that also run. Nothing compiles
-Fahr yet, and nothing here is about a compiler.
+**Status: begun, 2026-12-02.** What a program in [the core](../docs/grammar.md) means, as definitions in HOL4 that also run. [frc](../frc/README.md)
+compiles it, and nothing here is about what frc writes.
 
 | Theory | What it has |
 |---|---|
@@ -9,6 +9,7 @@ Fahr yet, and nothing here is about a compiler.
 | [`fahr`](fahrScript.sml) | Types and their values, with arrays and structs; expressions, under `express each` and `express end`; statements, with named loops; calls, recursion, and `read` and `edit` parameters; globals; host calls |
 | [`fahrTest`](fahrTestScript.sml) | 57 small examples worked out by the definition, among them `sum_to` and `count_low` from [examples](../examples). A change that alters one of them stops the build |
 | [`fahrPrograms`](fahrProgramsScript.sml) | [Life](../examples/life.fahr), [the fire](../examples/fire.fahr), [`sum_to`](../examples/sum_to.fahr) and two test programs, run by the definition. [`programs.py`](programs.py) writes it: [frc](../frc/README.md) prints each program in the definition's form. What they give is what microFahr's compiler makes of the same source, and one program with what only Fahr has checks itself |
+| [`fahrProve`](fahrProveScript.sml) | What a function has to show to keep its contract: a formula worked out from its statements, and the proof that it is enough. [`fahrProveLib`](fahrProveLib.sml) proves that formula by itself, for [`frc prove`](../frc/README.md#frc-prove) |
 
 ## Proved
 
@@ -25,6 +26,8 @@ Fahr yet, and nothing here is about a compiler.
 | `run_keeps_fixed` | A `read` parameter, and a global lent with `read`, are the same after any statement as before it, whatever it calls |
 | `edited_is_gone` | A global lent with `edit` has no value under its own name for the whole call |
 | `run_one_end` | A program has one way to end, whatever fuel it is run with |
+| `does_loop`, `does_seq`, `does_if`, `does_call` and the like | How to show that a statement never goes wrong, ends as it should and, if asked, ends at all |
+| `must_is_enough`, `shows_is_enough` | A function for which the formula holds is what its contract says, whatever calls it |
 
 ## Host calls
 

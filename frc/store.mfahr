@@ -82,6 +82,8 @@ global {
     bool under_prints;                  // what main gives back can be Undefined, and then the program prints it and ends with this
     i64 in 0..256 under_code;
     i64 in 0..NAMES entry_name;
+    i64 in 0..256 proved_names;         // functions that HOL4 has proved
+    i64 in 0..NAMES[256] proved_name;
 
     // Names. Each is kept once, and is a number from then on. 0 is none.
     u8[POOL] pool;
@@ -272,6 +274,11 @@ global {
     bool[64] duty_sense;
     i64 in 0..TRAIL[DEEP] open_before;  // of a loop: the facts from before its invariants were used
     i64 in 0..NODES[DEEP] open_loop;
+    bool believe;                       // every clause is taken to hold, as HOL4 is to prove them
+    bool[SYMS] sym_proved;              // HOL4 has proved this function and its contracts
+    u8[NODES] loop_way;                 // of a loop that is seen to end: 1 up, 2 down
+    i64 in 0..NODES[NODES] loop_by;     // the comparison that shows it
+    bool[SYMS] sym_able;                // frc prove can work with this function
     bool[DEEP] open_counts;             // a for that is seen to count to its end
     bool term_code;                     // the sum is for code, so its variables are in the frame
     bool term_fixed;                    // an array's length counts as a number that stays the same

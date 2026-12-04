@@ -1604,7 +1604,7 @@ A contract can call any function that changes nothing and is proved to end.
 **A contract or loop that cannot be shown to hold fails the build.** What was shown needs no check while the program runs, so the check is left
 out, and the build lists what it left out and why. How proving fits into building is under [the compiler](#the-compiler-and-the-prover).
 
-**Until `frc prove` exists,** what `frc` itself cannot show is a warning, and nothing relies on it: [contracts in frc](../frc/README.md#contracts).
+**So far,** what `frc` cannot show is a warning, and nothing relies on it. [`frc prove`](../frc/README.md#frc-prove) has HOL4 prove it, for functions on numbers and `bool`, and then `frc build` uses it.
 
 ### Recursion
 

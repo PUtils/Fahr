@@ -9,6 +9,7 @@ but cannot touch anything else on the machine. What it makes is nanoFahr bytecod
 python3 tests/check_frc.py      # builds it, and tests it. mfc is looked for in ../microFahr/build, or where MFC says
 frc/frc build examples/life.fahr    # makes a program, ./life. -o says another name
 frc/frc check examples/life.fahr    # names, types and proofs
+frc/frc prove examples/sum_to.fahr  # has HOL4 prove its contracts. HOLDIR says where HOL4 is
 frc/frc asm examples/life.fahr      # its nanoFahr assembly
 frc/frc read examples/life.fahr     # only how it is written
 frc/frc tree examples/life.fahr     # its tree
@@ -70,8 +71,35 @@ frc shows [contracts](../docs/design.md#loops-and-contracts) in the way it shows
 
 - **A clause that works with `Undefined` does not hold.** So `requires n >= 0` also says that `n` is a number.
 - **Clauses that need each other** are first all believed, and those that then do not hold are taken out, until the rest hold with nothing but each other.
-- **What frc cannot show is a warning, for now,** and is not used. It shows `c >= 0` and `i in 0..a.len`, and not `c <= i`, as it does not compare variables with each other. A clause with
-  a call, `forall`, `exists` or `old` is not checked at all. The design has the build fail there, and that waits for `frc prove`, which does not exist yet.
+- **What frc cannot show is a warning,** and is not used. It shows `c >= 0` and `i in 0..a.len`, and not `c <= i`, as it does not compare variables with each other. That is for
+  [`frc prove`](#frc-prove). A clause with a call, `forall`, `exists` or `old` is not checked by either yet. The design has the build fail where a contract is not shown, and that waits
+  until `frc prove` covers more of the language.
+
+### `frc prove`
+
+```
+$ frc/frc prove examples/sum_to.fahr
+proved sum_to : it ends, 9 s
+proved main : it ends, 0 s
+```
+
+`sum_to` says `2 * total == i * (i + 1)` in its loop. HOL4 proves that, with nothing written by hand.
+
+- **What is proved about a function:** run by [the definition](../hol/fahrScript.sml) on any arguments that its types and `requires` allow, it never does what the definition has no
+  meaning for, such as an index outside an array, a range not kept or an `Undefined` that is used. Where it ends, its `ensures` hold. It ends, if every loop says what gets smaller or is
+  one where frc sees it.
+- **How:** frc prints each function in the definition's form, with its contracts as expressions of the same definition. [`fahrProveScript.sml`](../hol/fahrProveScript.sml) has a formula
+  that is worked out from a function's statements, and the theorem that a function for which it holds is as above. [`fahrProveLib.sml`](../hol/fahrProveLib.sml) proves the formula, going
+  through conditions in the order the program runs, and deciding what it can by arithmetic. It knows sums, products of variables with known ends, and `/` and `%` by a number.
+- **What it rests on:** HOL4's kernel and its axioms, the definition, and that frc prints the function it compiles. Each theorem is checked to use no oracle and no axiom of its own.
+- **What it covers so far:** functions whose parameters and variables are numbers and `bool`, and calls between them. A function with a struct, an array, a global, a host call, recursion or
+  bits is left out, and said to be.
+- **What is open** is shown with what is left to prove, as in `c + 2 <= i + 1`. That can be because it is false, because an invariant is missing, or because the arithmetic is too hard.
+  `FRC_LIMIT` is how many seconds a function gets, 300 if it is not set.
+- **What was proved is used.** It is written to `FILE.proved`, with a checksum of the file and of what `fahr.config` says about it. As long as that is right, `frc check` and `frc build`
+  take the contracts of the functions in it as shown, and ask nothing more about them.
+
+### Loops that end
 
 **A loop has to be shown to end, or be `unbound`.** frc sees it in these:
 
@@ -111,6 +139,7 @@ Anything else is refused with "frc cannot compile this yet".
 | [`follow.mfahr`](follow.mfahr) | The same for statements, in the order they run |
 | [`config.mfahr`](config.mfahr) | `fahr.config`. Its options for a file become one line of text, which comes with the command |
 | [`circle.mfahr`](circle.mfahr) | Recursion: what gets smaller, which calls are jumps, and how deep it goes |
+| [`proofs.mfahr`](proofs.mfahr) | Prints functions with their contracts, for `frc prove` |
 | [`hol.mfahr`](hol.mfahr) | Prints the program in the form of [the definition](../hol/fahrScript.sml), with what each comparison, index and cast works in |
 
 ## The code it writes
@@ -158,6 +187,9 @@ ranges, and runs it with numbers at the ends of the types and past them. It does
 their variables, and with [`structs.fahr`](../tests/structs.fahr) and [`kept.fahr`](../tests/kept.fahr), about what is kept in registers. All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
 have to be what `mfc` makes of them. These are tests and not proofs, and nothing relates the code to the definition in HOL4 yet.
 
+**HOL4 proves what is right, and nothing else.** [`check_prove.py`](../tests/check_prove.py) runs `frc prove` on [`prove.fahr`](../tests/prove.fahr) and two examples, where it has to prove
+every function, and on [`prove_bad.fahr`](../tests/prove_bad.fahr), whose functions do not do what they say, go past a range, call what they may not or do not end.
+
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.
 
@@ -179,5 +211,5 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 
 ## What comes next
 
-1. `frc prove`: the contracts that frc cannot show, in HOL4.
+1. `frc prove` for arrays, structs, globals and host calls, then `spec` and `theorem` in the program.
 2. The rest of the language: `f64`, bits, `enum` and `match`, strings, pointers, `gc`, modules. Each needs its meaning in [the definition](../hol/README.md) first.

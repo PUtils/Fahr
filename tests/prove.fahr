@@ -1,0 +1,121 @@
+// Functions with contracts that frc cannot show by itself. tests/check_prove.py has HOL4 prove them. What is in prove_bad.fahr cannot be proved.
+
+ngc panic i64 larger(panic i64 a, panic i64 b)
+    requires not (a is Undefined) and not (b is Undefined)
+    ensures ret >= a and ret >= b and (ret == a or ret == b)
+{
+    ret if (a > b) a else b;
+}
+
+// The largest number whose square is at most n.
+ngc panic i64 root(i64 in 0..1000000 n)
+    ensures ret * ret <= n and n < (ret + 1) * (ret + 1)
+{
+    i64 in 0..1002 r = 0;
+    while ((r + 1) * (r + 1) <= n)
+        invariant r <= 1000 and r * r <= n
+        decreases n - r * r
+    {
+        r = r + 1;
+    }
+    ret r;
+}
+
+// The middle is always between the two ends.
+ngc panic i64 halves(i64 in 0..1000 from, i64 in 0..1000 to)
+    ensures ret >= 0
+{
+    i64 in 0..1000 lo = from;
+    i64 in 0..1000 hi = to;
+    panic i64 turns = 0;
+    while (lo < hi)
+        invariant turns >= 0 and turns <= 1000 - (hi - lo)
+        decreases hi - lo
+    {
+        panic i64 mid = lo + (hi - lo) / 2;
+        if (mid % 3 == 0) { lo = mid + 1; } else { hi = mid; }
+        turns = turns + 1;
+    }
+    ret turns;
+}
+
+// Two loops, one in the other.
+ngc panic i64 pairs(i64 in 0..100 n)
+    ensures ret == n * n
+{
+    panic i64 c = 0;
+    for (panic i64 i = 0; i < n; i++)
+        invariant c == i * n
+    {
+        for (panic i64 j = 0; j < n; j++)
+            invariant c == i * n + j
+        {
+            c = c + 1;
+        }
+    }
+    ret c;
+}
+
+// Leaves from the middle, and goes on early.
+ngc panic i64 first_over(i64 in 0..1000 limit)
+    ensures ret == -1 or ret * 7 > limit
+{
+    for (panic i64 i = 0; i < 100; i++) {
+        if (i % 2 == 1) { continue; }
+        if (i * 7 > limit) { ret i; }
+        if (i == 90) { break; }
+    }
+    ret -1;
+}
+
+ngc clamp u8 brighter(clamp u8 a, clamp u8 b)
+    ensures ret >= a and ret >= b
+{
+    ret a + b;
+}
+
+ngc panic i64 twice_root(i64 in 0..1000000 n)
+    ensures ret <= 2000
+{
+    panic i64 r = root(n) else { ret 0; };
+    if (r > 1000) { ret 0; }
+    ret r * 2;
+}
+
+ngc i64 in 0..10 digit(i64 in 0..1000 n, bool last)
+    ensures not last or ret == n % 10
+{
+    i64 in 0..1000 m = n;
+    if (not last) { m = n / 10; }
+    ret m % 10;
+}
+
+ngc panic i64 main() {
+    panic i64 a = root(99) else { ret 1; };
+    if (a != 9) { ret 1; }
+    a = root(999999);
+    if (a is Undefined) { ret 2; }
+    if (a != 999) { ret 2; }
+    a = halves(0, 999);
+    if (a is Undefined) { ret 3; }
+    if (a < 5 or a > 20) { ret 3; }
+    a = pairs(99);
+    if (a is Undefined) { ret 4; }
+    if (a != 9801) { ret 4; }
+    a = first_over(100);
+    if (a is Undefined) { ret 5; }
+    if (a != 16) { ret 5; }
+    a = first_over(700);
+    if (a is Undefined) { ret 6; }
+    if (a != -1) { ret 6; }
+    clamp u8 b = brighter(200, 100);
+    if (b != 255) { ret 7; }
+    i64 in 0..10 d = digit(987, true);
+    if (d != 7) { ret 8; }
+    d = digit(987, false);
+    if (d != 8) { ret 9; }
+    a = larger(-5, 3);
+    if (a is Undefined) { ret 10; }
+    if (a != 3) { ret 10; }
+    ret 0;
+}

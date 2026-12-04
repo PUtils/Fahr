@@ -1,0 +1,263 @@
+// Prints the functions that HOL4 can prove, each after those it calls, with their contracts. hol/fahrProveLib.sml reads them.
+
+// Says why HOL4 is not asked about function s.
+void leave_out(i64 in 0..SYMS s, read u8[] why) {
+    say("val _ = print \"left out ");
+    say_name(sym_name[s]);
+    say(" : ");
+    say(why);
+    say("\\n\";\n");
+}
+
+bool is_scalar(i64 in 0..TYPES t) { ret ty_form[t] == F_INT or ty_form[t] == F_BOOL; }
+
+// Whether the proof rules cover all of a function. They are for copies of numbers and bools, and calls between such functions.
+bool can_prove(i64 in 0..SYMS s) {
+    if (sym_round[s]) {
+        leave_out(s, "it can lead back to itself");
+        ret false;
+    }
+    if (not is_scalar(sym_type[s]) and sym_type[s] != t_void) {
+        leave_out(s, "it gives a struct or an array back");
+        ret false;
+    }
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        if (part_pass[p] != P_COPY or not is_scalar(part_type[p])) {
+            leave_out(s, "it has a parameter that is lent, or a struct or an array");
+            ret false;
+        }
+    }
+    i64 in 0..NODES end = node_end[sym_node[s]];
+    for (i64 k = sym_node[s]; k < NODES; k++) {
+        if (k >= end) { ret true; }
+        i64 in 0..SYMS v = node_sym[k];
+        if ((is_rule(k, R_CONTRACT) or is_rule(k, R_CLAUSE)) and vow[last_kid(k)] == 0 and not (is_rule(k, R_CONTRACT) and sort_of(node_child[k]) == K_DECREASES)) {
+            leave_out(s, "it has a contract with a call, forall, exists or old");
+            ret false;
+        }
+        if (sort_of(k) == K_NAME and v != 0) {
+            if (sym_kind[v] == S_GLOBAL) {
+                leave_out(s, "it uses a global");
+                ret false;
+            }
+            if (sym_kind[v] == S_LOCAL and not is_scalar(sym_type[v])) {
+                leave_out(s, "it uses a struct or an array");
+                ret false;
+            }
+        }
+        if (is_call(k) and v != 0) {
+            if (sym_kind[v] == S_HOST) {
+                leave_out(s, "it calls the host");
+                ret false;
+            }
+            if (not sym_able[v]) {
+                leave_out(s, "it calls a function that is left out");
+                ret false;
+            }
+        }
+        bool bits = is_rule(k, R_SHIFT) or is_rule(k, R_BIT_AND) or is_rule(k, R_BIT_OR) or is_rule(k, R_BIT_XOR) or is_rule(k, R_EQUIVALENCE);
+        if (bits or is_rule(k, R_COMPARISON) and node_over[k] == t_bool) {
+            leave_out(s, "it has bits, or compares two bools");
+            ret false;
+        }
+    }
+    ret true;
+}
+
+// The clauses of a kind from node c on, as a list.
+void write_clauses(i64 in 0..NODES from, i64 in 0..KINDS what, i64 in 0..NODES l) {
+    i64 in 0..NODES c = next_clause(from, what);
+    bool some = false;
+    say("``[");
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { break; }
+        if (some) { say("; "); }
+        some = true;
+        hol_expression(last_kid(c));
+        c = next_clause(node_next[c], what);
+    }
+    if (l != 0 and loop_by[l] != 0 and is_rule(l, R_FOR)) {
+        // What frc sees of a counting for by itself: the variable is between its start and one past its end, or still at its start.
+        i64 in 0..NODES n = loop_by[l];
+        i64 in 0..NODES a = node_child[n];
+        i64 in 0..KINDS o = sort_of(node_next[a]);
+        i64 in 0..NODES b = node_next[node_next[a]];
+        if (some) { say("; "); }
+        some = true;
+        if (node_known[l]) {
+            say("Compare AtMost ");
+            hol_dest(node_over[n]);
+            put(' ');
+            if (loop_way[l] == 1) {
+                write_number(node_value[l]);
+                hol_expression(a);
+            } else {
+                hol_expression(a);
+                put(' ');
+                write_number(node_value[l]);
+            }
+            say("; Or (Compare Equal ");
+            hol_dest(node_over[n]);
+            put(' ');
+            hol_expression(a);
+            put(' ');
+            write_number(node_value[l]);
+            say(") (");
+        } else {
+            put('(');
+        }
+        say("Compare AtMost ");
+        hol_dest(node_over[n]);
+        put(' ');
+        if (loop_way[l] == 1) {
+            hol_expression(a);
+            if (o == K_AT_MOST) { say(" (Bin Plus "); } else { put(' '); }
+            hol_expression(b);
+            if (o == K_AT_MOST) { say(" (Const 1))"); }
+        } else {
+            hol_expression(b);
+            if (o == K_AT_LEAST) { say(" (Bin Plus "); } else { put(' '); }
+            hol_expression(a);
+            if (o == K_AT_LEAST) { say(" (Const 1))"); }
+        }
+        put(')');
+    }
+    say("] : exp list``");
+}
+
+void write_number(i64 in LOW..HIGH v) {
+    say("(Const ");
+    hol_number(v);
+    say(") ");
+}
+
+// What gets smaller in loop l, if it has to be shown to end
+void write_measure(i64 in 0..NODES l) {
+    i64 in 0..NODES c = next_clause(node_child[l], K_DECREASES);
+    if (c != 0) {
+        say("``SOME ");
+        hol_expression(last_kid(c));
+        say("``");
+        ret;
+    }
+    i64 in 0..NODES n = loop_by[l];
+    if (n == 0) {
+        say("``NONE : exp option``");
+        ret;
+    }
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..KINDS o = sort_of(node_next[a]);
+    i64 in 0..NODES b = node_next[node_next[a]];
+    bool equal = o == K_AT_MOST or o == K_AT_LEAST;
+    say("``SOME (");
+    if (equal) { say("Bin Plus ("); }
+    say("Bin Minus ");
+    if (loop_way[l] == 1) {
+        hol_expression(b);
+        put(' ');
+        hol_expression(a);
+    } else {
+        hol_expression(a);
+        put(' ');
+        hol_expression(b);
+    }
+    if (equal) { say(") (Const 1)"); }
+    say(")``");
+}
+
+void write_loops(i64 in 0..SYMS s) {
+    i64 in 0..NODES end = node_end[sym_node[s]];
+    bool some = false;
+    put('[');
+    for (i64 k = sym_node[s]; k < NODES; k++) {
+        if (k >= end or failed) { break; }
+        if (is_rule(k, R_WHILE) or is_rule(k, R_FOR)) {
+            if (some) { say(",\n    "); }
+            some = true;
+            put('(');
+            write_clauses(node_child[k], K_INVARIANT, k);
+            say(", ");
+            write_measure(k);
+            put(')');
+        }
+    }
+    put(']');
+}
+
+void write_calls(i64 in 0..SYMS s) {
+    bool some = false;
+    put('[');
+    for (i64 g = 1; g < SYMS; g++) {
+        if (g >= globals_end) { break; }
+        if (sym_kind[g] == S_FUNCTION and calls_it(s, g)) {
+            if (some) { say(", "); }
+            some = true;
+            put('"');
+            say_name(sym_name[g]);
+            put('"');
+        }
+    }
+    put(']');
+}
+
+bool calls_it(i64 in 0..SYMS s, i64 in 0..SYMS g) {
+    i64 in 0..NODES end = node_end[sym_node[s]];
+    for (i64 k = sym_node[s]; k < NODES; k++) {
+        if (k >= end) { ret false; }
+        if (is_call(k) and node_sym[k] == g) { ret true; }
+    }
+    ret false;
+}
+
+void write_one(i64 in 0..SYMS s) {
+    i64 in 0..NODES header = node_child[sym_node[s]];
+    say("{name = \"");
+    say_name(sym_name[s]);
+    say("\", params = ``[");
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        if (p > sym_first[s]) { say("; "); }
+        say("(\"");
+        say_name(part_name[p]);
+        say("\", ");
+        hol_type(part_type[p]);
+        put(')');
+    }
+    say("] : (string # kind) list``,\n  asks = ");
+    write_clauses(node_child[header], K_REQUIRES, 0);
+    say(",\n  gives = ");
+    write_clauses(node_child[header], K_ENSURES, 0);
+    say(",\n  result = ``");
+    if (sym_type[s] == t_void) {
+        say("NONE : kind option");
+    } else {
+        say("SOME ");
+        hol_type(sym_type[s]);
+    }
+    say("``,\n  loops = ");
+    write_loops(s);
+    say(",\n  calls = ");
+    write_calls(s);
+    say(",\n  body = ``");
+    hol_body(s);
+    say("``}");
+}
+
+void write_proofs() {
+    for (i64 i = 1; i < SYMS; i++) {
+        if (i > called or failed) { break; }
+        sym_able[called_first[i]] = can_prove(called_first[i]);
+    }
+    say("val functions : one list = [");
+    bool some = false;
+    for (i64 i = 1; i < SYMS; i++) {
+        if (i > called or failed) { break; }
+        if (sym_able[called_first[i]]) {
+            if (some) { say(",\n\n"); }
+            some = true;
+            write_one(called_first[i]);
+        }
+    }
+    say("];\n");
+}

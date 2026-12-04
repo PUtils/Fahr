@@ -4,6 +4,7 @@
 //   tree     prints its tree
 //   check    reads a program, and checks its names and types
 //   hol      prints it as the definition in HOL4 has it
+//   prove    prints its functions with their contracts, for hol/fahrProveLib.sml
 //   asm      compiles it, and prints nanoFahr assembly
 //   options  reads a fahr.config, and prints what it says about the file named after the command, for the first line of the commands above
 //
@@ -69,6 +70,7 @@ i64 main() {
     load_tables();
     u8 command = read_input();
     asked = command;
+    believe = command == 'p';
     if (not failed and command != 'o') { read_options(); }
     if (not failed) { read_tokens(); }
     if (not failed) {
@@ -86,13 +88,14 @@ i64 main() {
         i64 in 0..NODES root = build();
         if (command == 'o' and not failed) { write_options(root); }
         if (command == 't' and not failed) { dump(root); }
-        if ((command == 'c' or command == 'h' or command == 'a') and not failed) {
+        if ((command == 'c' or command == 'h' or command == 'a' or command == 'p') and not failed) {
             make_types();
             if (is_rule(root, R_PROGRAM)) {
                 check_program(root);
                 if (not failed) { prove_program(); }
             }
             if (command == 'h' and not failed) { hol_program(); }
+            if (command == 'p' and not failed) { write_proofs(); }
             if (command == 'a' and not failed) { write_program(root); }
         }
     }

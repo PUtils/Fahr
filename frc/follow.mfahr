@@ -358,6 +358,15 @@ i64 in 0..NODES follow_loop(i64 in 0..NODES n) {
     i64 in 0..TRAIL before = trail;
     bool counted = false;
     if (s != 0 and cond != 0 and step != 0) { counted = counts(s, cond, step, body, known, from, to); }
+    if (counted) {
+        loop_by[l] = no_parens(cond);
+        loop_way[l] = 2;
+        i64 in 0..KINDS o = sort_of(node_next[node_child[loop_by[l]]]);
+        if (o == K_LESS or o == K_AT_MOST) { loop_way[l] = 1; }
+        // Where it starts, if that is one number
+        node_known[l] = from == to and not no_low(from) and not no_high(from);
+        if (node_known[l]) { node_value[l] = from; }
+    }
     trust_invariants(l);
     if (cond != 0) { prove(cond, t_bool); }
     follow_open(after, Q_LOOP, step);
@@ -617,13 +626,20 @@ void prove_program() {
         if (s >= globals_end) { break; }
         if (sym_kind[s] == S_GLOBAL) { fact_has[s] = true; }
     }
+    for (i64 i = 1; i < 256; i++) {
+        if (i > proved_names) { break; }
+        i64 in 0..SYMS s = name_sym[proved_name[i]];
+        if (s != 0) { sym_proved[s] = sym_kind[s] == S_FUNCTION; }
+    }
     find_recursion();
     if (not failed) { find_circles(); }
     // A function comes after those it calls, so that what they ensure is known.
     for (i64 i = 1; i < SYMS; i++) {
         if (i > called or failed) { ret; }
         i64 in 0..SYMS s = called_first[i];
-        if (sym_vows[s]) {
+        // What frc would have to prove about this function, HOL4 proves, or is asked to.
+        if (sym_proved[s] or believe) { trying = true; }
+        if (sym_vows[s] and not sym_proved[s] and not believe) {
             // First without a word, until only clauses are left that hold with nothing but each other.
             trying = true;
             for (i64 round = 0; round < NODES; round++) {
@@ -635,6 +651,7 @@ void prove_program() {
         }
         vows_changed = false;
         follow_function(s);
+        trying = false;
         // What is left held the last time, with the same facts.
         if (vows_changed) { complain(sym_node[s], "frc is wrong about a contract here, so it does not compile this"); }
         sym_shown[s] = true;

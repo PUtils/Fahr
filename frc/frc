@@ -2,16 +2,18 @@
 # frc, the Fahr compiler. So far it compiles the core of the language, and says where a program's first mistake is.
 #
 #   frc build FILE [-o OUT]   makes a program from FILE
+#   frc prove FILE            has HOL4 prove FILE's contracts, and that its functions never go wrong
 #   frc check FILE            checks FILE's names, types and proofs, and says nothing if they are right
 #   frc asm FILE              prints FILE as nanoFahr assembly
 #   frc read FILE             checks only how FILE is written, for all of Fahr
 #   frc tree FILE             prints FILE's tree
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
 #
+# prove needs HOL4 in HOLDIR. What it proves is written to FILE.proved, and check and build use that as long as FILE is the same.
 # build uses microFahr's assembler and runner. MFAHR is where they are, and otherwise they are looked for in microFahr/build next to this repository.
 here=$(dirname "$0")
 usage() { sed -n 's/^#   /usage: /p' "$0" >&2; exit 2; }
-case "$1" in build|check|asm|read|tree|hol) ;; *) usage ;; esac
+case "$1" in build|prove|check|asm|read|tree|hol) ;; *) usage ;; esac
 command=$1 file=$2
 out=$(basename "$file" .fahr)
 if [ "$command" = build ] && [ $# -eq 4 ] && [ "$3" = -o ]; then out=$4; elif [ $# -ne 2 ]; then usage; fi
@@ -29,7 +31,27 @@ options=
 if [ -f "$root/fahr.config" ] && [ "$(basename "$file")" != fahr.config ]; then
     options=$({ printf 'options %s\n%s\n' "$name" "$root/fahr.config"; cat "$root/fahr.config"; } | "$exe") || { printf '%s\n' "$options" >&2; exit 1; }
 fi
-ask() { { printf '%s %s\n%s\n' "$1" "$options" "$file"; cat "$file"; } | "$exe"; }
+# What HOL4 has proved about this very file, with these options
+sum() { { printf '%s\n' "$options"; cat "$file"; } | cksum; }
+proved=
+if [ "$command" != prove ] && [ -f "$file.proved" ] && [ "$(sed -n 1p "$file.proved")" = "$(sum)" ]; then
+    proved=$(sed -n '2,$s/.*/v(&)/p' "$file.proved" | tr -d '\n')
+fi
+ask() { { printf '%s %s%s\n%s\n' "$1" "$options" "$proved" "$file"; cat "$file"; } | "$exe"; }
+if [ "$command" = prove ]; then
+    [ -x "${HOLDIR:-none}/bin/hol" ] || { echo "frc: HOL4 is not in HOLDIR: set it to HOL4's folder" >&2; exit 2; }
+    dir=$(mktemp -d) || exit 2
+    trap 'rm -rf "$dir"' EXIT
+    ask prove > "$dir/a" || { cat "$dir/a" >&2; exit 1; }
+    hol=$(cd "$here/../hol" && pwd -P)
+    (cd "$hol" && "$HOLDIR/bin/Holmake" fahrProveLib.uo > "$dir/build" 2>&1) || { tail -5 "$dir/build" >&2; echo "frc: HOL4 cannot build $hol" >&2; exit 2; }
+    { cat "$hol/prove.sml" "$dir/a"; echo 'val _ = prove_program (case OS.Process.getEnv "FRC_LIMIT" of SOME s => valOf (Int.fromString s) | NONE => 300) functions;'; echo 'val _ = print "that is all\n";'; } > "$dir/a.sml"
+    (cd "$hol" && "$HOLDIR/bin/hol" --maxheap 4000 < "$dir/a.sml") 2>&1 | tee "$dir/out" | grep --line-buffered -E '^(> )*(proved|open|left out|  left:) ' | sed 's/^\(> \)*//'
+    grep -q 'that is all' "$dir/out" || { grep -v '^>* *$' "$dir/out" | tail -8 >&2; echo "frc: HOL4 stopped" >&2; exit 2; }
+    { sum; sed -n 's/^\(> \)*proved \([^ ]*\) :.*/\2/p' "$dir/out"; } > "$file.proved"
+    ! grep -qE '^(> )*open ' "$dir/out"
+    exit
+fi
 [ "$command" = build ] || { ask "$command"; exit; }
 
 tools=${MFAHR:-$here/../../microFahr/build}

@@ -284,6 +284,16 @@ void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         say("(Var ");
         hol_variable(node_sym[n]);
         put(')');
+    } else if (k == K_RET or k == K_RETURN) {
+        say("(Var (Local \"ret\"))");
+    } else if (is_rule(n, R_IMPLICATION) and node_next[node_next[node_next[first]]] == 0) {
+        // a implies b is not a, or b.
+        say("(Or (Not ");
+        later(0, H_CLOSE, waiting);
+        later(last_kid(n), 0, waiting);
+        later(0, H_SPACE, waiting);
+        later(0, H_CLOSE, waiting);
+        later(first, 0, waiting);
     } else if (k == K_TRUE) {
         say("(BoolConst T)");
     } else if (k == K_FALSE) {
@@ -897,11 +907,17 @@ void hol_params(i64 in 0..SYMS s) {
 }
 
 void hol_function(i64 in 0..SYMS s) {
-    fn = s;
-    deep = 0;
     say("Fun ");
     hol_params(s);
-    say("\n   (block [");
+    say("\n   (");
+    hol_body(s);
+    put(')');
+}
+
+void hol_body(i64 in 0..SYMS s) {
+    fn = s;
+    deep = 0;
+    say("block [");
     hol_first = true;
     i64 in 0..NODES n = node_next[node_child[last_kid(sym_node[s])]];
     while (not failed) {
@@ -921,7 +937,7 @@ void hol_function(i64 in 0..SYMS s) {
             n = hol_statement(n);
         }
     }
-    say("])");
+    put(']');
 }
 
 // The whole program, as SML for a theory that has the overloads ty, rg and block, and the function program. prefix is in front of every name it defines.

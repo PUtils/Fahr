@@ -7,6 +7,7 @@
 //   u70       Undefined from main is printed, and the program ends with this code
 //   m(name)   where the program starts
 //   o(rug)    the words in front of a function come in this order, or in another one that is given too
+//   v(name)   HOL4 has proved this function
 //   E A       express end, and a first index that is not 0, which frc does not compile yet
 
 bool word_is(i64 in 0..NODES n, read u8[] word) {
@@ -233,7 +234,7 @@ void read_options() {
                 at = at + 1;
             }
         }
-        if (c == 'm' or c == 'o') {
+        if (c == 'm' or c == 'o' or c == 'v') {
             i64 in 0..1025 from = 0;
             i64 in 0..1025 count = 0;
             if (at < 1024) { from = at + 1; }
@@ -244,6 +245,10 @@ void read_options() {
                 if (at < 1024) { at = at + 1; }
             }
             if (c == 'm' and from + count <= 1024) { entry_name = name_of(opts, from, count); }
+            if (c == 'v' and from + count <= 1024) {
+                if (proved_names < 255) { proved_names = proved_names + 1; }
+                proved_name[proved_names] = name_of(opts, from, count);
+            }
         }
     }
 }
