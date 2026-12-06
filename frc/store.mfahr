@@ -322,6 +322,8 @@ global {
     u8[65536] out;
     i64 in 0..65537 out_len;
     bool told;                          // the error is written
+    bool wide;                          // a place in a message also says where what it is about ends, for the long form
+    i64 in 0..SRC1 err_end;             // where what the next message is about ends, or 0 if only its start is known
     bool mute;                          // nothing is written for now
 
     // While code is written, which is done twice: first to see how much room everything takes, and then in earnest.

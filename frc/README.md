@@ -60,6 +60,8 @@ What you can do:
 - **A misspelling** is looked for where it helps: a name that is not declared, against the other names in the file and Fahr's words, and a word that the
   grammar cannot read, against Fahr's words, as in `whlie` and `viod`. A word of another language says what Fahr has instead, as `let` and `null` do. A name
   that is in the file, but not known where it is used, is said to be.
+- **The carets** are under all of what the error is about: a whole expression, as in `(a + b) * 2`, over as many lines as it takes, with the
+  middle left out past four. frc gives where it ends only when the launcher asks for it, so what it prints by itself stays one place per message.
 - **What is there twice,** a name, a label, a word in front of a function, an option or a file in `fahr.config`, is shown where it is first, as a line above the error.
 
 - **`--concise`,** or `report short;` in `fahr.config`, writes each on one line, as `a.fahr:2:5: error: this does not say ...`. `report long;` is the default.
@@ -69,7 +71,7 @@ What you can do:
 - **Both flags** work with every command.
 - **`frc fix FILE`** takes the first error, and what [`reports.txt`](reports.txt) says can be done about it. A **fix** keeps what the program means, and is made
   as it is: a missing `;`, `)`, `]` or `}`, braces around the statement after an `if`, `while` or `for`, `a < b < c` as `a < b and b < c`, a word in front of a
-  function or a file in `fahr.config` that is there twice, `recursive` where `fahr.config` asks for it, and `as` where one name or number goes to another integer type.
+  function or a file in `fahr.config` that is there twice, `recursive` where `fahr.config` asks for it, and `as` where a value goes to another integer type, with parentheses around a value of more than one token.
   A **choice** is one of several, and only the programmer knows which is meant: the overflow mode, `gc` or `ngc`, the name or word that a misspelling is near, a value
   taken out of a `ret`, `!= 0` after a number used as a condition. `frc fix` lists them, and `--pick N` takes one.
 - **What frc fix makes sure of.** Each change is tried in the file, which is then checked again, and kept only if the error is gone from its place. A choice that
@@ -254,8 +256,8 @@ have to be what `mfc` makes of them. These are tests and not proofs, and nothing
 every function, and on [`prove_bad.fahr`](../tests/prove_bad.fahr), whose functions do not do what they say, go past a range, call what they may not or do not end.
 
 **Each message has its own long form.** [`check_reports.py`](../tests/check_reports.py) has each message of the tests above in `reports.txt`, each page it names there, and runs
-the long form, `--concise`, `--pedantic`, `report` with its log, and `frc fix` with its fixes and choices on small projects: misspelled names and words, files with
-carriage returns or no last newline, and a file that cannot be written.
+the long form, `--concise`, `--pedantic`, `report` with its log, and `frc fix` with its fixes and choices on small projects: carets under whole expressions and over lines,
+misspelled names and words, files with carriage returns or no last newline, and a file that cannot be written.
 
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.

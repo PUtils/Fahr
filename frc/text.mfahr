@@ -87,6 +87,15 @@ void say_source(i64 in 0..SRC1 from, i64 in 0..SRC1 end) {
 
 // path:line:column, for a place in the source
 void say_place(i64 in 0..SRC1 at) {
+    for (i64 i = 0; i < 256; i++) {
+        if (i < path_len) { put(path[i]); }
+    }
+    put(':');
+    say_where(at);
+}
+
+// line:column, for a place in the source
+void say_where(i64 in 0..SRC1 at) {
     i64 in 1..(SRC + 2) line = 1;
     i64 in 0..SRC1 start = 0;
     bool more = true;
@@ -98,10 +107,6 @@ void say_place(i64 in 0..SRC1 at) {
             start = i + 1;
         }
     }
-    for (i64 i = 0; i < 256; i++) {
-        if (i < path_len) { put(path[i]); }
-    }
-    put(':');
     say_number(line);
     put(':');
     i64 in 0..SRC1 from = start;
@@ -112,21 +117,39 @@ void say_place(i64 in 0..SRC1 at) {
 // A warning: about something that is not wrong, or that frc cannot tell. It comes before anything else that is printed, and in assembly as a comment.
 bool warned(i64 in 0..SRC1 at) {
     if (pedantic) { ret error_at(at); }
-    if (failed or mute or asked != 'c' and asked != 'a') { ret false; }
+    if (failed or mute or asked != 'c' and asked != 'a') {
+        err_end = 0;
+        ret false;
+    }
     if (asked == 'a') { say("; "); }
     say_place(at);
+    say_end(at);
     say(": warning: ");
     ret true;
 }
 
+// :line:column of the last byte of what the message is about, where its end is known and the long form asks for it.
+void say_end(i64 in 0..SRC1 at) {
+    i64 in 0..SRC1 end = err_end;
+    err_end = 0;
+    if (wide and end > at + 1) {
+        put(':');
+        say_where(end - 1);
+    }
+}
+
 // path:line:column: error:, for a place in the source. Only the first error is told.
 bool error_at(i64 in 0..SRC1 at) {
-    if (failed) { ret false; }
+    if (failed) {
+        err_end = 0;
+        ret false;
+    }
     failed = true;
     mute = false;
     held = false;
     out_len = 0;                        // what was being printed is not whole
     say_place(at);
+    say_end(at);
     say(": error: ");
     ret true;
 }

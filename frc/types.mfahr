@@ -41,7 +41,40 @@ bool wrong(i64 in 0..NODES n) {
         doubt = true;
         ret false;
     }
+    err_end = node_stop(n);
     ret error_at(tok_use[node_tok[n]]);
+}
+
+// Where part n ends in the source: after its last token, and after the ) and ] that close what it opens.
+i64 in 0..SRC1 node_stop(i64 in 0..NODES n) {
+    i64 in 0..NODES k = n;
+    for (i64 i = 0; i < NODES; i++) {
+        if (node_child[k] == 0) { break; }
+        k = last_kid(k);
+    }
+    i64 in 0..TOKENS first = node_tok[n];
+    i64 in 0..TOKENS last = node_tok[k];
+    i64 in 0..TOKENS end = last;
+    i64 in 0..TOKENS depth = 0;
+    for (i64 i = 0; i < TOKENS; i++) {
+        i64 t = first + i;
+        if (t >= tokens or t >= TOKENS) { break; }
+        if (t > last and depth == 0) { break; }
+        i64 in 0..KINDS w = tok_kind[t];
+        if ((w == K_LPAREN or w == K_LBRACKET) and depth < TOKENS - 1) { depth = depth + 1; }
+        if ((w == K_RPAREN or w == K_RBRACKET) and depth > 0) { depth = depth - 1; }
+        end = t;
+    }
+    // A label's token is where the label is defined, so at the place it is used, its end is the end of the label's name.
+    i64 in 0..SRC1 at = tok_use[end];
+    if (at == tok_at[end]) { ret tok_end[end]; }
+    for (i64 i = 0; i < 256; i++) {
+        if (at >= SRC) { ret at; }
+        u8 c = src[at];
+        if (not (c == '@' or c == '_' or c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z' or c >= '0' and c <= '9')) { ret at; }
+        at = at + 1;
+    }
+    ret at;
 }
 
 void complain(i64 in 0..NODES n, read u8[] text) {

@@ -206,13 +206,27 @@ What you can do:
 * Using reference for: names and returns (docs/design.md#names-and-returns), a program (docs/grammar.md#a-program)
 """
 
+# Carets under the whole expression, on one line and on several
+SPAN = """3     panic i32 b = a + a * 2;
+                    ^^^^^^^^^
+"""
+LINES = """3     q[1 +
+        ^^^
+4       2 +
+        ^^^
+  ...
+7       5] = 1;
+        ^
+"""
+
 # frc fix: the file, what it has, what it has after frc fix --write, and whether there was a fix
 FIXES = [
     ("semi.fahr", "ngc void main() {\n    panic i64 a = 1 // one\n    panic i64 b = 2;\n}\n", "ngc void main() {\n    panic i64 a = 1; // one\n    panic i64 b = 2;\n}\n", True),
     ("brace.fahr", "ngc void main() {\n    panic i64 a = 1;\n", "ngc void main() {\n    panic i64 a = 1;\n}\n", True),
     ("word.fahr", "ngc ngc void main() { }\n", "ngc void main() { }\n", True),
     ("cast.fahr", "ngc void main() { panic i64 a = 1; panic i32 b = a; }\n", "ngc void main() { panic i64 a = 1; panic i32 b = a as i32; }\n", True),
-    ("cast2.fahr", "ngc void main() { panic i64 a = 1; panic i32 b = a + a; }\n", None, False),
+    ("cast2.fahr", "ngc void main() { panic i64 a = 1; panic i32 b = a + a; }\n", "ngc void main() { panic i64 a = 1; panic i32 b = (a + a) as i32; }\n", True),
+    ("cast3.fahr", "ngc void main() { panic i64 a = 1; panic i32 b = (a + a); }\n", "ngc void main() { panic i64 a = 1; panic i32 b = (a + a) as i32; }\n", True),
     ("plus.fahr", "ngc void main() { panic i64 a = 1 +; }\n", None, False),
     ("ok.fahr", "ngc void main() { }\n", None, True),
     ("braces.fahr", "ngc void main() {\n    if (true) ret;\n}\n", "ngc void main() {\n    if (true) { ret; }\n}\n", True),
@@ -290,6 +304,13 @@ def check_launcher(bad):
         same("a misspelled word", launch(d, "check", "typo.fahr"), (1, TYPO, ""))
         write("name.fahr", "ngc void main() {\n    panic i64 count = 1;\n    cuont = 2;\n}\n")
         same("a misspelled name", launch(d, "check", "name.fahr"), (1, NAME, ""))
+        write("span.fahr", "ngc void main() {\n    panic i64 a = 1;\n    panic i32 b = a + a * 2;\n}\n")
+        status, out, err = launch(d, "check", "span.fahr")
+        same("carets under an expression", "\n".join(out.splitlines()[2:4]) + "\n", SPAN)
+        same("an expression, --concise", launch(d, "check", "--concise", "span.fahr")[1], "span.fahr:3:19: error: this is panic i64, and goes to panic i32. Cast it with as\n")
+        write("lines.fahr", "ngc void main() {\n    panic u8[3] q = 0;\n    q[1 +\n      2 +\n      3 +\n      4 +\n      5] = 1;\n}\n")
+        status, out, err = launch(d, "check", "lines.fahr")
+        same("carets over lines", "\n".join(out.splitlines()[2:9]) + "\n", LINES)
         for name, before, pick, after, listed in PICKS:
             write(name, before)
             status, out, err = launch(d, "fix", name)

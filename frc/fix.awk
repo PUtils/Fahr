@@ -1,6 +1,8 @@
 # Runs one of fixes.awk's changes on a file, and writes the file with it, or exits with 1 if the change cannot be made there.
 #
-#   awk -f token.awk -f fixes.awk -f fix.awk -v action=ACTION -v arg=ARG -v row=LINE -v col=COLUMN -v text=MESSAGE FILE
+#   awk -f token.awk -f fixes.awk -f fix.awk -v action=ACTION -v arg=ARG -v row=LINE -v col=COLUMN -v erow=LINE -v ecol=COLUMN -v text=MESSAGE FILE
+#
+# erow and ecol are where what the error is about ends, its last byte.
 #
 # Lines that end in a carriage return keep it.
 {

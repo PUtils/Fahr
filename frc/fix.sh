@@ -10,8 +10,8 @@
 # back after each try, and if anything stops the run.
 here=$(dirname "$0")
 frc=$1 file=$2 write=$3 pedantic=${4:+--pedantic} concise=${5:+--concise} pick=$6 all=$7
-FRC_LOG=no
-export FRC_LOG
+FRC_LOG=no FRC_WIDE=1
+export FRC_LOG FRC_WIDE
 us=$(printf '\037')
 dir=$(mktemp -d) || exit 2
 trap 'rm -rf "$dir"' EXIT
@@ -26,14 +26,14 @@ first_error() {
     LC_ALL=C awk -f "$here/token.awk" -f "$here/fixes.awk" -f "$here/report.awk" -v form=fix -v table="$here/reports.txt" \
         -v grammar="$here/../docs/grammar.md" < "$dir/before" > "$dir/first"
     [ -s "$dir/first" ] || return 1
-    IFS=$us read -r path row col text < "$dir/first"
+    IFS=$us read -r path row col text erow ecol < "$dir/first"
     error=$(grep -m 1 ': error: ' "$dir/before")
 }
 
 # The file with a change, into $dir/fixed. A file that has no newline at its end keeps none.
 change() {
     LC_ALL=C awk -f "$here/token.awk" -f "$here/fixes.awk" -f "$here/fix.awk" -v action="$1" -v arg="$2" -v row="$row" -v col="$col" \
-        -v text="$text" "$path" > "$dir/fixed" 2> /dev/null || return 1
+        -v erow="$erow" -v ecol="$ecol" -v text="$text" "$path" > "$dir/fixed" 2> /dev/null || return 1
     if [ -s "$path" ] && [ -n "$(tail -c 1 "$path")" ]; then
         n=$(wc -c < "$dir/fixed")
         head -c $((n - 1)) "$dir/fixed" > "$dir/fixed1" && mv "$dir/fixed1" "$dir/fixed"
@@ -77,7 +77,7 @@ asked() {
 }
 
 report() {
-    FRC_LOG= "$frc" check $pedantic $concise "$file" >&2 < /dev/null
+    FRC_LOG= FRC_WIDE= "$frc" check $pedantic $concise "$file" >&2 < /dev/null
 }
 
 if ! first_error; then

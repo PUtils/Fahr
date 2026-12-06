@@ -532,11 +532,13 @@ void tell_vows(i64 in 0..SYMS s) {
                 if (count < 999999) { count = count + 1; }
             }
             if (vow[e] == 2) {
+                err_end = node_stop(e);
                 if (warned(tok_use[node_tok[e]])) { say("frc cannot show this, and does not use it\n"); }
             }
         }
     }
     if (strange == 0) { ret; }
+    err_end = node_stop(strange);
     if (warned(tok_use[node_tok[strange]])) {
         say("this has a call, forall, exists or old, which frc does not check yet");
         if (count > 1) {

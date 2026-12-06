@@ -4,6 +4,7 @@
 //   b         & and | are for bits, and && and || logical
 //   g n       no gc function, no ngc function
 //   p         warnings are errors
+//   w         a place in a message also says where what it is about ends, as path:line:column:line:column, for the long form
 //   u70       Undefined from main is printed, and the program ends with this code
 //   m(name)   where the program starts
 //   o(rug)    the words in front of a function come in this order, or in another one that is given too
@@ -261,6 +262,7 @@ void read_options() {
         if (c == 'g') { no_gc = true; }
         if (c == 'n') { no_ngc = true; }
         if (c == 'p') { pedantic = true; }
+        if (c == 'w') { wide = true; }
         if (c == 'E') { too_early("express end"); }
         if (c == 'A') { too_early("a first index other than 0"); }
         if (c == 'u') {

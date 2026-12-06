@@ -1,4 +1,5 @@
-# frc fix's changes, on lines[1] to lines[count], for the error at line row, byte col, with the message text. fix.awk runs one on a file, and
+# frc fix's changes, on lines[1] to lines[count], for the error at line row, byte col, with the message text. What it is about ends at line
+# erow, byte ecol, its last byte, where that is known. fix.awk runs one on a file, and
 # report.awk runs one on a copy of the lines, to show what it would write.
 #
 # Each is named in reports.txt, after fix for a change that keeps what the program means, or after choose for one of several, where only the
@@ -63,7 +64,8 @@ function fix_drop_listed(    s, n) {
     return 1
 }
 
-# A value of one name or number that goes to another integer type: as and that type, without its mode or range.
+# A value that goes to another integer type: as and that type, without its mode or range. A value of more than one token, on one line, goes in
+# parentheses first.
 function fix_cast(    s, n, k, t, m, words, i) {
     k = index(text, ", and goes to ")
     if (!k) return 0
@@ -74,6 +76,14 @@ function fix_cast(    s, n, k, t, m, words, i) {
     for (i = 1; i <= m; i++) if (words[i] ~ /^[iu](8|16|32|64)$/) { t = words[i]; break }
     if (t == "" || index(t, "[")) return 0
     s = lines[row]
+    if (erow + 0 == row && ecol + 0 > col + token_len(s, col) - 1) {
+        n = ecol + 0
+        if (substr(s, col, 1) == "(" && substr(s, n, 1) == ")" && balanced(substr(s, col + 1, n - col - 1)))
+            lines[row] = substr(s, 1, n) " as " t substr(s, n + 1)
+        else
+            lines[row] = substr(s, 1, col - 1) "(" substr(s, col, n - col + 1) ") as " t substr(s, n + 1)
+        return 1
+    }
     if (substr(s, col, 1) !~ /[A-Za-z_0-9]/) return 0
     n = token_len(s, col)
     k = col + n
@@ -81,6 +91,17 @@ function fix_cast(    s, n, k, t, m, words, i) {
     if (substr(s, k, 1) !~ /[;),\]]/) return 0
     lines[row] = substr(s, 1, col + n - 1) " as " t substr(s, col + n)
     return 1
+}
+
+# Whether the parentheses in s close what they open, in order.
+function balanced(s,    i, d, c) {
+    d = 0
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "(") d++
+        if (c == ")" && --d < 0) return 0
+    }
+    return d == 0
 }
 
 # A statement after if, while or for that is not in braces: from the error to its ; on the same line.

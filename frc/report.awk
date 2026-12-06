@@ -2,7 +2,7 @@
 #
 #   awk -f token.awk -f fixes.awk -f report.awk -v form=long -v table=frc/reports.txt -v grammar=docs/grammar.md -v config=PATH -v fixer="frc fix"
 #
-# form is long or short, or fix, for frc fix: the first error, as its path, line, column and text, with the byte 037 between them, and then a line for
+# wide keeps, in the short form, where what each message is about ends, as frc gives it. form is long or short, or fix, for frc fix: the first error, as its path, line, column and text, with the byte 037 between them, and then a line for
 # its fix, as fix, the action and its argument, or one for each choice, as choose, the action, the argument and what it does.
 #
 # A message is path:line:column: error: text, or the same with warning, and in assembly it starts with "; ". The long form takes the line from the
@@ -189,6 +189,23 @@ function foreign(w) {
     return "Fahr has no " w ": a function starts with gc or ngc and its type, as in ngc void f() { }"
 }
 
+# The lines from r, byte c, to er, byte ec, each with carets under what is in the span. Of more than four lines, the first two and the last
+# are shown.
+function show_span(path, r, c, er, ec,    i, s, from, to, w) {
+    w = length(er)
+    for (i = r; i <= er; i++) {
+        if (er - r > 3 && i == r + 2) { print under("", w) " ..."; i = er - 1; continue }
+        s = line_of(path, i)
+        from = i == r ? c : 1
+        if (i > r) while (substr(s, from, 1) ~ /[ \t]/) from++
+        to = i == er ? ec : length(s)
+        if (i < er) while (to > from && substr(s, to, 1) ~ /[ \t]/) to--
+        if (to < from) to = from
+        print sprintf("%" w "s", i) " " s
+        print under(sprintf("%" w "s", i) " ", w + 1) under(s, from - 1) marks(s, from, to - from + 1, "^")
+    }
+}
+
 # What a change would write: its lines, each as "number | line", one under another, or "" if it cannot be made.
 function preview(path, r, c, t, action, arg,    m, i, out) {
     delete lines
@@ -210,17 +227,25 @@ function preview(path, r, c, t, action, arg,    m, i, out) {
     else if ((k = index(l, ": warning: ")) > 0) { kind = "warning"; msg = substr(l, k + 11) }
     place = substr(l, 1, k - 1)
     if (kind == "" || place !~ /:[0-9]+:[0-9]+$/) { print $0; next }
-    if (form == "short") { print l; next }
+    # frc can give where what the message is about ends, too, as path:line:column:line:column.
+    er0 = ec0 = 0
+    if (place ~ /:[0-9]+:[0-9]+:[0-9]+:[0-9]+$/) {
+        ec0 = place; sub(/.*:/, "", ec0); ec0 = ec0 + 0; sub(/:[0-9]+$/, "", place)
+        er0 = place; sub(/.*:/, "", er0); er0 = er0 + 0; sub(/:[0-9]+$/, "", place)
+    }
+    if (form == "short") { print (wide ? l : place ": " kind ": " msg); next }
     c0 = place; sub(/.*:/, "", c0); c0 = c0 + 0
     sub(/:[0-9]+$/, "", place)
     r0 = place; sub(/.*:/, "", r0); r0 = r0 + 0
     path = place; sub(/:[0-9]+$/, "", path)
+    if (er0 < r0 || er0 == r0 && ec0 < c0) { er0 = r0; ec0 = c0 + token_len(line_of(path, r0), c0) - 1 }
+    erow = er0; ecol = ec0
     e = entry(msg)
     choices(e, path, r0, c0)
     if (form == "fix") {
         if (kind != "error") next
         us = "\037"
-        print path us r0 us c0 us msg
+        print path us r0 us c0 us msg us er0 us ec0
         if (e && fix[e] != "") { a = fix[e]; k = index(a, " "); print "fix" us (k ? substr(a, 1, k - 1) us unquote(substr(a, k + 1)) : a us) }
         for (i = 1; i <= nch; i++) print "choose" us ch_action[i] us ch_arg[i] us ch_label[i]
         exit
@@ -241,8 +266,7 @@ function preview(path, r, c, t, action, arg,    m, i, out) {
             print under(at[1] " ", length(at[1]) + 1) under(fs_, at[2] - 1) marks(fs_, at[2], token_len(fs_, at[2]), "-") " first here"
         }
     }
-    print r0 " " src
-    print pad under(src, c0 - 1) marks(src, c0, token_len(src, c0), "^")
+    show_span(path, r0, c0, er0, ec0)
     print rule
     reason = msg; first = ""
     if (e && cut[e] != "" && (k = index(msg, cut[e])) > 0) {
