@@ -15,6 +15,8 @@ OPTIONS = [
     ("express each; proof manual; seed 42 all; endian little all; hot all; fetch cache;", "a.fahr", ""),
     ("report long;", "a.fahr", "\nlong"), ('report short "logs" "frc.log";', "a.fahr", "\nshort\tlogs\tfrc.log"), ('recursion enable all all; report long "a\\"b" "c";', "a.fahr", "r1\nlong\ta\"b\tc"),
     ("report long; report short;", "a.fahr", "this option is already stated above"), ('report short "logs";', "a.fahr", "expected"),
+    ("web worker;", "a.fahr", ""), ("web jspi;", "a.fahr", "J"), ("web c; pedantic all;", "a.fahr", "Cp"), ("web jspi; web c;", "a.fahr", "already stated"),
+    ("web wasm;", "a.fahr", "error"),
 ]
 
 FACT = "{} ngc panic i64 fact(i64 in 0..21 n) {} {{ ret if (n == 0) 1 else n * fact(n - 1); }}"

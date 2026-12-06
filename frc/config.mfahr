@@ -10,6 +10,8 @@
 //   o(rug)    the words in front of a function come in this order, or in another one that is given too
 //   v(name)   HOL4 has proved this function
 //   E A       express end, and a first index that is not 0, which frc does not compile yet
+//   J C       a web page runs the program through JavaScript Promise Integration, or on the C VM; in a worker otherwise. frc has no web
+//             target yet, so it only keeps these
 //
 // If the config has report, a second line says how the launcher writes errors and warnings: long or short, and, after tabs, the log's folder and name.
 
@@ -171,6 +173,9 @@ void write_option(i64 in 0..NODES root, i64 in 0..NODES n) {
             say_name(name_at_node(kid(n, 4)));
             put(')');
         }
+    } else if (word_is(first, "web")) {
+        if (word_is(second, "jspi")) { put('J'); }
+        if (word_is(second, "c")) { put('C'); }
     } else if (word_is(first, "express") and word_is(second, "end")) {
         if (covers(last)) { put('E'); }
     } else if (word_is(first, "default") and word_is(second, "array")) {

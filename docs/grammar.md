@@ -815,6 +815,7 @@ option = "cbit" ( scope | "exclude" files )
        | ( "pedantic" | "hot" ) scope
        | "proof" ( "auto" | "manual" ) ";"
        | "report" ( "long" | "short" ) [ STRING STRING ] ";"
+       | "web" ( "worker" | "jspi" | "c" ) ";"
        | "seed" ( "random" | INT ) "all" ";"
        | "entry" "(" STRING "," NAME ")" ";"
        | "underentry" ( "error" | "print" INT ) ";"
@@ -846,6 +847,7 @@ pedantic all;
 hot file { "src/draw.fahr"; }
 proof manual;
 report short "logs" "frc.log";
+web jspi;
 seed 42 all;
 entry("tools/my, app.fahr", start);
 underentry print 70;

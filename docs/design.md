@@ -1864,6 +1864,24 @@ proof auto;         // the default
 proof manual;       // a build only checks what was proved, and fails where something is missing
 ```
 
+### Web pages
+
+**Decided 2026-12-06.** A program can be built as a web page: a page, and a `.wasm` file holding nanoFahr's runner and the
+program's bytecode. How the page runs it is one option, the same for the whole project:
+
+```
+web worker;         // the default: nanoFahr's proved runner, in a web worker
+web jspi;           // the proved runner on the page, through JavaScript Promise Integration
+web c;              // nanoFahr's C VM, tested and not proved
+```
+
+The compiler's `--web` flag says the same for one build, and wins over `fahr.config`, as `--pedantic` does. The proved runner is
+one call from start to end, so the page runs it where it can wait for the screen: in a worker, which needs the page to be
+cross-origin isolated, or through JavaScript Promise Integration, which only some browsers have. **A proved page never falls back
+to the C VM:** in a browser that cannot run it, it says so, so that a page is proved or not by how it was built, not by the
+browser it is opened in. `mfc --target web --web` is the same in microFahr. frc has no web target yet; it reads the option and
+keeps it for one.
+
 ### Language
 
 | What | Decided | Where |
