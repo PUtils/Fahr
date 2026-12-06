@@ -447,6 +447,11 @@ see defaults = docs/default.md
 
 # Lending
 
+when an i4 or u4 in an array shares its byte with the next one
+because An array packs its i4 or u4 two to a byte, so one of them has no address of its own, and a parameter that is lent to edit is an address.
+do Copy the element into a variable of its own, lend that, and write it back into the array
+see number widths = docs/design.md#number-widths
+
 when only a variable, or part of one, can be lent
 because A read or edit parameter is the caller's own variable, so only a variable can be given to it.
 do Put the value in a variable first, and lend that
