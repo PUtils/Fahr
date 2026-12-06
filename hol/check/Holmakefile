@@ -1,0 +1,3 @@
+# Checking what frc compiles against the definition. Needs nanoFahr's machine, in NANOFAHR.
+NANOFAHR = ../../../nanoFahr
+INCLUDES = .. $(NANOFAHR)/hol $(HOLDIR)/src/integer

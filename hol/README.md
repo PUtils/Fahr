@@ -1,7 +1,7 @@
 <h1><img src="../docs/logo/fahr-mark.svg" alt="" height="32"> The core's meaning, in HOL4</h1>
 
 **Status: begun, 2026-12-02.** What a program in [the core](../docs/grammar.md) means, as definitions in HOL4 that also run. [frc](../frc/README.md)
-compiles it, and nothing here is about what frc writes.
+compiles it, and nothing here is about what frc writes: [`check`](check/README.md) checks that, one build at a time.
 
 | Theory | What it has |
 |---|---|
