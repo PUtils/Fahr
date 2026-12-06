@@ -814,6 +814,7 @@ option = "cbit" ( scope | "exclude" files )
        | "endian" ( "machine" | "little" | "big" ) scope
        | ( "pedantic" | "hot" ) scope
        | "proof" ( "auto" | "manual" ) ";"
+       | "report" ( "long" | "short" ) [ STRING STRING ] ";"
        | "seed" ( "random" | INT ) "all" ";"
        | "entry" "(" STRING "," NAME ")" ";"
        | "underentry" ( "error" | "print" INT ) ";"
@@ -844,6 +845,7 @@ endian machine all;
 pedantic all;
 hot file { "src/draw.fahr"; }
 proof manual;
+report short "logs" "frc.log";
 seed 42 all;
 entry("tools/my, app.fahr", start);
 underentry print 70;

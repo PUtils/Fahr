@@ -14,13 +14,48 @@ frc/frc asm examples/life.fahr      # its nanoFahr assembly
 frc/frc read examples/life.fahr     # only how it is written
 frc/frc tree examples/life.fahr     # its tree
 frc/frc hol examples/life.fahr      # the program as the definition in HOL4 has it
+frc/frc fix a.fahr                  # shows a change that fixes the first error, where it has one. --write makes it
 ```
 
 `frc build` takes microFahr's assembler and runner from `../microFahr/build`, or from where `MFAHR` says.
 
+## Errors and warnings
+
+frc stops at the first error. Each error and warning says where it is, why, and what can be done about it:
+
 ```
-a.fahr:1:16: error: this does not say what happens to a number that does not fit: write panic, clamp, modulo, assertive or wassertive in front of i64, or a range after it
+line 2 in a.fahr has an error!
+-------------------
+2     i64 x = 3;
+      ^^^
+-------------------
+The reason is, that this does not say what happens to a number that does not fit. A number that goes past its type is something Fahr never decides for the program: each integer type says what happens then, with its overflow mode or a range.
+-------------------
+What you can do:
+
+* Write panic, clamp, modulo, assertive or wassertive in front of i64, or a range after it
+* Using reference for: overflow modes (docs/design.md#overflow-modes), number widths (docs/design.md#number-widths), overflow modes, in short (docs/reference/README.md#overflow-modes)
 ```
+
+A warning begins `line 3 in a.fahr has a warning`, and its list also says what to keep in mind if it is left as it is. Where a fix is known, the list starts with
+`frc fix`, and where an option of `fahr.config` changes the outcome, it names the option.
+
+- **`--concise`,** or `report short;` in `fahr.config`, writes each on one line, as `a.fahr:2:5: error: this does not say ...`. `report long;` is the default.
+- **`report long "logs" "frc.log";`** also writes them to `logs/frc.log`, next to `fahr.config`. If that file is there already, the next is `frc-1.log`, then `frc-2.log`.
+  A log is written only when there is something in it.
+- **`--pedantic`** makes warnings errors for one run, as `pedantic all;` does for the project. Such an error says that it would be a warning without it.
+- **Both flags** work with every command.
+- **`frc fix FILE`** takes the first error, and makes the change that [`reports.txt`](reports.txt) names for it, if there is one: a missing `;`, `)`, `]` or `}`,
+  a word in front of a function that is there twice, a file listed twice in `fahr.config`, `recursive` where `fahr.config` asks for it, and `as` where one name or
+  number goes to another integer type. It checks the file again, and keeps the change only if that error is gone from its place. It shows the change, and asks before
+  writing it; `--write` writes it without asking. Otherwise it says that there is no fix yet.
+
+| File | What it does |
+|---|---|
+| [`reports.txt`](reports.txt) | For each message: why Fahr has the rule, what to do, what `frc fix` does, what in `fahr.config` changes it, and the pages to read |
+| [`report.awk`](report.awk) | Writes frc's one-line messages in the long form, with the line from the file and the table's entry |
+| [`fix.sh`](fix.sh), [`fix.awk`](fix.awk) | `frc fix`, and its changes. A new fix is a function in `fix.awk`, named in `reports.txt` |
+| [`token.awk`](token.awk) | How long a token is, for the carets and the fixes |
 
 ## How it reads a program
 
@@ -42,7 +77,7 @@ the machine runs it over the source. The machine keeps its own stacks, since mic
 
 | Option | Now |
 |---|---|
-| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry` | Done. `entry` matters where it names the file being built. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
+| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry`, `report` | Done. `entry` matters where it names the file being built. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
 | `express end`, `default array` other than 0 | Refused, as they change what a program means, and frc does not compile that yet |
 | `proof`, `endian`, `seed`, `hot`, `default channel`, `infi` and `round`, `fetch`, `compatible`, `libs`, `access` | Read, and there is nothing yet that they change |
 
@@ -172,7 +207,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 78 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -189,6 +224,9 @@ have to be what `mfc` makes of them. These are tests and not proofs, and nothing
 
 **HOL4 proves what is right, and nothing else.** [`check_prove.py`](../tests/check_prove.py) runs `frc prove` on [`prove.fahr`](../tests/prove.fahr) and two examples, where it has to prove
 every function, and on [`prove_bad.fahr`](../tests/prove_bad.fahr), whose functions do not do what they say, go past a range, call what they may not or do not end.
+
+**Each message has its own long form.** [`check_reports.py`](../tests/check_reports.py) has each message of the tests above in `reports.txt`, each page it names there, and runs
+the long form, `--concise`, `--pedantic`, `report` with its log and `frc fix` on small projects.
 
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.

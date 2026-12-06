@@ -8,16 +8,32 @@
 #   frc read FILE             checks only how FILE is written, for all of Fahr
 #   frc tree FILE             prints FILE's tree
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
+#   frc fix FILE [--write]    shows a change that fixes FILE's first error, if frc fix has one, and makes it if asked to
 #
+# Each takes --concise, which writes each error and warning on one line, and --pedantic, which makes warnings errors.
 # prove needs HOL4 in HOLDIR. What it proves is written to FILE.proved, and check and build use that as long as FILE is the same.
 # build uses microFahr's assembler and runner. MFAHR is where they are, and otherwise they are looked for in microFahr/build next to this repository.
 here=$(dirname "$0")
 usage() { sed -n 's/^#   /usage: /p' "$0" >&2; exit 2; }
-case "$1" in build|prove|check|asm|read|tree|hol) ;; *) usage ;; esac
-command=$1 file=$2
-out=$(basename "$file" .fahr)
-if [ "$command" = build ] && [ $# -eq 4 ] && [ "$3" = -o ]; then out=$4; elif [ $# -ne 2 ]; then usage; fi
+case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; *) usage ;; esac
+command=$1
+shift
+file= out= concise= pedantic= write=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --concise) concise=1 ;;
+        --pedantic) pedantic=p ;;
+        --write) [ "$command" = fix ] || usage; write=1 ;;
+        -o) [ "$command" = build ] && [ $# -ge 2 ] || usage; out=$2; shift ;;
+        -*) usage ;;
+        *) [ -z "$file" ] || usage; file=$1 ;;
+    esac
+    shift
+done
+[ -n "$file" ] || usage
+[ -n "$out" ] || out=$(basename "$file" .fahr)
 [ -f "$file" ] || { echo "frc: no such file: $file" >&2; exit 2; }
+[ "$command" = fix ] && exec "$here/fix.sh" "$0" "$file" "$write" "$pedantic" "$concise"
 exe=$here/../build/frc
 [ -x "$exe" ] || { echo "frc: not built yet: run python3 tests/check_frc.py" >&2; exit 2; }
 # fahr.config is in the file's folder, or in the nearest one above it that has one.
@@ -27,9 +43,43 @@ while [ ! -f "$root/fahr.config" ] && [ "$root" != / ]; do
     name=$(basename "$root")/$name
     root=$(dirname "$root")
 done
+# The config as a path from here, for what is said about it
+config=
+if [ -f "$root/fahr.config" ]; then
+    config=fahr.config n=$name
+    while :; do case $n in */*) n=${n#*/} config=../$config ;; *) break ;; esac; done
+    config=$(dirname "$file")/$config
+    config=${config#./}
+fi
+# Errors and warnings: the long form or the short one, as fahr.config's report says, and --concise for this run. report can also name a log, which
+# gets them too, with a number added to its name if there is one already.
+form=long logdir= logname=
+show() {
+    LC_ALL=C awk -f "$here/token.awk" -f "$here/report.awk" -v form="$form" -v table="$here/reports.txt" -v config="$config" > "$dir0/shown"
+    cat "$dir0/shown"
+    # frc fix checks a file more than once, and says FRC_LOG=no.
+    [ -n "$logname" ] && [ "$FRC_LOG" != no ] && [ -s "$dir0/shown" ] || return 0
+    case "$logdir" in /*) d=$logdir ;; *) d=$root/$logdir ;; esac
+    mkdir -p "$d" || return 0
+    case "$logname" in ?*.*) stem=${logname%.*} ext=.${logname##*.} ;; *) stem=$logname ext= ;; esac
+    log=$d/$logname i=0
+    while [ -e "$log" ]; do i=$((i + 1)); log=$d/$stem-$i$ext; done
+    cp "$dir0/shown" "$log"
+    logname=
+}
+dir0=$(mktemp -d) || exit 2
+trap 'rm -rf "$dir0"' EXIT
+[ -n "$concise" ] && form=short
 options=
-if [ -f "$root/fahr.config" ] && [ "$(basename "$file")" != fahr.config ]; then
-    options=$({ printf 'options %s\n%s\n' "$name" "$root/fahr.config"; cat "$root/fahr.config"; } | "$exe") || { printf '%s\n' "$options" >&2; exit 1; }
+if [ -n "$config" ] && [ "$(basename "$file")" != fahr.config ]; then
+    options=$({ printf 'options %s\n%s\n' "$name" "$config"; cat "$config"; } | "$exe") || { printf '%s\n' "$options" | show >&2; exit 1; }
+    tab=$(printf '\t')
+    report=$(printf '%s\n' "$options" | sed -n 2p)
+    options=$(printf '%s\n' "$options" | sed -n 1p)
+    if [ -n "$report" ]; then
+        [ -n "$concise" ] || form=${report%%"$tab"*}
+        case "$report" in *"$tab"*) logdir=${report#*"$tab"} logname=${logdir#*"$tab"} logdir=${logdir%%"$tab"*} ;; esac
+    fi
 fi
 # What HOL4 has proved about this very file, with these options
 sum() { { printf '%s\n' "$options"; cat "$file"; } | cksum; }
@@ -37,12 +87,11 @@ proved=
 if [ "$command" != prove ] && [ -f "$file.proved" ] && [ "$(sed -n 1p "$file.proved")" = "$(sum)" ]; then
     proved=$(sed -n '2,$s/.*/v(&)/p' "$file.proved" | tr -d '\n')
 fi
-ask() { { printf '%s %s%s\n%s\n' "$1" "$options" "$proved" "$file"; cat "$file"; } | "$exe"; }
+ask() { { printf '%s %s%s%s\n%s\n' "$1" "$options" "$pedantic" "$proved" "$file"; cat "$file"; } | "$exe"; }
 if [ "$command" = prove ]; then
     [ -x "${HOLDIR:-none}/bin/hol" ] || { echo "frc: HOL4 is not in HOLDIR: set it to HOL4's folder" >&2; exit 2; }
-    dir=$(mktemp -d) || exit 2
-    trap 'rm -rf "$dir"' EXIT
-    ask prove > "$dir/a" || { cat "$dir/a" >&2; exit 1; }
+    dir=$dir0
+    ask prove > "$dir/a" || { show < "$dir/a" >&2; exit 1; }
     hol=$(cd "$here/../hol" && pwd -P)
     (cd "$hol" && "$HOLDIR/bin/Holmake" fahrProveLib.uo > "$dir/build" 2>&1) || { tail -5 "$dir/build" >&2; echo "frc: HOL4 cannot build $hol" >&2; exit 2; }
     { cat "$hol/prove.sml" "$dir/a"; echo 'val _ = prove_program (case OS.Process.getEnv "FRC_LIMIT" of SOME s => valOf (Int.fromString s) | NONE => 300) functions;'; echo 'val _ = print "that is all\n";'; } > "$dir/a.sml"
@@ -52,14 +101,24 @@ if [ "$command" = prove ]; then
     ! grep -qE '^(> )*open ' "$dir/out"
     exit
 fi
-[ "$command" = build ] || { ask "$command"; exit; }
+case $command in
+    check)
+        ask check > "$dir0/out"
+        status=$?
+        show < "$dir0/out"
+        exit $status ;;
+    asm|read|tree|hol)
+        ask "$command" > "$dir0/out" || { show < "$dir0/out"; exit 1; }
+        cat "$dir0/out"
+        [ "$command" = asm ] && sed -n '/: warning: /s/^; //p' "$dir0/out" | show >&2
+        exit 0 ;;
+esac
 
 tools=${MFAHR:-$here/../../microFahr/build}
 [ -x "$tools/nfas" ] && [ -x "$tools/mfrun" ] || { echo "frc: microFahr's nfas and mfrun are not in $tools: build microFahr, or say where they are with MFAHR" >&2; exit 2; }
-dir=$(mktemp -d) || exit 2
-trap 'rm -rf "$dir"' EXIT
-ask asm > "$dir/a.nfahr" || { cat "$dir/a.nfahr" >&2; exit 1; }
-sed -n '/: warning: /s/^; //p' "$dir/a.nfahr" >&2
+dir=$dir0
+ask asm > "$dir/a.nfahr" || { show < "$dir/a.nfahr" >&2; exit 1; }
+sed -n '/: warning: /s/^; //p' "$dir/a.nfahr" | show >&2
 "$tools/nfas" "$dir/a.nfahr" -o "$dir/a.nfb" || exit 1
 runner=$tools/mfrun
 hosts=$(sed -n 's/^    host\(io\)\{0,1\} //p' "$dir/a.nfahr" | sort -un)

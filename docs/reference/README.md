@@ -226,6 +226,7 @@ A new page is written once its feature is designed.
 | `first` | New, decided | The earliest available version, for compatibility, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
 | `lock` | New, decided | Resolve `latest` or `first` at `frc update`, and pin it in the lock file. Needs its page: [packages](../design.md#packages) |
 | `build` in `libs` | New, decided | Resolve `latest` or `first` at every compile, which is not reproducible. Needs its page: [packages](../design.md#packages) |
+| `report` | New, decided | `report long;`, the default, or `report short;`: how frc writes errors and warnings. `report short "logs" "frc.log";` also writes them to a log. `--concise` is `report short` for one run. Needs its page: [the compiler and the prover](../design.md#the-compiler-and-the-prover) |
 | Hot reload option | New, decided | `hot all;` or `hot file { }`. [Language](../design.md#language) |
 
 ## Modules

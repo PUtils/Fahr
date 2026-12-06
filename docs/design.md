@@ -1724,8 +1724,13 @@ and the program goes out through standard input and output until the host has fi
 | `frc build` | Compiles |
 | `frc prove` | Proves |
 | `frc both` | Proves everything, then compiles |
+| `frc fix` | Fixes the first error, where the fix is known |
 
 `--pedantic` works with each, and makes warnings errors.
+
+**An error or a warning** says where it is, with the line and carets under the code, the reason in that place, and what can be done: `frc fix` where it has
+a fix, the option of `fahr.config` that changes it, and the pages of the documentation to read. A warning also says what to keep in mind if it is left. `--concise`,
+or `report short;` in `fahr.config`, writes each on one line; `report long "logs" "frc.log";` also writes them to a log.
 
 **When a proof is missing or out of date,** a build runs the proof step for it. `fahr.config` can turn that off:
 

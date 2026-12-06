@@ -13,6 +13,8 @@ OPTIONS = [
     ('entry("tools/my, app.fahr", start);', "tools/my, app.fahr", "m(start)"), ('entry("a\\"b.fahr", start);', 'a"b.fahr', "m(start)"), ('entry("b.fahr", start);', "a.fahr", ""),
     ("order (recursive unbound gc) (gc recursive unbound) all; // two", "a.fahr", "o(rug)o(gru)"), ("express end all;", "a.fahr", "E"), ("default array[-1] all;", "a.fahr", "A"),
     ("express each; proof manual; seed 42 all; endian little all; hot all; fetch cache;", "a.fahr", ""),
+    ("report long;", "a.fahr", "\nlong"), ('report short "logs" "frc.log";', "a.fahr", "\nshort\tlogs\tfrc.log"), ('recursion enable all all; report long "a\\"b" "c";', "a.fahr", "r1\nlong\ta\"b\tc"),
+    ("report long; report short;", "a.fahr", "this option is already stated above"), ('report short "logs";', "a.fahr", "expected"),
 ]
 
 FACT = "{} ngc panic i64 fact(i64 in 0..21 n) {} {{ ret if (n == 0) 1 else n * fact(n - 1); }}"

@@ -9,6 +9,8 @@
 //   o(rug)    the words in front of a function come in this order, or in another one that is given too
 //   v(name)   HOL4 has proved this function
 //   E A       express end, and a first index that is not 0, which frc does not compile yet
+//
+// If the config has report, a second line says how the launcher writes errors and warnings: long or short, and, after tabs, the log's folder and name.
 
 bool word_is(i64 in 0..NODES n, read u8[] word) {
     if (n == 0 or node_rule[n] != 0) { ret false; }
@@ -195,6 +197,43 @@ void write_options(i64 in 0..NODES root) {
         n = node_next[n];
     }
     put('\n');
+    n = root;
+    if (is_rule(root, R_CONFIG)) { n = node_child[root]; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0 or failed) { break; }
+        if (word_is(node_child[n], "report")) { write_report(n); }
+        n = node_next[n];
+    }
+}
+
+// report long; or report short "logs" "frc.log";
+void write_report(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_next[node_child[n]];
+    say_source(tok_at[node_tok[k]], tok_end[node_tok[k]]);
+    for (i64 i = 0; i < 2; i++) {
+        k = node_next[k];
+        if (k == 0) { break; }
+        if (sort_of(k) == K_STRING) {
+            put(9);
+            say_quoted(k);
+        }
+    }
+    put('\n');
+}
+
+// What a text in quotes says, without the quotes, and with each escape as the character after the backslash.
+void say_quoted(i64 in 0..NODES text) {
+    i64 in 0..SRC1 at = tok_at[node_tok[text]];
+    i64 in 0..SRC1 end = tok_end[node_tok[text]];
+    if (at < SRC) { at = at + 1; }
+    for (i64 i = 0; i < SRC; i++) {
+        if (at >= SRC - 1 or at >= end - 1) { ret; }
+        if (src[at] == '\\') { at = at + 1; }
+        if (at < SRC) {
+            put(src[at]);
+            at = at + 1;
+        }
+    }
 }
 
 // Takes in the line that was written.
