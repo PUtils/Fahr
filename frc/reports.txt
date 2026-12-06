@@ -7,7 +7,11 @@
 #   cut "TEXT"      the message is split at the first TEXT: what is before it is the reason, and what is after it the first thing to do
 #   lead "TEXT"     words in front of the message, where it does not start as a reason does
 #   because TEXT    a sentence after the reason, saying why Fahr has the rule
-#   fix ACTION      frc fix can make the change: ACTION is one of the actions in fix.awk
+#   fix ACTION      frc fix makes the change, as it keeps what the program means: ACTION is one of the changes in fixes.awk, maybe with "TEXT"
+#   choose ACTION = WHAT   one of several changes, of which the programmer picks one with frc fix --pick: WHAT is what it does
+#   suggest names   the word at the error may be a misspelling of another in the file, or of a word of Fahr
+#   suggest words   the word at the error, or the one before it, may be a misspelling of a word of Fahr
+#   first           the report also shows where what is at the error is first in the file
 #   config TEXT     what in fahr.config changes this
 #   do TEXT         something else to do, in the order given
 #   ignore TEXT     the message is a warning, and TEXT is what to keep in mind when it is left as it is
@@ -19,6 +23,7 @@ when expected ; here
 when expected ) here
 when expected ] here
 when expected } here
+suggest words
 lead "frc "
 because Each statement ends in ;, and each (, [ and { is closed by its partner, so that where a statement ends never depends on lines or spaces.
 fix insert-expected
@@ -26,12 +31,15 @@ see statements = docs/grammar.md#statements
 see expressions = docs/grammar.md#expressions
 
 when expected { here
+suggest words
+fix braces
 lead "frc "
 because The body of an if, a loop or a function is always a block in braces, even for one statement, so that a statement added later is never outside it by mistake.
 do Put the statement in braces, as in if (a) { b = 1; }
 see statements = docs/grammar.md#statements
 
 when expected a value here
+suggest words
 lead "frc "
 because An operator needs a value on each side it takes one from, and nothing here is one.
 do Write the missing value, or take out the operator before it
@@ -49,6 +57,7 @@ do Close it with } where it ends
 see tokens = docs/grammar.md#tokens
 
 when this label is already defined
+first
 because A label stands for one text everywhere in the file, so it is defined once.
 do Give one of the two another name, or take out the second
 see tokens = docs/grammar.md#tokens
@@ -80,11 +89,17 @@ do Take it out, or put it in a comment or in text
 see tokens = docs/grammar.md#tokens
 
 when comparisons do not chain
+fix chain
 cut ": "
 because In a < b < c the second comparison would compare a bool with c, which is almost never what is meant, so Fahr refuses it.
 see operators = docs/reference/README.md#operators
 
 when this does not say what happens to a number that does not fit
+choose insert "panic " = panic: the program stops where a number does not fit
+choose insert "clamp " = clamp: the number stops at the type's end
+choose insert "modulo " = modulo: the number wraps around, as in C
+choose insert "assertive " = assertive: it is proved to fit, and the build fails if it cannot be
+choose insert "wassertive " = wassertive: as assertive, with a warning where it cannot be proved
 cut ": "
 because A number that goes past its type is something Fahr never decides for the program: each integer type says what happens then, with its overflow mode or a range.
 see overflow modes = docs/design.md#overflow-modes
@@ -94,26 +109,37 @@ see overflow modes, in short = docs/reference/README.md#overflow-modes
 # The words in front of a function
 
 when this function does not say where its memory is
+choose insert "ngc " = ngc: the function frees what it takes
+choose insert "gc " = gc: a collector frees it
 cut ": "
 because Each function says whether a collector looks after its memory or it frees what it takes, so a reader never has to guess.
-config memory gc strict all; or memory ngc strict all; still needs the word, and says which one the project allows
 see memory = docs/design.md#memory
 see the words in front of a function = docs/design.md#the-words-in-front-of-a-function
 
 when this word is already in front of the function
+first
 because Each word says one thing about the function, so saying it twice adds nothing.
 fix drop-word
 do Take out the second one
 see the words in front of a function = docs/design.md#the-words-in-front-of-a-function
 
 when a function is gc or ngc, and not both
+choose drop-word = take out this one
 because A function's memory is looked after by the collector or by the function, and it cannot be both.
 do Keep gc or ngc, and take out the other
 see memory = docs/design.md#memory
 
 when fahr.config does not allow gc here
-when fahr.config does not allow ngc here
+choose rename "ngc" = write ngc
 because The project's fahr.config restricts which kind of memory its functions use, so that it can promise, for example, that no collector runs.
+config change or take out the memory option, if the project can allow both
+do Write the other word in front of the function
+see memory = docs/design.md#memory
+see defaults = docs/default.md
+
+when fahr.config does not allow ngc here
+choose rename "gc" = write gc
+because The project's fahr.config restricts which kind of memory its functions use, so that it can promise, for example, that every function frees what it takes.
 config change or take out the memory option, if the project can allow both
 do Write the other word in front of the function
 see memory = docs/design.md#memory
@@ -127,6 +153,8 @@ see the words in front of a function = docs/design.md#the-words-in-front-of-a-fu
 see fahr.config = docs/grammar.md#fahrconfig
 
 when only a recursive function can be unbound
+choose drop-word = take out unbound
+choose insert "recursive " = write recursive in front too, if it calls itself
 because unbound says that a function need not end, which only a function that calls itself can fail to do.
 do Take out unbound, or write recursive in front too if the function calls itself
 see recursion = docs/design.md#recursion
@@ -135,17 +163,20 @@ see recursion = docs/design.md#recursion
 
 when this name is not declared
 when this function is not declared
+suggest names
 because Each name is declared before it is used, so that a misspelled name is found when the program is compiled and not when it runs.
 do Declare it above, or check its spelling. A variable declared inside braces is known only inside them
 see names and returns = docs/design.md#names-and-returns
 see a program = docs/grammar.md#a-program
 
 when this type is not declared above here
+suggest names
 because A type is declared above where it is used, so that a struct never holds itself.
 do Move the struct's declaration above this, or check the type's spelling
 see types = docs/grammar.md#types
 
 when this name is already taken
+first
 because A name means one thing where it is seen, so a reader never has to work out which of two is meant.
 do Give one of the two another name
 see names and returns = docs/design.md#names-and-returns
@@ -211,6 +242,7 @@ because Both sides of an operator are of one type.
 see types = docs/reference/README.md#types
 
 when a condition is a bool
+choose insert-after " != 0" = compare it with 0
 because A condition is true or false, and Fahr never takes a number for one, as C does.
 do Compare it, as in if (a != 0)
 see types = docs/reference/README.md#types
@@ -232,11 +264,13 @@ because Only an array has elements, so only an array can be followed by [ ].
 see lists and maps = docs/design.md#lists-and-maps
 
 when this function is void
+choose drop-value = take out the value
 because A void function gives nothing back, so its ret has no value.
 do Take out the value, or give the function a type
 see names and returns = docs/design.md#names-and-returns
 
 when so ret needs a value
+choose insert-after " 0" = give back 0
 because A function with a type gives a value of that type back wherever it returns.
 do Write the value after ret, as in ret 0;
 see names and returns = docs/design.md#names-and-returns
@@ -528,12 +562,14 @@ see the entry point = docs/design.md#the-entry-point
 see defaults = docs/default.md
 
 when this option is already stated above
+first
 because Each option is stated once, so that the config never says two things about one option.
 do Take out one of the two
 see the project config = docs/design.md#the-project-config
 see fahr.config = docs/grammar.md#fahrconfig
 
 when this file is already listed above
+first
 because A file is listed once in an option.
 fix drop-listed
 do Take out the second one
@@ -560,12 +596,14 @@ see limits = frc/README.md#limits
 
 when expected
 lead "frc "
+suggest words
 because frc reads by the rules of the grammar, and none of them allows what is here at this place.
 do Compare the line with the rule for what you meant to write
 see the grammar = docs/grammar.md#reading-the-rules
 see keywords and statements = docs/reference/README.md#keywords-and-statements
 
 when has no
+suggest names
 because A struct has only the fields that its declaration lists.
 do Check the field's name, or add the field to the struct
 see types = docs/grammar.md#types

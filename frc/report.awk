@@ -1,9 +1,9 @@
 # Writes frc's messages in the long form, or as they are in the short one. Other lines go through as they are.
 #
-#   awk -f token.awk -f report.awk -v form=long -v table=frc/reports.txt -v config=PATH
+#   awk -f token.awk -f fixes.awk -f report.awk -v form=long -v table=frc/reports.txt -v grammar=docs/grammar.md -v config=PATH -v fixer="frc fix"
 #
-# form is long or short, or fix, which writes only the first error, as the fix action from the table, the path, the line, the column and the
-# text, with tabs between them.
+# form is long or short, or fix, for frc fix: the first error, as its path, line, column and text, with the byte 037 between them, and then a line for
+# its fix, as fix, the action and its argument, or one for each choice, as choose, the action, the argument and what it does.
 #
 # A message is path:line:column: error: text, or the same with warning, and in assembly it starts with "; ". The long form takes the line from the
 # file, and what else it says from the table: see reports.txt. config is the project's fahr.config, or empty if it has none.
@@ -18,10 +18,13 @@ BEGIN {
             continue
         }
         inwhen = 0
-        if (l ~ /^cut /) { c = substr(l, 5); gsub(/^"|"$/, "", c); cut[n] = c }
+        if (l ~ /^cut /) cut[n] = unquote(substr(l, 5))
         else if (l ~ /^because /) because[n] = substr(l, 9)
-        else if (l ~ /^lead /) { c = substr(l, 6); gsub(/^"|"$/, "", c); lead[n] = c }
+        else if (l ~ /^lead /) lead[n] = unquote(substr(l, 6))
         else if (l ~ /^fix /) fix[n] = substr(l, 5)
+        else if (l ~ /^choose /) chooses[n] = chooses[n] "\n" substr(l, 8)
+        else if (l ~ /^suggest /) suggest[n] = substr(l, 9)
+        else if (l ~ /^first$/) first_place[n] = 1
         else if (l ~ /^config /) conf[n] = substr(l, 8)
         else if (l ~ /^do /) dos[n] = dos[n] "\n" substr(l, 4)
         else if (l ~ /^ignore /) ignore[n] = substr(l, 8)
@@ -31,8 +34,12 @@ BEGIN {
         }
     }
     close(table)
+    if (grammar != "") load_keywords(grammar)
+    if (fixer == "") fixer = "frc fix"
     told = 0
 }
+
+function unquote(s) { gsub(/^"|"$/, "", s); return s }
 
 # Which entry of the table a message has, or 0.
 function entry(text,    i) {
@@ -42,14 +49,20 @@ function entry(text,    i) {
 
 function upper(s) { return toupper(substr(s, 1, 1)) substr(s, 2) }
 
-# The line of a file, or "" if there is none.
-function line_of(path, want,    l, i) {
-    if (!(path in read_)) {
-        read_[path] = 1; i = 0
-        while ((getline l < path) > 0) lines[path, ++i] = l
+# Reads a file into src_[path, i], once, and gives how many lines it has.
+function load(path,    l, i) {
+    if (!(path in nlines)) {
+        i = 0
+        while ((getline l < path) > 0) { sub(/\r$/, "", l); src_[path, ++i] = l }
         close(path)
+        nlines[path] = i
     }
-    return ((path, want) in lines) ? lines[path, want] : ""
+    return nlines[path]
+}
+
+function line_of(path, want) {
+    load(path)
+    return ((path, want) in src_) ? src_[path, want] : ""
 }
 
 # Spaces under the first n bytes of s, with a tab under a tab. A byte that continues a character in UTF-8 takes no room.
@@ -63,12 +76,129 @@ function under(s, n,    i, c, out) {
     return out
 }
 
-function marks(s, p, n,    i, c, out) {
+function marks(s, p, n, m,    i, c, out) {
     out = ""
     for (i = p; i < p + n; i++) {
         c = substr(s, i, 1)
-        if (c == "" || c < "\200" || c > "\277") out = out "^"
+        if (c == "" || c < "\200" || c > "\277") out = out m
     }
+    return out
+}
+
+# The place where the word w is first in the file, before line r and byte c, as "line byte", or "".
+function first_of(path, w, r, c,    i, s, p, q, from) {
+    for (i = 1; i <= r; i++) {
+        s = line_of(path, i)
+        from = 1
+        while ((p = index(substr(s, from), w)) > 0) {
+            q = from + p - 1
+            if (i == r && q >= c) return ""
+            if ((q == 1 || substr(s, q - 1, 1) !~ /[A-Za-z_0-9]/) && substr(s, q + length(w), 1) !~ /[A-Za-z_0-9]/) return i " " q
+            from = q + 1
+        }
+    }
+    return ""
+}
+
+# Each word in the file, other than at line r and byte c: WORDS[word] is the first line it is on.
+function words_of(path, r, c,    i, s, p, t, m) {
+    delete WORDS
+    m = load(path)
+    for (i = 1; i <= m; i++) {
+        s = src_[path, i]
+        for (p = 1; p <= length(s); p += t) {
+            t = token_len(s, p)
+            if (substr(s, p, 2) == "//") break
+            if (i == r && p == c) continue
+            if (is_word(substr(s, p, t)) && substr(s, p, 1) !~ /[0-9]/ && !(substr(s, p, t) in WORDS)) WORDS[substr(s, p, t)] = i
+        }
+    }
+}
+
+# The choices for an error: those in the table, and those that a misspelled word gives. Each is nch, ch_action, ch_arg and ch_label.
+# Notes about the words go to notes.
+function choices(e, path, r, c,    m, items, i, s, k, a, bad, best, bd, d, x, kw, p, before) {
+    nch = 0; notes = ""; likely = ""
+    m = split(substr(chooses[e], 2), items, "\n")
+    for (i = 1; i <= m; i++) {
+        s = items[i]; k = index(s, " = ")
+        a = substr(s, 1, k - 1)
+        ch_label[++nch] = substr(s, k + 3)
+        ch_action[nch] = a; ch_arg[nch] = ""
+        if ((k = index(a, " ")) > 0) { ch_action[nch] = substr(a, 1, k - 1); ch_arg[nch] = unquote(substr(a, k + 1)) }
+    }
+    s = line_of(path, r)
+    if (suggest[e] == "names") {
+        bad = substr(s, c, token_len(s, c))
+        if (!is_word(bad)) return
+        words_of(path, r, c)
+        if (bad in WORDS) notes = notes "\n" bad " is on line " WORDS[bad] " too, and is not known here: a name is known only after where it is declared, and to the end of the braces around that"
+        bd = 99
+        for (x in WORDS) if (x != bad && !(x in KEYWORD) && near(bad, x) && ((d = distance(bad, x)) < bd || d == bd && x < best)) { bd = d; best = x }
+        if (best != "") { ch_action[++nch] = "rename"; ch_arg[nch] = best; ch_label[nch] = "write " best ", which is on line " WORDS[best] }
+        kw = keyword_for(bad)
+        if (kw != "" && kw != "-" && kw != best) { ch_action[++nch] = "rename"; ch_arg[nch] = kw; ch_label[nch] = "write " kw ", which is a word of Fahr" }
+        if (kw == "-") notes = notes "\n" foreign(bad)
+    } else if (suggest[e] == "words") {
+        # A word at the error, or before it on its line or the two above, may be a misspelled word of Fahr. The nearest come first.
+        for (i = r; i >= 1 && i >= r - 2 && nch < 3; i--) {
+            s = line_of(path, i)
+            m = 0
+            for (p = 1; p <= length(s); p += k) {
+                k = token_len(s, p)
+                if (substr(s, p, 2) == "//" || i == r && p > c) break
+                if (is_word(substr(s, p, k))) found[++m] = substr(s, p, k)
+            }
+            for (; m >= 1 && nch < 3; m--) {
+                bad = found[m]
+                if (bad in seen_ || times(path, bad) > 1) continue
+                seen_[bad] = 1
+                if ((kw = keyword_for(bad)) == "") continue
+                if (kw == "-") { notes = notes "\n" foreign(bad); continue }
+                ch_action[++nch] = "respell"; ch_arg[nch] = bad " " kw; ch_label[nch] = "write " kw " in place of " bad
+                likely = likely misspelled(bad, kw)
+            }
+        }
+        delete seen_
+    }
+}
+
+function misspelled(w, kw) {
+    return " " w " is no word of Fahr, and looks like " kw ", so frc took it for a name, and what follows a name here does not fit."
+}
+
+# How many times the word w is in the file: a word that is there more than once is a name, and not a misspelling.
+function times(path, w,    i, m, s, p, k, t) {
+    if (!(path in counted_)) {
+        counted_[path] = 1
+        m = load(path)
+        for (i = 1; i <= m; i++) {
+            s = src_[path, i]
+            for (p = 1; p <= length(s); p += k) {
+                k = token_len(s, p)
+                if (substr(s, p, 2) == "//") break
+                if (is_word(substr(s, p, k))) TIMES[path, substr(s, p, k)]++
+            }
+        }
+    }
+    return TIMES[path, w] + 0
+}
+
+function foreign(w) {
+    if (w ~ /^(let|var|auto|const)$/) return "Fahr has no " w ": a declaration starts with its type, as in panic i64 x = 1;"
+    return "Fahr has no " w ": a function starts with gc or ngc and its type, as in ngc void f() { }"
+}
+
+# What a change would write: its lines, each as "number | line", one under another, or "" if it cannot be made.
+function preview(path, r, c, t, action, arg,    m, i, out) {
+    delete lines
+    m = load(path)
+    for (i = 1; i <= m; i++) lines[i] = src_[path, i]
+    count = m; row = r; col = c; text = t
+    if (!apply(action, arg)) return ""
+    out = ""
+    for (i = 1; i <= count; i++)
+        if (i > m || lines[i] != src_[path, i]) out = out "\n" "      " i " | " lines[i]
     return out
 }
 
@@ -76,45 +206,73 @@ function marks(s, p, n,    i, c, out) {
     l = $0
     if (substr(l, 1, 2) == "; ") l = substr(l, 3)
     kind = ""
-    if ((k = index(l, ": error: ")) > 0) { kind = "error"; text = substr(l, k + 9) }
-    else if ((k = index(l, ": warning: ")) > 0) { kind = "warning"; text = substr(l, k + 11) }
+    if ((k = index(l, ": error: ")) > 0) { kind = "error"; msg = substr(l, k + 9) }
+    else if ((k = index(l, ": warning: ")) > 0) { kind = "warning"; msg = substr(l, k + 11) }
     place = substr(l, 1, k - 1)
     if (kind == "" || place !~ /:[0-9]+:[0-9]+$/) { print $0; next }
     if (form == "short") { print l; next }
-    col = place; sub(/.*:/, "", col)
+    c0 = place; sub(/.*:/, "", c0); c0 = c0 + 0
     sub(/:[0-9]+$/, "", place)
-    row = place; sub(/.*:/, "", row)
+    r0 = place; sub(/.*:/, "", r0); r0 = r0 + 0
     path = place; sub(/:[0-9]+$/, "", path)
-    e = entry(text)
+    e = entry(msg)
+    choices(e, path, r0, c0)
     if (form == "fix") {
-        if (kind == "error") { print (e ? fix[e] : "") "\t" path "\t" row "\t" col "\t" text; exit }
-        next
+        if (kind != "error") next
+        us = "\037"
+        print path us r0 us c0 us msg
+        if (e && fix[e] != "") { a = fix[e]; k = index(a, " "); print "fix" us (k ? substr(a, 1, k - 1) us unquote(substr(a, k + 1)) : a us) }
+        for (i = 1; i <= nch; i++) print "choose" us ch_action[i] us ch_arg[i] us ch_label[i]
+        exit
     }
 
     if (told++) print ""
-    if (kind == "error") print "line " row " in " path " has an error!"
-    else print "line " row " in " path " has a warning"
+    if (kind == "error") print "line " r0 " in " path " has an error!"
+    else print "line " r0 " in " path " has a warning"
     print rule
-    src = line_of(path, row + 0)
-    print row " " src
-    print under(row " ", length(row) + 1) under(src, col - 1) marks(src, col, token_len(src, col + 0))
+    src = line_of(path, r0)
+    pad = under(r0 " ", length(r0) + 1)
+    # The place where what is there twice is first, as a line of its own above the error.
+    if (e && first_place[e] && (fp = first_of(path, substr(src, c0, token_len(src, c0)), r0, c0)) != "") {
+        split(fp, at, " ")
+        fs_ = line_of(path, at[1])
+        if (at[1] != r0) {
+            print at[1] " " fs_
+            print under(at[1] " ", length(at[1]) + 1) under(fs_, at[2] - 1) marks(fs_, at[2], token_len(fs_, at[2]), "-") " first here"
+        }
+    }
+    print r0 " " src
+    print pad under(src, c0 - 1) marks(src, c0, token_len(src, c0), "^")
     print rule
-    reason = text; first = ""
-    if (e && cut[e] != "" && (k = index(text, cut[e])) > 0) {
-        reason = substr(text, 1, k - 1)
-        first = substr(text, k + length(cut[e]))
+    reason = msg; first = ""
+    if (e && cut[e] != "" && (k = index(msg, cut[e])) > 0) {
+        reason = substr(msg, 1, k - 1)
+        first = substr(msg, k + length(cut[e]))
     }
     if (reason !~ /\.$/) reason = reason "."
-    print "The reason is, that " (e ? lead[e] : "") reason (e && because[e] != "" ? " " because[e] : "")
+    print "The reason is, that " (e ? lead[e] : "") reason (likely != "" ? likely : e && because[e] != "" ? " " because[e] : "")
     print rule
     print "What you can do:"
     print ""
-    if (e && fix[e] != "") print "* You can try to fix it using fahr compiler fixer: frc fix " path
+    if (e && fix[e] != "") {
+        a = fix[e]; k = index(a, " ")
+        p = preview(path, r0, c0, msg, k ? substr(a, 1, k - 1) : a, k ? unquote(substr(a, k + 1)) : "")
+        if (p != "") print "* You can try to fix it using fahr compiler fixer: " fixer " " path ", which writes:" p
+    } else if (nch) {
+        shown = 0
+        for (i = 1; i <= nch; i++) {
+            p = preview(path, r0, c0, msg, ch_action[i], ch_arg[i])
+            if (p == "") continue
+            if (!shown++) print "* You can try to fix it using fahr compiler fixer: " fixer " " path " --pick N, with one of these:"
+            print "    " i ". " ch_label[i] p
+        }
+    }
     if (e && conf[e] != "") {
         if (config != "") print "* Change fahr.config: " conf[e]
         else print "* Add a fahr.config next to the project's files: " conf[e]
     }
     if (first != "") print "* " upper(first)
+    m = split(substr(notes, 2), items, "\n"); for (i = 1; i <= m; i++) print "* " items[i]
     if (e) { m = split(substr(dos[e], 2), items, "\n"); for (i = 1; i <= m; i++) if (items[i] != "") print "* " items[i] }
     if (e && ignore[e] != "") {
         if (kind == "error") print "* Not using --pedantic, or leaving this file out of pedantic in fahr.config"

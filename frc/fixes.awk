@@ -1,0 +1,180 @@
+# frc fix's changes, on lines[1] to lines[count], for the error at line row, byte col, with the message text. fix.awk runs one on a file, and
+# report.awk runs one on a copy of the lines, to show what it would write.
+#
+# Each is named in reports.txt, after fix for a change that keeps what the program means, or after choose for one of several, where only the
+# programmer knows which is meant. To add one: write a function here that changes lines[] and returns 1 if it could, and add it to apply.
+# frc fix checks the file again after a change, and keeps it only if frc no longer gives the same error at the same place, so a change has to be
+# sure only of where it writes, not of what frc then says.
+
+# The end of the code on line i: where a // comment starts, or the end, without the spaces before it. Text in quotes is skipped.
+function code_end(i,    s, p, c, q) {
+    s = lines[i]
+    for (p = 1; p <= length(s); p++) {
+        c = substr(s, p, 1)
+        if (c == "\"" || c == "'") { p = p + token_len(s, p) - 1; continue }
+        if (substr(s, p, 2) == "//") break
+    }
+    q = p - 1
+    while (q > 0 && substr(s, q, 1) ~ /[ \t]/) q--
+    return q
+}
+
+# Writes t right after the last code before the error: on its line, or on the lines above.
+function after_code(t,    i, q) {
+    q = col - 1
+    while (q > 0 && substr(lines[row], q, 1) ~ /[ \t]/) q--
+    i = row
+    while (q == 0 && i > 1) { i--; q = code_end(i) }
+    if (q == 0) return 0
+    lines[i] = substr(lines[i], 1, q) t substr(lines[i], q + 1)
+    return 1
+}
+
+# The token at the error, and the spaces after it, are replaced with t.
+function replace_token(t, spaces,    s, n) {
+    s = lines[row]
+    n = token_len(s, col)
+    if (spaces) while (substr(s, col + n, 1) ~ /[ \t]/) n++
+    lines[row] = substr(s, 1, col - 1) t substr(s, col + n)
+    return 1
+}
+
+# expected ; here: a ; ) ] or } that is missing. A } at the end of the file goes on a line of its own.
+function fix_insert_expected(    t) {
+    t = substr(text, 10, 1)
+    if (t !~ /[;)\]}]/) return 0
+    if (t == "}" && index(text, "the end of the file")) {
+        if (count > 0 && lines[count] ~ /^[ \t]*$/) lines[count] = "}"; else lines[++count] = "}"
+        return 1
+    }
+    return after_code(t)
+}
+
+# A file listed twice in fahr.config: the second goes, with its ;.
+function fix_drop_listed(    s, n) {
+    s = lines[row]
+    if (substr(s, col, 1) != "\"") return 0
+    n = token_len(s, col)
+    while (substr(s, col + n, 1) ~ /[ \t]/) n++
+    if (substr(s, col + n, 1) != ";") return 0
+    n++
+    while (substr(s, col + n, 1) ~ /[ \t]/) n++
+    lines[row] = substr(s, 1, col - 1) substr(s, col + n)
+    return 1
+}
+
+# A value of one name or number that goes to another integer type: as and that type, without its mode or range.
+function fix_cast(    s, n, k, t, m, words, i) {
+    k = index(text, ", and goes to ")
+    if (!k) return 0
+    t = substr(text, k + 14)
+    sub(/\. Cast it with as$/, "", t)
+    m = split(t, words, " ")
+    t = ""
+    for (i = 1; i <= m; i++) if (words[i] ~ /^[iu](8|16|32|64)$/) { t = words[i]; break }
+    if (t == "" || index(t, "[")) return 0
+    s = lines[row]
+    if (substr(s, col, 1) !~ /[A-Za-z_0-9]/) return 0
+    n = token_len(s, col)
+    k = col + n
+    while (substr(s, k, 1) ~ /[ \t]/) k++
+    if (substr(s, k, 1) !~ /[;),\]]/) return 0
+    lines[row] = substr(s, 1, col + n - 1) " as " t substr(s, col + n)
+    return 1
+}
+
+# A statement after if, while or for that is not in braces: from the error to its ; on the same line.
+function fix_braces(    s, p, c) {
+    s = lines[row]
+    for (p = col; p <= length(s); p++) {
+        c = substr(s, p, 1)
+        if (c == "\"" || c == "'") { p = p + token_len(s, p) - 1; continue }
+        if (c == "{" || c == "}") return 0
+        if (c == ";") break
+    }
+    if (p > length(s)) return 0
+    lines[row] = substr(s, 1, col - 1) "{ " substr(s, col, p - col + 1) " }" substr(s, p + 1)
+    return 1
+}
+
+# a < b < c, at the second sign: a < b and b < c, where b is one name or number.
+function fix_chain(    s, b, q, p, at) {
+    s = lines[row]
+    at = col
+    # The error can be at the second sign, or at what comes after it.
+    if (substr(s, at, token_len(s, at)) !~ /^(<|>|<=|>=|==|!=)$/) {
+        q = at - 1
+        while (q > 0 && substr(s, q, 1) ~ /[ \t]/) q--
+        if (q > 1 && substr(s, q - 1, 2) ~ /^(<=|>=|==|!=)$/) q--
+        if (substr(s, q, token_len(s, q)) !~ /^(<|>|<=|>=|==|!=)$/) return 0
+        at = q
+    }
+    q = at - 1
+    while (q > 0 && substr(s, q, 1) ~ /[ \t]/) q--
+    p = q
+    while (p > 1 && substr(s, p - 1, 1) ~ /[A-Za-z_0-9]/) p--
+    b = substr(s, p, q - p + 1)
+    if (b !~ /^[A-Za-z_0-9]+$/) return 0
+    lines[row] = substr(s, 1, q) " and " b substr(s, q + 1)
+    return 1
+}
+
+# ret with a value in a void function: the value goes, up to the ; on the same line.
+function fix_drop_value(    s, p, q) {
+    s = lines[row]
+    p = index(substr(s, col), ";")
+    if (!p) return 0
+    q = col - 1
+    while (q > 0 && substr(s, q, 1) ~ /[ \t]/) q--
+    lines[row] = substr(s, 1, q) substr(s, col + p - 1)
+    return 1
+}
+
+# The word before the error, past spaces, is replaced with t.
+function fix_rename_before(t,    s, p) {
+    s = lines[row]
+    p = word_before(s, col)
+    if (!p) return 0
+    lines[row] = substr(s, 1, p - 1) t substr(s, p + token_len(s, p))
+    return 1
+}
+
+# "old new": the last old, as a whole word, before the end of the token at the error, on its line or the two above, becomes new.
+function fix_respell(arg,    old, new, k, i, s, p, from, q, last, end) {
+    k = index(arg, " ")
+    old = substr(arg, 1, k - 1); new = substr(arg, k + 1)
+    for (i = row; i >= 1 && i >= row - 2; i--) {
+        s = lines[i]
+        end = i == row ? col + token_len(s, col) - 1 : length(s)
+        last = 0; from = 1
+        while ((p = index(substr(s, from), old)) > 0) {
+            q = from + p - 1
+            if (q + length(old) - 1 > end) break
+            if ((q == 1 || substr(s, q - 1, 1) !~ /[A-Za-z_0-9]/) && substr(s, q + length(old), 1) !~ /[A-Za-z_0-9]/) last = q
+            from = q + 1
+        }
+        if (last) { lines[i] = substr(s, 1, last - 1) new substr(s, last + length(old)); return 1 }
+    }
+    return 0
+}
+
+# Makes the change named action, with arg. Returns 1 if it could.
+function apply(action, arg,    n) {
+    row = row + 0; col = col + 0
+    if (row < 1 || row > count + 1) return 0
+    if (action == "insert-expected") return fix_insert_expected()
+    if (row == count + 1) lines[++count] = ""
+    if (action == "drop-word") return replace_token("", 1)
+    if (action == "drop-listed") return fix_drop_listed()
+    if (action == "recursive") { lines[row] = substr(lines[row], 1, col - 1) "recursive " substr(lines[row], col); return 1 }
+    if (action == "cast") return fix_cast()
+    if (action == "braces") return fix_braces()
+    if (action == "chain") return fix_chain()
+    if (action == "drop-value") return fix_drop_value()
+    if (action == "insert") { lines[row] = substr(lines[row], 1, col - 1) arg substr(lines[row], col); return 1 }
+    if (action == "insert-after") { n = token_len(lines[row], col); lines[row] = substr(lines[row], 1, col + n - 1) arg substr(lines[row], col + n); return 1 }
+    if (action == "rename") return is_word(substr(lines[row], col, token_len(lines[row], col))) && replace_token(arg, 0)
+    if (action == "rename-before") return fix_rename_before(arg)
+    if (action == "respell") return fix_respell(arg)
+    return 0
+}

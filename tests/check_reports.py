@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Checks how frc writes errors and warnings. frc has to be built: run check_frc.py first.
 
-- frc/reports.txt: each page it names is there, with the part named, and each fix is one that fix.awk has.
+- frc/reports.txt: each page it names is there, with the part named, and each fix and choice is one that fixes.awk has.
 - Each message that frc gives for the programs in check_frc.py's tables has an entry of its own in reports.txt.
-- The long form, --concise, --pedantic, report in fahr.config with its log, and frc fix, run through the launcher on small projects.
+- The long form, --concise, --pedantic, report in fahr.config with its log, and frc fix with its choices, run through the launcher on small
+  projects, with misspelled names and words, files with carriage returns or no last newline, and files that cannot be written.
 
 usage: check_reports.py
 """
@@ -46,15 +47,19 @@ def slug(heading):
 
 
 def check_table(bad):
-    fixes = set(re.findall(r'action == "([\w-]+)"', open(os.path.join(ROOT, "frc", "fix.awk")).read()))
-    words = {"cut", "lead", "because", "fix", "config", "do", "ignore", "see"}
+    fixes = set(re.findall(r'action == "([\w-]+)"', open(os.path.join(ROOT, "frc", "fixes.awk")).read()))
+    words = {"cut", "lead", "because", "fix", "choose", "suggest", "first", "config", "do", "ignore", "see"}
     for e in entries():
         name = e["when"][0]
         for word, rest in e["lines"]:
             if word not in words:
                 bad.append(f"reports.txt, {name!r}: no such line: {word}")
-            if word == "fix" and rest not in fixes:
-                bad.append(f"reports.txt, {name!r}: fix.awk has no {rest}")
+            if word == "fix" and rest.split(" ")[0] not in fixes:
+                bad.append(f"reports.txt, {name!r}: fixes.awk has no {rest}")
+            if word == "choose" and (" = " not in rest or rest.split(" ")[0] not in fixes or not rest.partition(" = ")[2]):
+                bad.append(f"reports.txt, {name!r}: a choice is an action of fixes.awk, = and what it does: {rest}")
+            if word == "suggest" and rest not in ("names", "words") or word == "first" and rest:
+                bad.append(f"reports.txt, {name!r}: {word} {rest}")
             if word in ("cut", "lead") and not re.fullmatch(r'"[^"]+"', rest):
                 bad.append(f"reports.txt, {name!r}: {word} is in quotes")
             if word == "see":
@@ -117,7 +122,8 @@ The reason is, that this is panic i64, and goes to panic i32. Fahr never changes
 -------------------
 What you can do:
 
-* You can try to fix it using fahr compiler fixer: frc fix sub/cast.fahr
+* You can try to fix it using fahr compiler fixer: frc fix sub/cast.fahr, which writes:
+      3 |     panic i32 b = a as i32;
 * Cast it with as
 * Using reference for: number widths (docs/design.md#number-widths), sizes and casts (docs/design.md#sizes-bit-casts-and-no-unions)
 """
@@ -140,6 +146,8 @@ PEDANTIC = "Not using --pedantic, or leaving this file out of pedantic in fahr.c
 
 OPTION = """line 2 in ../fahr.config has an error!
 -------------------
+1 report long;
+  ------ first here
 2 report short;
   ^^^^^^
 -------------------
@@ -151,6 +159,53 @@ What you can do:
 * Using reference for: the project config (docs/design.md#the-project-config), fahr.config (docs/grammar.md#fahrconfig)
 """
 
+TAKEN = """line 3 in taken.fahr has an error!
+-------------------
+2     panic i64 a = 1;
+                - first here
+3     panic i64 a = 2;
+                ^
+-------------------
+The reason is, that this name is already taken: a. A name means one thing where it is seen, so a reader never has to work out which of two is meant.
+-------------------
+What you can do:
+
+* Give one of the two another name
+* Using reference for: names and returns (docs/design.md#names-and-returns)
+"""
+
+TYPO = """line 2 in typo.fahr has an error!
+-------------------
+2     pnaic i64 x = 1;
+            ^^^
+-------------------
+The reason is, that frc expected [ here, not i64. pnaic is no word of Fahr, and looks like panic, so frc took it for a name, and what follows a name here does not fit.
+-------------------
+What you can do:
+
+* You can try to fix it using fahr compiler fixer: frc fix typo.fahr --pick N, with one of these:
+    1. write panic in place of pnaic
+      2 |     panic i64 x = 1;
+* Compare the line with the rule for what you meant to write
+* Using reference for: the grammar (docs/grammar.md#reading-the-rules), keywords and statements (docs/reference/README.md#keywords-and-statements)
+"""
+
+NAME = """line 3 in name.fahr has an error!
+-------------------
+3     cuont = 2;
+      ^^^^^
+-------------------
+The reason is, that this name is not declared: cuont. Each name is declared before it is used, so that a misspelled name is found when the program is compiled and not when it runs.
+-------------------
+What you can do:
+
+* You can try to fix it using fahr compiler fixer: frc fix name.fahr --pick N, with one of these:
+    1. write count, which is on line 2
+      3 |     count = 2;
+* Declare it above, or check its spelling. A variable declared inside braces is known only inside them
+* Using reference for: names and returns (docs/design.md#names-and-returns), a program (docs/grammar.md#a-program)
+"""
+
 # frc fix: the file, what it has, what it has after frc fix --write, and whether there was a fix
 FIXES = [
     ("semi.fahr", "ngc void main() {\n    panic i64 a = 1 // one\n    panic i64 b = 2;\n}\n", "ngc void main() {\n    panic i64 a = 1; // one\n    panic i64 b = 2;\n}\n", True),
@@ -160,10 +215,29 @@ FIXES = [
     ("cast2.fahr", "ngc void main() { panic i64 a = 1; panic i32 b = a + a; }\n", None, False),
     ("plus.fahr", "ngc void main() { panic i64 a = 1 +; }\n", None, False),
     ("ok.fahr", "ngc void main() { }\n", None, True),
+    ("braces.fahr", "ngc void main() {\n    if (true) ret;\n}\n", "ngc void main() {\n    if (true) { ret; }\n}\n", True),
+    ("chain.fahr", "ngc void main() {\n    panic i64 a = 2;\n    bool b = 1 < a < 3;\n}\n", "ngc void main() {\n    panic i64 a = 2;\n    bool b = 1 < a and a < 3;\n}\n", True),
+    ("crlf.fahr", "ngc void main() {\r\n    panic i64 a = 1\r\n}\r\n", "ngc void main() {\r\n    panic i64 a = 1;\r\n}\r\n", True),
+    ("nonl.fahr", "ngc void main() {\n    panic i64 a = 1\n}", "ngc void main() {\n    panic i64 a = 1;\n}", True),
+]
+
+# frc fix --pick: the file, what it has, the choice, what it has after, and what the list of choices has
+PICKS = [
+    ("mode.fahr", "ngc void main() {\n    i64 x = 3;\n}\n", 2, "ngc void main() {\n    clamp i64 x = 3;\n}\n", "5. wassertive: as assertive"),
+    ("memory.fahr", "void main() { }\n", 1, "ngc void main() { }\n", "2. gc: a collector frees it"),
+    ("typo.fahr", "ngc void main() {\n    whlie (true) { }\n}\n", 1, "ngc void main() {\n    while (true) { }\n}\n", "1. write while in place of whlie"),
+    ("name.fahr", "ngc void main() {\n    panic i64 count = 1;\n    cuont = 2;\n}\n", 1, "ngc void main() {\n    panic i64 count = 1;\n    count = 2;\n}\n",
+     "1. write count, which is on line 2"),
+    ("void.fahr", "ngc void main() {\n    ret 1;\n}\n", 1, "ngc void main() {\n    ret;\n}\n", "1. take out the value"),
+    ("cond.fahr", "ngc void main() {\n    panic i64 x = 1;\n    if (x) { }\n}\n", 1, "ngc void main() {\n    panic i64 x = 1;\n    if (x != 0) { }\n}\n", "1. compare it with 0"),
 ]
 
 
 def check_launcher(bad):
+    def read(name):
+        with open(os.path.join(d, name), newline="") as f:
+            return f.read()
+
     def same(what, got, want):
         if got != want:
             bad.append(f"{what}: gives\n{got}\nand not\n{want}")
@@ -171,7 +245,7 @@ def check_launcher(bad):
     with tempfile.TemporaryDirectory() as d:
         def write(name, text):
             os.makedirs(os.path.dirname(os.path.join(d, name)), exist_ok=True)
-            with open(os.path.join(d, name), "w") as f:
+            with open(os.path.join(d, name), "w", newline="") as f:
                 f.write(text)
 
         write("idx.fahr", "ngc void main() {\n\tpanic u8 x = 0;\n\tpanic u8[3] a = 0; a[3] = 1;\n}\n")
@@ -202,20 +276,45 @@ def check_launcher(bad):
         for name, before, after, fixed in FIXES:
             write(name, before)
             status, out, err = launch(d, "fix", name)
-            same(f"frc fix {name}, without --write", open(os.path.join(d, name)).read(), before)
+            same(f"frc fix {name}, without --write", read(name), before)
             status, out, err = launch(d, "fix", name, "--write")
             if not fixed:
-                same(f"frc fix {name}", (status, open(os.path.join(d, name)).read()), (1, before))
+                same(f"frc fix {name}", (status, read(name)), (1, before))
                 if "there is no fix for this here yet" not in err or "has an error!" not in err:
                     bad.append(f"frc fix {name}: says {err!r}")
             else:
-                same(f"frc fix {name}", (status, open(os.path.join(d, name)).read()), (0, after or before))
+                same(f"frc fix {name}", (status, read(name)), (0, after or before))
+        write("taken.fahr", "ngc void main() {\n    panic i64 a = 1;\n    panic i64 a = 2;\n}\n")
+        same("the place where a name is first", launch(d, "check", "taken.fahr"), (1, TAKEN, ""))
+        write("typo.fahr", "ngc void main() {\n    pnaic i64 x = 1;\n}\n")
+        same("a misspelled word", launch(d, "check", "typo.fahr"), (1, TYPO, ""))
+        write("name.fahr", "ngc void main() {\n    panic i64 count = 1;\n    cuont = 2;\n}\n")
+        same("a misspelled name", launch(d, "check", "name.fahr"), (1, NAME, ""))
+        for name, before, pick, after, listed in PICKS:
+            write(name, before)
+            status, out, err = launch(d, "fix", name)
+            if status or listed not in out or read(name) != before:
+                bad.append(f"frc fix {name}: lists {out!r}{err!r}, without {listed!r}")
+            status, out, err = launch(d, "fix", name, "--pick", str(pick), "--write")
+            same(f"frc fix {name} --pick {pick}", (status, read(name)), (0, after))
+        write("mode.fahr", "ngc void main() {\n    i64 x = 3;\n}\n")
+        same("a choice that is not there", launch(d, "fix", "mode.fahr", "--pick", "9"), (2, "", "frc fix: there is no choice 9: there are 5\n"))
+        same("--pick 0", launch(d, "fix", "mode.fahr", "--pick", "0")[0], 2)
+        write("all.fahr", "ngc void main() {\n    panic i64 a = 1\n    if (a == 1) a = 2;\n    bool b = 1 < a < 3;\n    panic i32 c = a;\n")
+        status, out, err = launch(d, "fix", "all.fahr", "--all")
+        same("frc fix --all", (status, read("all.fahr"), out.splitlines()[-1]),
+             (0, "ngc void main() {\n    panic i64 a = 1;\n    if (a == 1) { a = 2; }\n    bool b = 1 < a and a < 3;\n    panic i32 c = a as i32;\n}\n",
+              "frc fix: 5 fixed, and all.fahr has no errors now"))
+        write("ro.fahr", "ngc void main() {\n    panic i64 a = 1\n}\n")
+        os.chmod(os.path.join(d, "ro.fahr"), 0o444)
+        status, out, err = launch(d, "fix", "ro.fahr", "--write")
+        same("frc fix on a file that cannot be written", (status, err.splitlines()[-1]), (1, "frc fix: ro.fahr cannot be written, so frc fix cannot change it"))
         write("q/fahr.config", 'recursion enable file function { "r.fahr"; }\nrecursion enable file all { "b.fahr"; "r.fahr"; }\n')
         write("q/r.fahr", "ngc void f() {\n    f();\n}\nngc void main() { }\n")
         launch(os.path.join(d, "q"), "fix", "r.fahr", "--write")
-        same("frc fix, in fahr.config", open(os.path.join(d, "q", "fahr.config")).read(), 'recursion enable file function { "r.fahr"; }\nrecursion enable file all { "b.fahr"; }\n')
+        same("frc fix, in fahr.config", read("q/fahr.config"), 'recursion enable file function { "r.fahr"; }\nrecursion enable file all { "b.fahr"; }\n')
         launch(os.path.join(d, "q"), "fix", "r.fahr", "--write")
-        same("frc fix, recursive", open(os.path.join(d, "q", "r.fahr")).read(), "recursive ngc void f() {\n    f();\n}\nngc void main() { }\n")
+        same("frc fix, recursive", read("q/r.fahr"), "recursive ngc void f() {\n    f();\n}\nngc void main() { }\n")
 
 
 def main():

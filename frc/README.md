@@ -14,7 +14,7 @@ frc/frc asm examples/life.fahr      # its nanoFahr assembly
 frc/frc read examples/life.fahr     # only how it is written
 frc/frc tree examples/life.fahr     # its tree
 frc/frc hol examples/life.fahr      # the program as the definition in HOL4 has it
-frc/frc fix a.fahr                  # shows a change that fixes the first error, where it has one. --write makes it
+frc/frc fix a.fahr                  # shows a change for the first error, or the choices. --write makes it, --pick N takes a choice, --all makes each fix in turn
 ```
 
 `frc build` takes microFahr's assembler and runner from `../microFahr/build`, or from where `MFAHR` says.
@@ -37,25 +37,53 @@ What you can do:
 * Using reference for: overflow modes (docs/design.md#overflow-modes), number widths (docs/design.md#number-widths), overflow modes, in short (docs/reference/README.md#overflow-modes)
 ```
 
-A warning begins `line 3 in a.fahr has a warning`, and its list also says what to keep in mind if it is left as it is. Where a fix is known, the list starts with
-`frc fix`, and where an option of `fahr.config` changes the outcome, it names the option.
+A warning begins `line 3 in a.fahr has a warning`, and its list also says what to keep in mind if it is left as it is. Where an option of `fahr.config` changes
+the outcome, the list names the option. Where `frc fix` has a change, the list shows the line as it would be after it:
+
+```
+line 2 in a.fahr has an error!
+-------------------
+2     pnaic i64 x = 1;
+            ^^^
+-------------------
+The reason is, that frc expected [ here, not i64. pnaic is no word of Fahr, and looks like panic, so frc took it for a name, and what follows a name here does not fit.
+-------------------
+What you can do:
+
+* You can try to fix it using fahr compiler fixer: frc fix a.fahr --pick N, with one of these:
+    1. write panic in place of pnaic
+      2 |     panic i64 x = 1;
+* Compare the line with the rule for what you meant to write
+* Using reference for: the grammar (docs/grammar.md#reading-the-rules), keywords and statements (docs/reference/README.md#keywords-and-statements)
+```
+
+- **A misspelling** is looked for where it helps: a name that is not declared, against the other names in the file and Fahr's words, and a word that the
+  grammar cannot read, against Fahr's words, as in `whlie` and `viod`. A word of another language says what Fahr has instead, as `let` and `null` do. A name
+  that is in the file, but not known where it is used, is said to be.
+- **What is there twice,** a name, a label, a word in front of a function, an option or a file in `fahr.config`, is shown where it is first, as a line above the error.
 
 - **`--concise`,** or `report short;` in `fahr.config`, writes each on one line, as `a.fahr:2:5: error: this does not say ...`. `report long;` is the default.
 - **`report long "logs" "frc.log";`** also writes them to `logs/frc.log`, next to `fahr.config`. If that file is there already, the next is `frc-1.log`, then `frc-2.log`.
   A log is written only when there is something in it.
 - **`--pedantic`** makes warnings errors for one run, as `pedantic all;` does for the project. Such an error says that it would be a warning without it.
 - **Both flags** work with every command.
-- **`frc fix FILE`** takes the first error, and makes the change that [`reports.txt`](reports.txt) names for it, if there is one: a missing `;`, `)`, `]` or `}`,
-  a word in front of a function that is there twice, a file listed twice in `fahr.config`, `recursive` where `fahr.config` asks for it, and `as` where one name or
-  number goes to another integer type. It checks the file again, and keeps the change only if that error is gone from its place. It shows the change, and asks before
-  writing it; `--write` writes it without asking. Otherwise it says that there is no fix yet.
+- **`frc fix FILE`** takes the first error, and what [`reports.txt`](reports.txt) says can be done about it. A **fix** keeps what the program means, and is made
+  as it is: a missing `;`, `)`, `]` or `}`, braces around the statement after an `if`, `while` or `for`, `a < b < c` as `a < b and b < c`, a word in front of a
+  function or a file in `fahr.config` that is there twice, `recursive` where `fahr.config` asks for it, and `as` where one name or number goes to another integer type.
+  A **choice** is one of several, and only the programmer knows which is meant: the overflow mode, `gc` or `ngc`, the name or word that a misspelling is near, a value
+  taken out of a `ret`, `!= 0` after a number used as a condition. `frc fix` lists them, and `--pick N` takes one.
+- **What frc fix makes sure of.** Each change is tried in the file, which is then checked again, and kept only if the error is gone from its place. A choice that
+  does not do that is listed as such. The change is shown, and written with `--write`, or after a yes. The file is put back after each try, and if the run is stopped;
+  it is not written if it changed while frc fix ran, or if it cannot be written. Lines that end in a carriage return keep it, and a file with no newline at its end
+  gets none. `--all` makes each fix in turn, and stops at an error that needs a choice or a hand.
 
 | File | What it does |
 |---|---|
 | [`reports.txt`](reports.txt) | For each message: why Fahr has the rule, what to do, what `frc fix` does, what in `fahr.config` changes it, and the pages to read |
 | [`report.awk`](report.awk) | Writes frc's one-line messages in the long form, with the line from the file and the table's entry |
-| [`fix.sh`](fix.sh), [`fix.awk`](fix.awk) | `frc fix`, and its changes. A new fix is a function in `fix.awk`, named in `reports.txt` |
-| [`token.awk`](token.awk) | How long a token is, for the carets and the fixes |
+| [`fix.sh`](fix.sh) | `frc fix`: tries each change, checks the file again, shows it and writes it |
+| [`fixes.awk`](fixes.awk), [`fix.awk`](fix.awk) | The changes, and what runs one on a file. A new change is a function in `fixes.awk`, named in `reports.txt` after `fix` or `choose` |
+| [`token.awk`](token.awk) | Tokens, how far apart two words are, and Fahr's words, which it reads from the grammar |
 
 ## How it reads a program
 
@@ -226,7 +254,8 @@ have to be what `mfc` makes of them. These are tests and not proofs, and nothing
 every function, and on [`prove_bad.fahr`](../tests/prove_bad.fahr), whose functions do not do what they say, go past a range, call what they may not or do not end.
 
 **Each message has its own long form.** [`check_reports.py`](../tests/check_reports.py) has each message of the tests above in `reports.txt`, each page it names there, and runs
-the long form, `--concise`, `--pedantic`, `report` with its log and `frc fix` on small projects.
+the long form, `--concise`, `--pedantic`, `report` with its log, and `frc fix` with its fixes and choices on small projects: misspelled names and words, files with
+carriage returns or no last newline, and a file that cannot be written.
 
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.

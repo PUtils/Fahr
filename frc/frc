@@ -8,7 +8,7 @@
 #   frc read FILE             checks only how FILE is written, for all of Fahr
 #   frc tree FILE             prints FILE's tree
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
-#   frc fix FILE [--write]    shows a change that fixes FILE's first error, if frc fix has one, and makes it if asked to
+#   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
 #
 # Each takes --concise, which writes each error and warning on one line, and --pedantic, which makes warnings errors.
 # prove needs HOL4 in HOLDIR. What it proves is written to FILE.proved, and check and build use that as long as FILE is the same.
@@ -18,12 +18,14 @@ usage() { sed -n 's/^#   /usage: /p' "$0" >&2; exit 2; }
 case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; *) usage ;; esac
 command=$1
 shift
-file= out= concise= pedantic= write=
+file= out= concise= pedantic= write= pick= all=
 while [ $# -gt 0 ]; do
     case "$1" in
         --concise) concise=1 ;;
         --pedantic) pedantic=p ;;
         --write) [ "$command" = fix ] || usage; write=1 ;;
+        --all) [ "$command" = fix ] || usage; all=1 ;;
+        --pick) [ "$command" = fix ] && [ $# -ge 2 ] || usage; case $2 in *[!0-9]*|''|0) echo "frc: --pick takes the number of a choice, from 1" >&2; exit 2 ;; esac; pick=$2; shift ;;
         -o) [ "$command" = build ] && [ $# -ge 2 ] || usage; out=$2; shift ;;
         -*) usage ;;
         *) [ -z "$file" ] || usage; file=$1 ;;
@@ -33,7 +35,7 @@ done
 [ -n "$file" ] || usage
 [ -n "$out" ] || out=$(basename "$file" .fahr)
 [ -f "$file" ] || { echo "frc: no such file: $file" >&2; exit 2; }
-[ "$command" = fix ] && exec "$here/fix.sh" "$0" "$file" "$write" "$pedantic" "$concise"
+[ "$command" = fix ] && exec "$here/fix.sh" "$0" "$file" "$write" "$pedantic" "$concise" "$pick" "$all"
 exe=$here/../build/frc
 [ -x "$exe" ] || { echo "frc: not built yet: run python3 tests/check_frc.py" >&2; exit 2; }
 # fahr.config is in the file's folder, or in the nearest one above it that has one.
@@ -55,7 +57,8 @@ fi
 # gets them too, with a number added to its name if there is one already.
 form=long logdir= logname=
 show() {
-    LC_ALL=C awk -f "$here/token.awk" -f "$here/report.awk" -v form="$form" -v table="$here/reports.txt" -v config="$config" > "$dir0/shown"
+    LC_ALL=C awk -f "$here/token.awk" -f "$here/fixes.awk" -f "$here/report.awk" -v form="$form" -v table="$here/reports.txt" \
+        -v grammar="$here/../docs/grammar.md" -v config="$config" > "$dir0/shown"
     cat "$dir0/shown"
     # frc fix checks a file more than once, and says FRC_LOG=no.
     [ -n "$logname" ] && [ "$FRC_LOG" != no ] && [ -s "$dir0/shown" ] || return 0
