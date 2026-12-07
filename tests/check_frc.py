@@ -140,7 +140,7 @@ WRONG = {
     "$ if (1) { } }": "a condition is a bool, and this is a number", "$ bool a = true + 1; }": "this has to be an integer, and is bool", "$ bool a = not 1; }": "this has to be a bool, and is a number", "$ bool a = 1 and true; }": "this has to be a bool, and is a number",
     "$ panic u8 a = 256; }": "this number does not fit in panic u8", "$ panic i8 a = -128; }": "does not fit in panic i8", "$ modulo i8 a = -128; }": "", "$ modulo u8 a = 256; }": "does not fit in modulo u8", "$ panic u8 a = -1; }": "does not fit",
     "$ i64 in 0..10 a = 10; }": "does not fit in i64 in 0..10", "$ i64 in 0..10 a = 9; a = a + 100 - 100; }": "", "$ i64 in 0..10 a = 9; a = a + 100; }": "this is not proved to be inside i64 in 0..10", "$ panic i64 a = 9223372036854775808; }": "does not fit in panic i64", "$ modulo u64 a = 18446744073709551615; }": "",
-    "$ modulo u64 a = 18446744073709551616; }": "does not fit in 64 bits", "$ panic u8 a = 1; a = a + 300; }": "1:40: error: this number does not fit in panic u8", "$ panic i64 a = 5 / 0; }": "this divides by zero",
+    "$ modulo u64 a = 18446744073709551616; }": "this number does not fit in modulo u64", "$ panic u8 a = 1; a = a + 300; }": "1:40: error: this number does not fit in panic u8", "$ panic i64 a = 5 / 0; }": "this divides by zero",
     "$ clamp i16 a = 1; modulo i16 b = 2; bool c = a + b > 0; }": "these have different overflow modes, and nothing says which one to use", "$ clamp i16 a = 1; modulo i16 b = 2; panic i16 c = a + b; }": "",
     "$ clamp i16 a = 1; modulo i16 b = 2; bool c = a < b; }": "different overflow modes", "$ clamp i16 a = 1; modulo i16 b = 2; panic u8[9] x = 0; x[a + b] = 1; }": "different overflow modes",
     "$ clamp i16 a = 1; modulo i16 b = 2; panic i64 c = (a + b) as i64; }": "different overflow modes", "$ i64 in 5..5 a = 5; }": "this range is empty", "$ panic u8 in 0..300 a = 5; }": "this range does not fit in its type",
@@ -158,7 +158,7 @@ WRONG = {
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
-    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: only integers, bool", "enum E { a }": "frc cannot compile this yet: only structs", "$ panic i128 a = 1; }": "frc cannot compile this yet: only i8 to i64",
+    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: only integers, bool", "enum E { a }": "frc cannot compile this yet: only structs", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
 }
 
 

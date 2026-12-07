@@ -16,6 +16,7 @@ proofs.mfahr
 emit.mfahr
 circle.mfahr
 gen.mfahr
+wide.mfahr
 code.mfahr
 modules.mfahr
 main.mfahr

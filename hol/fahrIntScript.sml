@@ -7,7 +7,8 @@ Ancestors
 Libs
   intLib
 
-Datatype: ity = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64
+(* i4 and u4 are packed two to a byte in an array; i128 to u256 take several words. Here each is only the numbers it holds. *)
+Datatype: ity = I8 | I16 | I32 | I64 | U8 | U16 | U32 | U64 | I4 | U4 | I128 | I256 | U128 | U256
 End
 
 Datatype: mode = Modulo | Clamp | Panic | Assertive | Wassertive
@@ -19,7 +20,7 @@ Datatype: dest = <| mode : mode option ; ity : ity ; range : (int # int) option 
 End
 
 Definition signed_def:
-  signed t <=> t = I8 \/ t = I16 \/ t = I32 \/ t = I64
+  signed t <=> t = I8 \/ t = I16 \/ t = I32 \/ t = I64 \/ t = I4 \/ t = I128 \/ t = I256
 End
 
 (* How many numbers a type has. *)
@@ -27,14 +28,29 @@ Definition size_def:
   (size I8 = 256) /\ (size U8 = 256) /\
   (size I16 = 65536) /\ (size U16 = 65536) /\
   (size I32 = 4294967296) /\ (size U32 = 4294967296) /\
-  (size I64 = 18446744073709551616) /\ (size U64 = 18446744073709551616:int)
+  (size I64 = 18446744073709551616) /\ (size U64 = 18446744073709551616:int) /\
+  (size I4 = 16) /\ (size U4 = 16) /\
+  (size I128 = 340282366920938463463374607431768211456) /\ (size U128 = 340282366920938463463374607431768211456) /\
+  (size I256 = 115792089237316195423570985008687907853269984665640564039457584007913129639936) /\
+  (size U256 = 115792089237316195423570985008687907853269984665640564039457584007913129639936)
+End
+
+(* How many bits a type has. *)
+Definition width_def:
+  (width I4 = 4n) /\ (width U4 = 4) /\ (width I8 = 8) /\ (width U8 = 8) /\ (width I16 = 16) /\ (width U16 = 16) /\
+  (width I32 = 32) /\ (width U32 = 32) /\ (width I64 = 64) /\ (width U64 = 64) /\
+  (width I128 = 128) /\ (width U128 = 128) /\ (width I256 = 256) /\ (width U256 = 256)
 End
 
 Definition half_def:
   (half I8 = 128) /\ (half U8 = 128) /\
   (half I16 = 32768) /\ (half U16 = 32768) /\
   (half I32 = 2147483648) /\ (half U32 = 2147483648) /\
-  (half I64 = 9223372036854775808) /\ (half U64 = 9223372036854775808:int)
+  (half I64 = 9223372036854775808) /\ (half U64 = 9223372036854775808:int) /\
+  (half I4 = 8) /\ (half U4 = 8) /\
+  (half I128 = 170141183460469231731687303715884105728) /\ (half U128 = 170141183460469231731687303715884105728) /\
+  (half I256 = 57896044618658097711785492504343953926634992332820282019728792003956564819968) /\
+  (half U256 = 57896044618658097711785492504343953926634992332820282019728792003956564819968)
 End
 
 Definition low_def:
@@ -93,7 +109,7 @@ Proof
 QED
 
 Theorem size_large[local]:
-  !t. 256 <= size t
+  !t. 16 <= size t
 Proof
   Cases >> EVAL_TAC
 QED

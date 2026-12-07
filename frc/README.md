@@ -243,7 +243,7 @@ proved main : it ends, 0 s
 
 ## What it checks
 
-The core: the integers from 8 to 64 bits with their modes and ranges, `bool`, arrays, structs, globals, host calls, functions, `if`, `while`, `for`, `ret if`, named loops, `else` and `skip`.
+The core: the integers from 4 to 256 bits with their modes and ranges, `bool`, arrays, structs, globals, host calls, functions, `if`, `while`, `for`, `ret if`, named loops, `else` and `skip`.
 Anything else is refused with "frc cannot compile this yet".
 
 - **Names:** each is declared, means one thing, and is used where it can be.
@@ -307,8 +307,14 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **Comparisons** and the jumps after them are one or two instructions, as `x <= 5` is `x < 6`.
 - **The stack is as large as it has to be,** worked out from the calls, and from how deep recursion can go.
 - **Not decided yet:** a `wassertive` number wraps and says nothing, and an `assertive` one that does not fit ends the program with code 126, saying nothing.
-- **Not yet:** `&&`, `^`, `||`, `~` and shifts, which the definition does not have yet either, `implies` and `iff`, a `main` with parameters, and lending a host a
-  `bool` to edit.
+- **Bits.** `&&`, `||`, `^`, `~`, `<<`, `>>`, `<<|` and `|>>` work on the bits of the type, and `implies` and `iff` on bools. A shift or rotate has to be by less
+  than the width, and so does `n` in `x#n`, which frc has to see from a test or a constant. `x##n` wraps `n`. `x#n = v` writes `x with #n = v` back.
+- **`i4` and `u4`** are a byte each on their own, and two to a byte in an array, the first in the low half. One in an array has no address, so it is not lent.
+- **`i128` to `u256`** are kept in memory, the low word first, and in a register as their address, as a struct is. Arithmetic is exact: both sides are
+  made into nine words, which hold any sum, difference or product, and a routine puts the result in the type by its mode. Division goes bit by bit. A shift's
+  amount or a bit's number of one of these types is used by its low word, as it is proved to be inside the type.
+- **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
+  `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 
 | File | What it does |
 |---|---|
@@ -387,6 +393,7 @@ A million bytes of source, 262,143 tokens and 65,535 different names. A file tha
 ## How fast it is
 
 60 frames of [the fire](../examples/fire.fahr), 320 by 200, without its window, in processor time on an M1 Pro, 2026-12-03:
+| [`wide.mfahr`](wide.mfahr) | `i128` to `u256`: their arithmetic, bits and casts, and the routines for them |
 
 | | nanoFahr's first interpreter | Its [prepared interpreter](https://github.com/PUtils/nanoFahr/blob/main/docs/design/speed.md) |
 |---|---|---|

@@ -150,7 +150,7 @@ void not_yet(i64 in 0..NODES n, read u8[] what) {
 
 // ---- Types ----
 
-i64 in 0..TYPES make_type(u8 form, i64 in 0..8 width, i64 in 0..7 mode, bool ranged, i64 in LOW..HIGH from, i64 in LOW..HIGH to, i64 in 0..TYPES elem, i64 in 0..LONG count, bool open, i64 in 0..SYMS strukt) {
+i64 in 0..TYPES make_type(u8 form, i64 in 0..14 width, i64 in 0..7 mode, bool ranged, i64 in LOW..HIGH from, i64 in LOW..HIGH to, i64 in 0..TYPES elem, i64 in 0..LONG count, bool open, i64 in 0..SYMS strukt) {
     for (i64 t = 1; t < TYPES; t++) {
         if (t > types) { break; }
         if (ty_form[t] == form and ty_int[t] == width and ty_mode[t] == mode and ty_elem[t] == elem and ty_len[t] == count and ty_struct[t] == strukt) {
@@ -182,7 +182,7 @@ i64 in 0..TYPES plain_type(u8 form) {
     ret make_type(form, 0, M_NONE, false, 0, 0, 0, 0, false, 0);
 }
 
-i64 in 0..TYPES int_type(i64 in 0..8 width, i64 in 0..7 mode) {
+i64 in 0..TYPES int_type(i64 in 0..14 width, i64 in 0..7 mode) {
     ret make_type(F_INT, width, mode, false, 0, 0, 0, 0, false, 0);
 }
 
@@ -228,8 +228,64 @@ void say_mode(i64 in 0..7 m) {
     if (m == M_WASSERTIVE) { say("wassertive "); }
 }
 
-void say_int(i64 in 0..8 width) {
-    if (width < 4) { put('i'); } else { put('u'); }
+// i4 and u4 are widths 8 and 9, after the eight others, and then i128, u128, i256 and u256.
+bool signed_int(i64 in 0..14 w) {
+    ret w < 4 or w == 8 or w == 10 or w == 12;
+}
+
+// i128 to u256, which take more than a word, and are kept in memory as structs are.
+bool wide_int(i64 in 0..14 w) {
+    ret w >= 10;
+}
+
+// i4 and u4
+bool four_bits(i64 in 0..14 w) {
+    ret w == 8 or w == 9;
+}
+
+// How many words a wide type takes.
+i64 in 1..5 words_in(i64 in 0..14 w) {
+    if (w >= 12) { ret 4; }
+    if (w >= 10) { ret 2; }
+    ret 1;
+}
+
+// A signed type of fewer than 64 bits: under panic its lowest number is Undefined.
+bool narrow_signed(i64 in 0..14 w) {
+    ret w < 3 or w == 8;
+}
+
+i64 in 0..257 bits_of(i64 in 0..14 w) {
+    if (w == 8 or w == 9) { ret 4; }
+    if (w == 10 or w == 11) { ret 128; }
+    if (w == 12 or w == 13) { ret 256; }
+    if (w == 0 or w == 4) { ret 8; }
+    if (w == 1 or w == 5) { ret 16; }
+    if (w == 2 or w == 6) { ret 32; }
+    ret 64;
+}
+
+// The number of a bit, in x#n or x##n, without parentheses.
+i64 in 0..NODES bit_value(i64 in 0..NODES x) {
+    if (is_rule(x, R_BIT_INDEX)) { ret node_next[node_child[x]]; }
+    ret x;
+}
+
+// x#n or x##n
+bool is_bit_suffix(i64 in 0..NODES k) {
+    ret is_rule(k, R_SUFFIX) and (sort_of(node_child[k]) == K_HASH or sort_of(node_child[k]) == K_HASHES);
+}
+
+// x with #n = v
+bool is_with(i64 in 0..NODES n) {
+    ret is_rule(n, R_EXPR) and sort_of(node_next[node_child[n]]) == K_WITH;
+}
+
+void say_int(i64 in 0..14 width) {
+    if (signed_int(width)) { put('i'); } else { put('u'); }
+    if (four_bits(width)) { put('4'); }
+    if (width == 10 or width == 11) { say("128"); }
+    if (width == 12 or width == 13) { say("256"); }
     if (width == 0 or width == 4) { put('8'); }
     if (width == 1 or width == 5) { say("16"); }
     if (width == 2 or width == 6) { say("32"); }
@@ -270,8 +326,8 @@ void say_type(i64 in 0..TYPES type) {
     }
 }
 
-// Which of the eight integer types the token is. The other widths are for later.
-bool which_int(i64 in 0..NODES n, edit i64 in 0..8 width) {
+// Which integer type the token is.
+bool which_int(i64 in 0..NODES n, edit i64 in 0..14 width) {
     i64 in 0..SRC1 a = tok_at[node_tok[n]];
     i64 in 0..SRC1 b = tok_end[node_tok[n]];
     i64 in 0..5 first = 0;
@@ -279,10 +335,13 @@ bool which_int(i64 in 0..NODES n, edit i64 in 0..8 width) {
     if (src[a] == 'u') { first = 4; }
     i64 count = b - a;
     if (count == 2 and src[a + 1] == '8') { width = first; ret true; }
+    if (count == 2 and src[a + 1] == '4') { width = 8 + first / 4; ret true; }
     if (count == 3 and src[a + 1] == '1' and src[a + 2] == '6') { width = first + 1; ret true; }
     if (count == 3 and src[a + 1] == '3') { width = first + 2; ret true; }
     if (count == 3 and src[a + 1] == '6') { width = first + 3; ret true; }
-    not_yet(n, "only i8 to i64 and u8 to u64 so far");
+    if (count == 4 and src[a + 1] == '1' and src[a + 2] == '2' and src[a + 3] == '8') { width = 10 + first / 4; ret true; }
+    if (count == 4 and src[a + 1] == '2' and src[a + 2] == '5' and src[a + 3] == '6') { width = 12 + first / 4; ret true; }
+    not_yet(n, "this integer type");
     ret false;
 }
 
@@ -295,8 +354,10 @@ i64 in 0..7 mode_of(i64 in 0..KINDS k) {
     ret M_NONE;
 }
 
-// The smallest number an integer type holds, and the first one that is too large. Those of the 64-bit types are as far as frc counts.
-i64 in LOW..HIGH smallest(i64 in 0..8 width) {
+// The smallest number an integer type holds, and the first one that is too large. Those of the 64-bit types and wider are as far as frc counts.
+i64 in LOW..HIGH smallest(i64 in 0..14 width) {
+    if (width == 8) { ret -8; }
+    if (width == 10 or width == 12) { ret LOW; }
     if (width == 0) { ret -128; }
     if (width == 1) { ret -32768; }
     if (width == 2) { ret -2147483648; }
@@ -304,7 +365,9 @@ i64 in LOW..HIGH smallest(i64 in 0..8 width) {
     ret 0;
 }
 
-i64 in LOW..HIGH too_large(i64 in 0..8 width) {
+i64 in LOW..HIGH too_large(i64 in 0..14 width) {
+    if (width == 8) { ret 8; }
+    if (width == 9) { ret 16; }
     if (width == 0) { ret 128; }
     if (width == 1) { ret 32768; }
     if (width == 2) { ret 2147483648; }
