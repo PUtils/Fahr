@@ -5,9 +5,9 @@ compiles it, and nothing here is about what frc writes: [`check`](check/README.m
 
 | Theory | What it has |
 |---|---|
-| [`fahrInt`](fahrIntScript.sml) | The eight integer types, and what each [overflow mode](../docs/design.md#overflow-modes) does with a number that does not fit, with and without a range |
-| [`fahr`](fahrScript.sml) | Types and their values, with arrays and structs; expressions, under `express each` and `express end`; statements, with named loops; calls, recursion, and `read` and `edit` parameters; globals; host calls |
-| [`fahrTest`](fahrTestScript.sml) | 57 small examples worked out by the definition, among them `sum_to` and `count_low` from [examples](../examples). A change that alters one of them stops the build |
+| [`fahrInt`](fahrIntScript.sml) | The integer types, from 4 to 256 bits, and what each [overflow mode](../docs/design.md#overflow-modes) does with a number that does not fit, with and without a range |
+| [`fahr`](fahrScript.sml) | Types and their values, with arrays and structs; expressions, under `express each` and `express end`, with bit operations, `implies` and `iff`; statements, with named loops; calls, recursion, and `read` and `edit` parameters; globals; host calls |
+| [`fahrTest`](fahrTestScript.sml) | 77 small examples worked out by the definition, among them `sum_to` and `count_low` from [examples](../examples). A change that alters one of them stops the build |
 | [`fahrPrograms`](fahrProgramsScript.sml) | [Life](../examples/life.fahr), [the fire](../examples/fire.fahr), [`sum_to`](../examples/sum_to.fahr) and two test programs, run by the definition. [`programs.py`](programs.py) writes it: [frc](../frc/README.md) prints each program in the definition's form. What they give is what microFahr's compiler makes of the same source, and one program with what only Fahr has checks itself |
 | [`fahrProve`](fahrProveScript.sml) | What a function has to show to keep its contract: a formula worked out from its statements, and the proof that it is enough. [`fahrProveLib`](fahrProveLib.sml) proves that formula by itself, for [`frc prove`](../frc/README.md#frc-prove) |
 
@@ -37,7 +37,7 @@ writes fewer numbers than there is room for leaves the rest as it was, and one t
 
 ## Not covered yet
 
-`f64`, pointers and `alloc`, bit operations, generics and threads. The definition starts from a program already read, with the mode at every line
+`f64`, pointers and `alloc`, generics and threads. The definition starts from a program already read, with the mode at every line
 worked out. [frc](../frc/README.md) does that for `fahrPrograms`, and nothing proves that it does it right. The small programs in `fahrTest` were written out by hand. A program the compiler would refuse has the meaning `Rejected`. The compiler will refuse more than that: it refuses a write that some run
 could make, and the definition only one that is made.
 

@@ -69,6 +69,32 @@ val _ = example "cast_written" ``write Each (env0 [("big", Num 300)]) (Int (ty C
 
 (* Division cuts towards zero, and dividing by zero is refused. *)
 val _ = example "divide" ``write Each (env0 []) (Int i64) (Bin Divide (Const (-7)) (Const 2)) = Done (Num (-3)) 0``;
+
+(* ---- Bits: a = 200 and b = 13 as modulo u8, s = -100 as modulo i8 ---- *)
+
+Overload bits8[local] = ``env0 [("a", Num 200); ("b", Num 13); ("s", Num (-100))]``
+Overload mu8[local] = ``Int (ty Modulo U8)``
+
+val _ = example "bit_and" ``write Each bits8 mu8 (Bin BitAnd (V "a") (V "b")) = Done (Num 8) 0``;
+val _ = example "bit_or" ``write Each bits8 mu8 (Bin BitOr (V "a") (V "b")) = Done (Num 205) 0``;
+val _ = example "bit_xor" ``write Each bits8 mu8 (Bin BitXor (V "a") (V "b")) = Done (Num 197) 0``;
+val _ = example "flip_u8" ``write Each bits8 mu8 (Flip (V "a")) = Done (Num 55) 0``;
+val _ = example "flip_i4" ``write Each bits8 (Int (ty Modulo I4)) (Flip (Const 5)) = Done (Num (-6)) 0``;
+val _ = example "shl_drops" ``write Each bits8 mu8 (Bin Shl (V "a") (Const 2)) = Done (Num 32) 0``;
+val _ = example "shr_u8" ``write Each bits8 mu8 (Bin Shr (V "a") (Const 3)) = Done (Num 25) 0``;
+val _ = example "shr_keeps_sign" ``write Each bits8 (Int (ty Modulo I8)) (Bin Shr (V "s") (Const 2)) = Done (Num (-25)) 0``;
+val _ = example "rotl_u8" ``write Each bits8 mu8 (Bin Rotl (V "a") (Const 3)) = Done (Num 70) 0``;
+val _ = example "rotr_u8" ``write Each bits8 mu8 (Bin Rotr (V "a") (Const 3)) = Done (Num 25) 0``;
+val _ = example "shift_too_far" ``write Each bits8 mu8 (Bin Shl (V "a") (Const 8)) = Refuse``;
+val _ = example "shl_i128" ``write Each bits8 (Int (ty Modulo I128)) (Bin Shl (Const 1) (Const 127)) = Done (Num (-(2 ** 127))) 0``;
+val _ = example "bit_at" ``write Each bits8 Truth (Bit F (ty Modulo U8) (V "a") (Const 3)) = Done (Bool T) 0``;
+val _ = example "bit_wraps" ``write Each bits8 Truth (Bit T (ty Modulo U8) (V "a") (Const 11)) = Done (Bool T) 0``;
+val _ = example "bit_wraps_lowest" ``write Each bits8 Truth (Bit T (ty Modulo U8) (V "a") (Const (-(2 ** 63)))) = Done (Bool F) 0``;
+val _ = example "bit_too_far" ``write Each bits8 Truth (Bit F (ty Modulo U8) (V "a") (Const 11)) = Refuse``;
+val _ = example "with_bit" ``write Each bits8 mu8 (WithBit F (ty Modulo U8) (V "a") (Const 0) (BoolConst T)) = Done (Num 201) 0``;
+val _ = example "implies" ``write Each bits8 Truth (Implies (BoolConst T) (BoolConst F)) = Done (Bool F) 0``;
+val _ = example "implies_skips" ``write Each bits8 Truth (Implies (BoolConst F) (V "nowhere")) = Done (Bool T) 0``;
+val _ = example "iff" ``write Each bits8 Truth (Iff (BoolConst F) (BoolConst F)) = Done (Bool T) 0``;
 val _ = example "remainder" ``write Each (env0 []) (Int i64) (Bin Remainder (Const (-7)) (Const 2)) = Done (Num (-1)) 0``;
 val _ = example "divide_by_zero" ``write Each (env0 []) (Int i64) (Bin Divide (Const 1) (Const 0)) = Refuse``;
 

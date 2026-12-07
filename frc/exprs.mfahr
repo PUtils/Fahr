@@ -28,6 +28,7 @@ void visit_kids(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     }
     if (is_rule(n, R_SUFFIX)) {
         if (sort_of(k) == K_LBRACKET) { to_visit(node_next[k], waiting); }
+        if (sort_of(k) == K_HASH or sort_of(k) == K_HASHES) { to_visit(bit_value(node_next[k]), waiting); }
         ret;
     }
     if (is_rule(n, R_UNARY) and sort_of(k) == K_LPAREN) {
@@ -206,7 +207,6 @@ void type_token(i64 in 0..NODES n) {
         bool fits64 = false;
         i64 in LOW..HIGH v = read_number(n, known, fits64);
         is_number(n, v, known);
-        if (not fits64) { complain(n, "this number does not fit in 64 bits, and frc has no wider types yet"); }
     } else if (k == K_CHAR) {
         is_number(n, read_char(n), true);
     } else if (k == K_TRUE or k == K_FALSE) {
@@ -242,7 +242,7 @@ void type_token(i64 in 0..NODES n) {
 
 // The type a cast says, with no mode if it says none.
 i64 in 0..TYPES cast_type(i64 in 0..NODES n) {
-    i64 in 0..8 width = 0;
+    i64 in 0..14 width = 0;
     if (sort_of(n) == K_INTTYPE) {
         if (which_int(n, width)) { ret int_type(width, M_NONE); }
         ret 0;
@@ -265,7 +265,7 @@ void type_unary(i64 in 0..NODES n) {
     i64 in 0..KINDS k = sort_of(first);
     if (k == K_LPAREN) {
         // (modulo u8)x is x as modulo u8
-        i64 in 0..8 width = 0;
+        i64 in 0..14 width = 0;
         i64 in 0..NODES t = node_next[first];
         i64 in 0..7 mode = mode_of(sort_of(t));
         if (mode != M_NONE) { t = node_next[t]; }
@@ -278,7 +278,6 @@ void type_unary(i64 in 0..NODES n) {
         if (not is_int(x)) { ret; }
         if (node_type[x] == t_number) {
             is_number(n, 0 - node_value[x], node_known[x]);
-            if (not node_known[x]) { not_yet(n, "a negative number this large"); }
         } else {
             node_type[n] = without_range(node_type[x]);
         }
@@ -301,6 +300,8 @@ void type_arithmetic(i64 in 0..NODES n) {
     for (i64 i = 0; i < NODES; i++) {
         i64 in 0..NODES o = node_next[a];
         if (o == 0) { break; }
+        // >> is two tokens.
+        if (is_rule(n, R_SHIFT) and sort_of(o) == K_MORE) { o = node_next[o]; }
         i64 in 0..NODES b = node_next[o];
         if (not is_int(b)) { ret; }
         i64 in 0..KINDS k = sort_of(o);
@@ -426,6 +427,10 @@ void type_place(i64 in 0..NODES n) {
                 ret;
             }
             if (ty_mode[over] == M_NONE) { over = int_type(ty_int[over], M_PANIC); }
+            if (is_wide(over)) {
+                not_yet(second, "an index in i128 to u256");
+                ret;
+            }
             node_over[k] = over;
             if (node_known[second] and not ty_open[t]) {
                 if (node_value[second] < 0 or node_value[second] >= ty_len[t]) {
@@ -462,12 +467,82 @@ void type_place(i64 in 0..NODES n) {
                 ret;
             }
             t = found;
+        } else if (is_bit_suffix(k)) {
+            if (node_next[k] != 0) {
+                complain(node_next[k], "a bit is a bool, and has nothing after it");
+                ret;
+            }
+            i64 in 0..TYPES over = bit_type(k, t, second, sort_of(first) == K_HASH);
+            if (over == 0) { ret; }
+            node_over[k] = over;
+            bits_of_node[k] = t;
+            t = t_bool;
         } else {
-            not_yet(k, "methods, and single bits");
+            not_yet(k, "methods");
             ret;
         }
         k = node_next[k];
     }
+    node_type[n] = t;
+}
+
+// The type that the number of a bit is worked out in, after checking it: 0 if it is wrong. strict is for #, where it has to be inside the type.
+i64 in 0..TYPES bit_type(i64 in 0..NODES at, i64 in 0..TYPES t, i64 in 0..NODES index, bool strict) {
+    if (ty_form[t] != F_INT) {
+        if (wrong(at)) {
+            say("only an integer of a type has bits, and this is ");
+            say_type(t);
+            put('\n');
+        }
+        ret 0;
+    }
+    i64 in 0..NODES x = bit_value(index);
+    if (not is_int(x)) {
+        complain(x, "the number of a bit has to be an integer");
+        ret 0;
+    }
+    i64 in 0..TYPES over = without_range(node_type[x]);
+    if (over == t_number) { over = t_i64; }
+    if (ty_mode[over] == M_MIXED) {
+        complain(x, "these have different overflow modes, and nothing says which one to use: cast one with as");
+        ret 0;
+    }
+    if (ty_mode[over] == M_NONE) { over = int_type(ty_int[over], M_PANIC); }
+    if (strict and node_known[x] and (node_value[x] < 0 or node_value[x] >= bits_of(ty_int[t]))) {
+        if (wrong(x)) {
+            say("this bit is past the ");
+            say_value(bits_of(ty_int[t]));
+            say(" bits of ");
+            say_type(t);
+            say(". ## wraps the number round instead\n");
+        }
+        ret 0;
+    }
+    ret over;
+}
+
+// x with #n = v: a copy of x with bit n set to v.
+void type_with(i64 in 0..NODES n) {
+    i64 in 0..NODES x = node_child[n];
+    i64 in 0..NODES sign = node_next[node_next[x]];
+    i64 in 0..NODES index = node_next[sign];
+    i64 in 0..NODES v = last_kid(n);
+    i64 in 0..TYPES t = node_type[x];
+    if (t == t_number) {
+        complain(x, "this number has no type, so it has no bits: cast it with as");
+        ret;
+    }
+    if (ty_form[t] == F_INT and ty_ranged[t]) {
+        not_yet(x, "with on a number that has a range");
+        ret;
+    }
+    i64 in 0..TYPES over = bit_type(x, t, index, sort_of(sign) == K_HASH);
+    if (over == 0) { ret; }
+    if (node_type[v] != t_bool) {
+        complain(v, "a bit is set to a bool");
+        ret;
+    }
+    node_over[n] = over;
     node_type[n] = t;
 }
 
@@ -539,7 +614,7 @@ void type_part(i64 in 0..NODES n) {
         ret;
     }
     i64 in 0..NODES first = node_child[n];
-    if (is_rule(n, R_PRIMARY) or is_rule(n, R_BOUND)) {
+    if (is_rule(n, R_PRIMARY) or is_rule(n, R_BOUND) or is_rule(n, R_BIT_INDEX)) {
         if (sort_of(first) == K_LPAREN) {
             i64 in 0..NODES x = node_next[first];
             node_type[n] = node_type[x];
@@ -577,6 +652,8 @@ void type_part(i64 in 0..NODES n) {
         } else if (is_int(a) and is_int(b)) {
             node_type[n] = together(b, node_type[a], node_type[b]);
         }
+    } else if (is_with(n)) {
+        type_with(n);
     } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX)) {
         ret;
     } else {
@@ -602,9 +679,17 @@ i64 in 0..TYPES type_expression(i64 in 0..NODES root) {
 void number_fits(i64 in 0..NODES n, i64 in 0..TYPES t) {
     bool fits = true;
     i64 in LOW..HIGH v = node_value[n];
-    if (not node_known[n]) {
-        // It is from 2 to the 61 up. An i64 holds it up to 2 to the 63.
-        fits = ty_int[t] == 7 and not ty_ranged[t];
+    if (not node_known[n] and is_wide(t)) {
+        fits = xs_literal(n) and xs_fits(t, written_negative(n));
+    } else if (not node_known[n] and written_negative(n)) {
+        not_yet(n, "a negative number this large, but in i128 to i256");
+        ret;
+    } else if (not node_known[n]) {
+        // It is from 2 to the 61 up. An i64 holds it up to 2 to the 63, and a u64 to 2 to the 64.
+        bool known_too = false;
+        bool whole = false;
+        i64 in LOW..HIGH unused = read_number(n, known_too, whole);
+        fits = ty_int[t] == 7 and not ty_ranged[t] and whole;
         if (ty_int[t] == 3 and not ty_ranged[t]) {
             bool known = false;
             bool fits64 = false;
@@ -621,8 +706,10 @@ void number_fits(i64 in 0..NODES n, i64 in 0..TYPES t) {
     } else if (ty_ranged[t]) {
         fits = v >= ty_from[t] and v < ty_to[t];
     } else {
-        fits = v >= smallest(ty_int[t]) and v < too_large(ty_int[t]);
-        if (ty_mode[t] == M_PANIC and ty_int[t] < 3 and v == smallest(ty_int[t])) { fits = false; }
+        // A known number is below 2 to the 61, which every one of 64 bits or more holds.
+        bool far = ty_int[t] == 3 or ty_int[t] == 7 or wide_int(ty_int[t]);
+        fits = v >= smallest(ty_int[t]) and (v < too_large(ty_int[t]) or far);
+        if (ty_mode[t] == M_PANIC and narrow_signed(ty_int[t]) and v == smallest(ty_int[t])) { fits = false; }
     }
     if (not fits and wrong(n)) {
         say("this number does not fit in ");
@@ -649,7 +736,7 @@ bool goes(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to) {
 
 // Whether a type keeps its lowest number for Undefined.
 bool can_be_undefined(i64 in 0..TYPES t) {
-    ret ty_form[t] == F_INT and ty_int[t] < 4 and ty_mode[t] == M_PANIC and not ty_ranged[t];
+    ret ty_form[t] == F_INT and signed_int(ty_int[t]) and ty_mode[t] == M_PANIC and not ty_ranged[t];
 }
 
 // The lowest and the highest number of a type.
@@ -664,7 +751,7 @@ i64 in LOW..HIGH highest(i64 in 0..TYPES t) {
     i64 in LOW..HIGH v = too_large(ty_int[t]);
     if (ty_ranged[t]) {
         v = ty_to[t];
-    } else if (ty_int[t] == 3 or ty_int[t] == 7) {
+    } else if (ty_int[t] == 3 or ty_int[t] == 7 or wide_int(ty_int[t])) {
         ret HIGH - 1;
     }
     if (v > LOW) { ret v - 1; }
@@ -703,6 +790,19 @@ bool lends(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to, bool edi
     ret false;
 }
 
+// Whether a place ends with an index into an array of i4 or u4, so that it can start in the middle of a byte.
+bool in_packed(i64 in 0..NODES a) {
+    if (not is_rule(a, R_POSTFIX) and not is_rule(a, R_PLACE)) { ret false; }
+    i64 in 0..NODES k = last_kid(a);
+    if (sort_of(node_child[k]) != K_LBRACKET) { ret false; }
+    i64 in 0..TYPES t = node_type[a];
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        t = ty_elem[t];
+    }
+    ret ty_form[t] == F_INT and four_bits(ty_int[t]);
+}
+
 // The variable's name in a place.
 i64 in 0..NODES variable_of(i64 in 0..NODES n) {
     if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) { ret node_child[n]; }
@@ -734,7 +834,20 @@ void want_arguments(i64 in 0..NODES call) {
                 }
                 if (part_pass[p] == P_EDIT) { written[variable_of(a)] = true; }
                 if (part_pass[p] == P_EDIT and sym_pass[v] == P_READ) { complain(a, "this was lent to read, so it cannot be lent to edit"); }
+                if (is_rule(a, R_POSTFIX) and is_bit_suffix(last_kid(a))) {
+                    complain(a, "a single bit has no address, so it cannot be lent: put it in a bool first");
+                    ret;
+                }
                 if (not lends(a, node_type[a], part_type[p], part_pass[p] == P_EDIT)) { ret; }
+                if (in_packed(a)) {
+                    i64 in 0..TYPES t = node_type[a];
+                    if (ty_form[t] == F_INT and part_pass[p] == P_EDIT) {
+                        complain(a, "an i4 or u4 in an array shares its byte with the next one, so it has no address and cannot be lent to edit");
+                    } else {
+                        not_yet(a, "lending one i4 or u4 of an array, or part of an array of them");
+                    }
+                    ret;
+                }
                 lent[a] = true;
                 if (sort_of(a) == K_NAME) { sym_lent[v] = true; }
                 node_want[a] = node_type[a];
@@ -761,8 +874,15 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
             if (k == 0) { ret; }
             i64 in 0..NODES first = node_child[k];
             if (sort_of(first) == K_LBRACKET) { node_want[node_next[first]] = node_over[k]; }
+            if (is_bit_suffix(k)) { node_want[bit_value(node_next[first])] = node_over[k]; }
             k = node_next[k];
         }
+        ret;
+    }
+    if (is_with(n)) {
+        node_want[k] = node_type[k];
+        node_want[bit_value(kid(n, 3))] = node_over[n];
+        node_want[last_kid(n)] = t_bool;
         ret;
     }
     if (is_rule(n, R_CAST) or is_rule(n, R_UNARY) and sort_of(k) == K_LPAREN) {
@@ -872,7 +992,11 @@ void want_skip(i64 in 0..NODES n) {
 i64 in LOW..HIGH constant(i64 in 0..NODES n) {
     i64 in 0..TYPES t = type_expression(n);
     if (failed) { ret 0; }
-    if (t != t_number or not node_known[n]) {
+    if (t == t_number and not node_known[n]) {
+        not_yet(n, "a number from 2 to the 61 up here");
+        ret 0;
+    }
+    if (t != t_number) {
         complain(n, "this has to be a number known when the program is compiled");
         ret 0;
     }
@@ -883,7 +1007,7 @@ i64 in LOW..HIGH constant(i64 in 0..NODES n) {
 
 i64 in 0..TYPES read_base(i64 in 0..NODES n) {
     i64 in 0..KINDS k = sort_of(n);
-    i64 in 0..8 width = 0;
+    i64 in 0..14 width = 0;
     if (k == K_BOOL) { ret t_bool; }
     if (k == K_VOID) { ret t_void; }
     if (k == K_TYPENAME) {

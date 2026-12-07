@@ -135,6 +135,15 @@ void read_host(i64 in 0..NODES n) {
     if (s == 0) { ret; }
     k = node_next[node_next[k]];
     if (sort_of(k) != K_RPAREN) { read_params(s, k); } else { sym_first[s] = parts; }
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        i64 in 0..TYPES e = part_type[p];
+        for (i64 i = 0; i < TYPES; i++) {
+            if (ty_form[e] != F_ARRAY) { break; }
+            e = ty_elem[e];
+        }
+        if (ty_form[e] == F_INT and four_bits(ty_int[e]) and ty_form[part_type[p]] == F_ARRAY) { not_yet(k, "lending a host an array of i4 or u4"); }
+    }
     i64 in 0..NODES number = last_kid(n);
     // The last part is the ; and the number is before its = sign.
     k = node_child[n];
@@ -230,7 +239,7 @@ void check_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
 // What is done if a value is Undefined. A block is entered like any other.
 i64 in 0..NODES check_handler(i64 in 0..NODES h, i64 in 0..TYPES t) {
     if (h == 0) { ret 0; }
-    if (ty_form[t] != F_INT or ty_int[t] > 3 or ty_ranged[t] or ty_mode[t] != M_PANIC) {
+    if (ty_form[t] != F_INT or not signed_int(ty_int[t]) or ty_ranged[t] or ty_mode[t] != M_PANIC) {
         if (wrong(h)) {
             say_type(t);
             say(" is never Undefined, so this does nothing\n");
@@ -239,7 +248,7 @@ i64 in 0..NODES check_handler(i64 in 0..NODES h, i64 in 0..TYPES t) {
     }
     if (sort_of(h) == K_SKIP) {
         i64 in 0..TYPES r = sym_type[fn];
-        if (ty_form[r] != F_INT or ty_int[r] > 3 or ty_ranged[r] or ty_mode[r] != M_PANIC) { complain(h, "skip gives Undefined back, which this function's type does not have"); }
+        if (ty_form[r] != F_INT or not signed_int(ty_int[r]) or ty_ranged[r] or ty_mode[r] != M_PANIC) { complain(h, "skip gives Undefined back, which this function's type does not have"); }
         ret 0;
     }
     ret last_kid(h);
@@ -294,6 +303,11 @@ i64 in 0..NODES check_simple(i64 in 0..NODES n) {
         i64 in 0..TYPES t = check_target(a);
         i64 in 0..NODES value = node_next[b];
         if (failed) { ret 0; }
+        if (is_rule(a, R_PLACE) and is_bit_suffix(last_kid(a))) {
+            i64 in 0..NODES k = last_kid(a);
+            if (ty_ranged[bits_of_node[k]]) { not_yet(a, "setting a bit of a number that has a range"); }
+            if (has_call(a) or has_call(value)) { not_yet(a, "a call in x#n = v"); }
+        }
         check_value(value, t);
         ret check_handler(node_next[value], t);
     }
@@ -356,7 +370,7 @@ void check_return(i64 in 0..NODES n) {
         }
         k = node_next[k];
         if (sort_of(k) != K_ELSE) {
-            if (ty_form[t] != F_INT or ty_int[t] > 3 or ty_ranged[t] or ty_mode[t] != M_PANIC) { complain(n, "this can give Undefined, which this function's type does not have: add an else"); }
+            if (ty_form[t] != F_INT or not signed_int(ty_int[t]) or ty_ranged[t] or ty_mode[t] != M_PANIC) { complain(n, "this can give Undefined, which this function's type does not have: add an else"); }
             ret;
         }
         k = node_next[k];

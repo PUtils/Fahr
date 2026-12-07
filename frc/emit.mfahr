@@ -169,7 +169,7 @@ void jump_if_not(i64 in 0..16 r, i64 in 0..MEM l) {
     jump_if(SB, l);
 }
 
-void call_routine(i64 in 0..16 which) {
+void call_routine(i64 in 0..32 which) {
     needs[which] = true;
     calls_out = true;
     for (i64 i = 0; i < 6; i++) { touched[i] = true; }
@@ -293,8 +293,9 @@ i64 in 0..MEM round_up(i64 in 0..MEM a, i64 in 0..MEM to) {
     ret a;
 }
 
-i64 in 1..9 int_size(i64 in 0..8 width) {
-    if (width == 0 or width == 4) { ret 1; }
+i64 in 1..33 int_size(i64 in 0..14 width) {
+    if (wide_int(width)) { ret words_in(width) * 8; }
+    if (width == 0 or width == 4 or four_bits(width)) { ret 1; }
     if (width == 1 or width == 5) { ret 2; }
     if (width == 2 or width == 6) { ret 4; }
     ret 8;
@@ -316,14 +317,33 @@ i64 in 0..MEM align_of(i64 in 0..TYPES type) {
     i64 in 0..MEM count = 0;
     i64 in 0..TYPES t = innermost(type, count);
     if (ty_form[t] == F_STRUCT) { ret sym_align[ty_struct[t]]; }
+    if (ty_form[t] == F_INT and wide_int(ty_int[t])) { ret 8; }
     if (ty_form[t] == F_INT) { ret int_size(ty_int[t]); }
     ret 1;
+}
+
+// i4 and u4, which arrays pack two to a byte, from the first one's low bits.
+bool packed_int(i64 in 0..TYPES t) {
+    ret ty_form[t] == F_INT and four_bits(ty_int[t]);
+}
+
+// An array of them, or one of them: how many halves of a byte it takes.
+bool packed(i64 in 0..TYPES type) {
+    i64 in 0..MEM count = 0;
+    ret packed_int(innermost(type, count));
+}
+
+i64 in 0..MEM halves_of(i64 in 0..TYPES type) {
+    i64 in 0..MEM count = 0;
+    i64 in 0..TYPES t = innermost(type, count);
+    ret count;
 }
 
 i64 in 0..MEM bytes_of(i64 in 0..TYPES type) {
     i64 in 0..MEM count = 0;
     i64 in 0..TYPES t = innermost(type, count);
     if (ty_form[t] == F_STRUCT) { ret times(count, sym_size[ty_struct[t]]); }
+    if (packed_int(t)) { ret count / 2 + count % 2; }
     if (ty_form[t] == F_INT) { ret times(count, int_size(ty_int[t])); }
     ret count;
 }
@@ -352,7 +372,10 @@ void lay_out_structs() {
     }
 }
 
-bool is_big(i64 in 0..TYPES t) { ret ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT; }
+// A struct, an array, or an integer of more than a word: in a register it is its address.
+bool is_big(i64 in 0..TYPES t) { ret ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT or is_wide(t); }
+
+bool is_wide(i64 in 0..TYPES t) { ret ty_form[t] == F_INT and wide_int(ty_int[t]); }
 
 i64 in 0..MEM room_for(i64 in 0..MEM size) {
     i64 in 0..MEM at = frame_used;
@@ -405,14 +428,22 @@ i64 in 0..DEEP above(i64 in 0..DEEP t) {
 
 // In a register a number is a whole word, and Undefined is the lowest one. In memory a type has its own size, and its own lowest number is Undefined.
 
+// The low 4 bits of from, as a signed number. scratch is a register free here.
+void sext4(i64 in 0..16 r, i64 in 0..16 from, i64 in 0..16 scratch) {
+    li(scratch, 60);
+    op3("shl", r, from, scratch);
+    op3("sra", r, r, scratch);
+}
+
 void load(i64 in 0..TYPES t, i64 in 0..16 r, i64 in 0..16 base, i64 in LOW..HIGH off) {
-    i64 in 0..8 w = ty_int[t];
+    i64 in 0..14 w = ty_int[t];
     if (ty_form[t] != F_INT or int_size(w) == 1) { mem("load8", r, base, off); }
     if (ty_form[t] != F_INT) { ret; }
     if (int_size(w) == 2) { mem("load16", r, base, off); }
     if (int_size(w) == 4) { mem("load32", r, base, off); }
     if (int_size(w) == 8) { mem("load64", r, base, off); }
-    if (w >= 3) { ret; }
+    if (not narrow_signed(w)) { ret; }
+    if (w == 8) { sext4(r, r, 5); }
     if (w == 0) { op2("sext8", r, r); }
     if (w == 1) { op2("sext16", r, r); }
     if (w == 2) { op2("sext32", r, r); }
@@ -427,16 +458,16 @@ void load(i64 in 0..TYPES t, i64 in 0..16 r, i64 in 0..16 base, i64 in LOW..HIGH
 }
 
 void store(i64 in 0..TYPES t, i64 in 0..16 value, i64 in 0..16 base, i64 in LOW..HIGH off, bool known) {
-    i64 in 0..8 w = ty_int[t];
+    i64 in 0..14 w = ty_int[t];
     i64 in 0..16 r = value;
     if (ty_form[t] != F_INT) {
         mem("store8", r, base, off);
         ret;
     }
-    if (can_be_undefined(t) and w < 3 and not known) {
+    if (can_be_undefined(t) and narrow_signed(w) and not known) {
         li(3, smallest(w));
         op3("slt", 3, r, 3);
-        li(4, int_size(w) * 8 - 1);
+        li(4, bits_of(w) - 1);
         op3("shl", 3, 3, 4);
         op3("or", 3, r, 3);
         r = 3;
@@ -445,6 +476,44 @@ void store(i64 in 0..TYPES t, i64 in 0..16 value, i64 in 0..16 base, i64 in LOW.
     if (int_size(w) == 2) { mem("store16", r, base, off); }
     if (int_size(w) == 4) { mem("store32", r, base, off); }
     if (int_size(w) == 8) { mem("store64", r, base, off); }
+}
+
+// A packed i4 or u4: its byte is at SA, and its bits are SB above the byte's lowest.
+void load_packed(i64 in 0..TYPES t, i64 in 0..16 r) {
+    mem("load8", r, SA, 0);
+    op3("shr", r, r, SB);
+    if (ty_int[t] == 9) {
+        op3("and", r, r, number_in(15, 3));
+        ret;
+    }
+    sext4(r, r, 5);
+    if (can_be_undefined(t)) {
+        modulo u64 by = UNDEF;
+        by = by + 8;
+        constant_to(5, by);
+        op3("add", r, r, 5);
+        op3("csub", r, r, 5);
+    }
+}
+
+// The value in r5 goes there. The other half of the byte stays as it is.
+void store_packed(i64 in 0..TYPES t, bool known) {
+    if (can_be_undefined(t) and not known) {
+        li(3, -8);
+        op3("slt", 3, 5, 3);
+        li(4, 3);
+        op3("shl", 3, 3, 4);
+        op3("or", 5, 5, 3);
+    }
+    li(3, 15);
+    op3("and", 5, 5, 3);
+    op3("shl", 5, 5, SB);
+    op3("shl", 3, 3, SB);
+    mem("load8", 4, SA, 0);
+    op3("and", 3, 4, 3);
+    op3("xor", 4, 4, 3);
+    op3("or", 4, 4, 5);
+    mem("store8", 4, SA, 0);
 }
 
 // Copies size bytes from where r2 is to where r1 is.

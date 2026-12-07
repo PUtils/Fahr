@@ -25,6 +25,8 @@
 @NUMBERS (64)       // numbers in one function that could be kept in a register
 @WEIGHT (1000000000)
 @CONSTS (16384)     // numbers too large for an instruction
+@XW (9)             // words in an exact number, for i128 to u256
+@XB (72)
 
 // What a type is
 @F_INT (1)
@@ -157,7 +159,7 @@ global {
     // Types. Each is kept once, so two are the same if their numbers are. 0 is none.
     i64 in 0..TYPES types;
     u8[TYPES] ty_form;
-    i64 in 0..8[TYPES] ty_int;          // i8, i16, i32, i64, u8, u16, u32, u64
+    i64 in 0..14[TYPES] ty_int;         // i8, i16, i32, i64, u8, u16, u32, u64, i4, u4, i128, u128, i256, u256
     i64 in 0..7[TYPES] ty_mode;
     bool[TYPES] ty_ranged;
     i64 in LOW..HIGH[TYPES] ty_from;
@@ -312,6 +314,7 @@ global {
     bool[NODES] lent;                   // a place given to a read or edit parameter
     bool[NODES] saved;                  // a variable read before a call that can change it, and kept
     i64 in 0..NODES hol_then;           // what is worked out after the expression being printed
+    i64 in 0..NODES hol_bare;           // a place printed without the bit at its end, as x#n = v writes x
     i64 in 0..NODES[FRAMES] call_node;
     i64 in 0..NODES[FRAMES] call_of;
     u8[FRAMES] call_what;
@@ -344,7 +347,8 @@ global {
     i64 in 0..MEM text_start;
     i64 in 0..MEM labels;
     i64 in 0..MEM most_lent;            // the most bytes that can be lent to a host at a time
-    bool[16] needs;                     // the routines that are called
+    bool[32] needs;                     // the routines that are called
+    u64[9] xs;                          // the words of a number of nine words
     i64 in 0..DEEP temps;
     i64 in 0..MEM frame_used;
     i64 in 0..MEM[DEEP] open_label;
@@ -390,6 +394,7 @@ global {
 
     u8[NODES] fit_made;                 // whether what an operator gives is proved to fit: 1 it is, 2 it is not
     u8[NODES] fit_put;                  // the same for putting a value where it goes
+    i64 in 0..TYPES[NODES] bits_of_node; // for a #n or ##n: the integer type that the bit is taken from
     bool term_strict;                   // only sums that are worked out with nothing going past the ends
 
     // The place being worked with: a variable, or part of one
@@ -400,6 +405,7 @@ global {
     i64 in 0..MEM pl_slot;              // where the address is, if it is far
     i64 in 0..TYPES pl_type;
     bool pl_moves;                      // an index is not known yet
+    bool pl_packed;                     // an i4 or u4 in an array, which shares its byte: pl_off and the indexes count 4-bit halves
     bool pl_word;                       // a local that is kept as a whole word
     bool pl_length;                     // the array's length is asked for
     i64 in 0..16 pl_base;

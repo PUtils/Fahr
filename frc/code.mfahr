@@ -42,11 +42,16 @@ void give_back(i64 in 0..DEEP temp) {
 }
 
 // What is done if the value just stored, which is still in temp, is Undefined. Gives the block to go on with, if there is one.
-i64 in 0..NODES code_handler(i64 in 0..NODES h, i64 in 0..NODES after, i64 in 0..DEEP temp) {
+i64 in 0..NODES code_handler(i64 in 0..NODES h, i64 in 0..NODES after, i64 in 0..DEEP temp, i64 in 0..TYPES t) {
     if (h == 0) { ret 0; }
     i64 in 0..MEM end = new_label();
-    constant_to(3, UNDEF);
-    op3("xor", 3, 3, taken(temp, SA));
+    if (is_wide(t)) {
+        wide_undefined(taken(temp, SA), wide_words(t));
+        op3("eq", 3, 3, ZR);
+    } else {
+        constant_to(3, UNDEF);
+        op3("xor", 3, 3, taken(temp, SA));
+    }
     jump_if(3, end);
     if (sort_of(h) == K_SKIP) {
         bool was = touched[0];
@@ -68,7 +73,7 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     sym_slot[s] = room_for(bytes_of(t));
     if (not is_big(t)) { sym_slot[s] = round_up(sym_slot[s], 8); }
     if (value == 0) { ret 0; }
-    if (is_big(t) and node_type[value] == t_number) {
+    if (is_big(t) and not is_wide(t) and node_type[value] == t_number) {
         frame_address(1, sym_slot[s]);
         clear_bytes(bytes_of(t));
         ret 0;
@@ -77,7 +82,7 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     if (is_big(t)) { temp = 1; }
     evaluate(value, t, temp);
     do_store(name, 0, temp, fit_put[value] == 1);
-    ret code_handler(node_next[value], after, temp);
+    ret code_handler(node_next[value], after, temp, t);
 }
 
 i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
@@ -89,6 +94,10 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
     }
     i64 in 0..NODES place = a;
     if (sort_of(a) == K_UP or sort_of(a) == K_DOWN) { place = b; }
+    if (sort_of(b) == K_EQUALS and is_rule(place, R_PLACE) and is_bit_suffix(last_kid(place))) {
+        set_bit(place, node_next[b]);
+        ret code_handler(node_next[node_next[b]], after, 0, 0);
+    }
     look_at(place);
     bool moves = pl_moves;
     i64 in 0..TYPES t = node_want[place];
@@ -98,7 +107,7 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
     if (moves or is_big(t)) { temp = 1; }
     if (sort_of(b) == K_EQUALS) {
         i64 in 0..NODES value = node_next[b];
-        if (is_big(t) and node_type[value] == t_number) {
+        if (is_big(t) and not is_wide(t) and node_type[value] == t_number) {
             do_address(place, 0);
             move(1, taken(0, SA));
             clear_bytes(bytes_of(t));
@@ -106,12 +115,33 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
         }
         evaluate(value, t, temp);
         do_store(place, 0, temp, fit_put[value] == 1);
-        ret code_handler(node_next[value], after, temp);
+        ret code_handler(node_next[value], after, temp, t);
     }
     bool up = sort_of(a) == K_UP or sort_of(b) == K_UP;
+    if (is_wide(t)) {
+        // Its address stays in the first value, and the value with 1 added or taken goes back there.
+        i64 in 0..TYPES way = on_the_way(t);
+        bool fits = fit_made[place] == 1;
+        do_address(place, 0);
+        i64 in 0..16 r = into(1, SA);
+        move(r, taken(0, SB));
+        hold(1, r);
+        wide_small(2, way, 1);
+        if (up) { operate(K_PLUS, 1, way, true, 0, false, 0, false, fits); } else { operate(K_MINUS, 1, way, true, 0, false, 0, false, fits); }
+        if (not fits or fit_put[place] != 1) { wide_put(1, way, t); }
+        move(2, taken(1, SB));
+        move(1, taken(0, SA));
+        copy_bytes(bytes_of(t));
+        ret 0;
+    }
     // The indexes are in the first value, if they are not a sum.
     look_at(place);
-    if (pl_word) {
+    if (pl_packed) {
+        packed_reach(0);
+        i64 in 0..16 r = into(temp, SA);
+        load_packed(pl_type, r);
+        hold(temp, r);
+    } else if (pl_word) {
         do_load(place, temp);
     } else {
         if (pl_sum) { reach(temp); } else { reach(0); }
@@ -485,7 +515,7 @@ void find_needs() {
 void write_functions() {
     i64 in 0..SYMS end = globals_end;
     labels = 0;
-    for (i64 i = 0; i < 16; i++) { needs[i] = false; }
+    for (i64 i = 0; i < 32; i++) { needs[i] = false; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= end or failed) { break; }
         if (sym_kind[s] == S_FUNCTION) { write_function(s); }
@@ -512,7 +542,7 @@ i64 in 0..SYMS find_entry(i64 in 0..NODES root) {
     if (s != 0) {
         i64 in 0..TYPES t = sym_type[s];
         if (sym_count[s] != 0) { not_yet(sym_node[s], "a main with parameters"); }
-        if (t != t_void and ty_form[t] != F_INT) { not_yet(sym_node[s], "a main that gives back more than a number"); }
+        if (t != t_void and (ty_form[t] != F_INT or is_wide(t))) { not_yet(sym_node[s], "a main that gives back more than a word"); }
         ret s;
     }
     if (warned(tok_use[node_tok[root]])) { say("there is no main, which is where a program starts, so this one does nothing\n"); }
@@ -604,6 +634,7 @@ void write_program(i64 in 0..NODES root) {
     exact_routines();
     mode_routines();
     memory_routines();
+    wide_routines();
 }
 
 void say_large(u64 v) {

@@ -242,8 +242,14 @@ void put_value(i64 in 0..NODES n, i64 in 0..TYPES t, bool made) {
     i64 in LOW..HIGH low = lowest(t);
     i64 in LOW..HIGH high = highest(t);
     i64 in 0..7 m = ty_mode[t];
-    // HIGH - 1 stands for all that is as large or larger, which in a u64 can be past an i64.
-    bool too_far = ty_int[t] == 3 and ty_int[node_type[n]] == 7 and ty_form[node_type[n]] == F_INT and no_high(v_to);
+    // HIGH - 1 stands for all that is as large or larger, and LOW for all that is as low or lower. From a type with more numbers to one of 64 bits or more, those
+    // can be past its ends.
+    i64 in 0..TYPES from = node_type[n];
+    i64 in 0..14 a = ty_int[from];
+    i64 in 0..14 b = ty_int[t];
+    bool far_ends = b == 3 or b == 7 or wide_int(b);
+    bool more = bits_of(a) > bits_of(b) or bits_of(a) == bits_of(b) and not signed_int(a) and signed_int(b);
+    bool too_far = ty_form[from] == F_INT and far_ends and more and (no_high(v_to) or no_low(v_from));
     bool fits = v_known and v_from >= low and v_to <= high and not (made and v_out) and not too_far;
     u8 verdict = 2;
     if (fits) { verdict = 1; }
@@ -600,9 +606,16 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
             if (k == first or k == 0) { break; }
             i64 in 0..NODES bracket = node_child[k];
             if (sort_of(bracket) == K_LBRACKET) { visit(node_next[bracket], node_over[k], waiting); }
+            if (is_bit_suffix(k)) { visit(bit_value(node_next[bracket]), node_over[k], waiting); }
             k = part_before(n, k);
         }
         visit(first, way, waiting);
+        ret;
+    }
+    if (is_with(n)) {
+        visit(last_kid(n), t_bool, waiting);
+        visit(bit_value(kid(n, 3)), node_over[n], waiting);
+        visit(first, node_type[first], waiting);
         ret;
     }
     if (is_rule(n, R_CAST)) {
@@ -634,6 +647,31 @@ i64 in 0..NODES part_before(i64 in 0..NODES n, i64 in 0..NODES k) {
         p = node_next[p];
     }
     ret 0;
+}
+
+// The number of a bit is a number, and with # it is inside the type's bits.
+bool bit_inside(i64 in 0..NODES x, i64 in 0..TYPES over, i64 in 0..TYPES t, bool strict) {
+    take(x);
+    put_value(x, over, false);
+    if (failed) { ret false; }
+    if (not v_known) {
+        could_be_undefined(x, "is the number of a bit");
+        ret false;
+    }
+    i64 in 0..257 bits = bits_of(ty_int[t]);
+    if (strict and (v_from < 0 or v_to >= bits)) {
+        if (wrong(x)) {
+            say("this bit is not proved to be one of the ");
+            say_value(bits);
+            say(" of ");
+            say_type(t);
+            say(". Test it first, like if (i in 0..");
+            say_value(bits);
+            say("), or use ##, which wraps it round\n");
+        }
+        ret false;
+    }
+    ret true;
 }
 
 void do_place(i64 in 0..NODES n) {
@@ -669,6 +707,17 @@ void do_place(i64 in 0..NODES n) {
                 }
             }
             t = ty_elem[t];
+        } else if (is_bit_suffix(k)) {
+            of_type(n, t);
+            // A variable on its own is known as far as the tests before it say.
+            if (whole) { part_known[n] = part_known[first]; }
+            if (not part_known[n]) {
+                could_be_undefined(n, "has a bit taken");
+                ret;
+            }
+            if (not bit_inside(bit_value(x), node_over[k], t, sort_of(bracket) == K_HASH)) { ret; }
+            of_type(n, t_bool);
+            ret;
         } else if (node_over[k] != 0) {
             // .len
             of_type(n, t_i64);
@@ -800,11 +849,8 @@ void do_arithmetic(i64 in 0..NODES n) {
         } else {
             // Bits. A shift's amount has to be smaller than the type.
             if (is_rule(n, R_SHIFT)) {
-                i64 in 0..8 w = ty_int[way];
-                i64 in 0..65 bits = 64;
-                if (w == 0 or w == 4) { bits = 8; }
-                if (w == 1 or w == 5) { bits = 16; }
-                if (w == 2 or w == 6) { bits = 32; }
+                i64 in 0..14 w = ty_int[way];
+                i64 in 0..257 bits = bits_of(w);
                 b = last_kid(n);
                 if (not part_known[b]) { could_be_undefined(b, "is a shift's amount"); }
                 if (part_from[b] < 0 or part_to[b] >= bits) { complain(b, "this amount is not proved to be smaller than the number of bits"); }
@@ -834,6 +880,10 @@ void do_part(i64 in 0..NODES n) {
     if (node_type[n] == t_number and not chosen_number(n)) {
         part_from[n] = HIGH - 1;
         part_to[n] = HIGH - 1;
+        if (written_negative(n)) {
+            part_from[n] = LOW;
+            part_to[n] = LOW;
+        }
         if (node_known[n]) {
             part_from[n] = node_value[n];
             part_to[n] = node_value[n];
@@ -901,6 +951,15 @@ void do_part(i64 in 0..NODES n) {
         if (part_below[a] == part_below[b]) { part_below[n] = part_below[a]; }
     } else if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_SHIFT) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) {
         do_arithmetic(n);
+    } else if (is_with(n)) {
+        i64 in 0..TYPES t = node_type[first];
+        if (bit_inside(bit_value(kid(n, 3)), node_over[n], t, sort_of(kid(n, 2)) == K_HASH)) {
+            take(first);
+            put_value(first, t, false);
+            bool known = v_known;
+            of_type(n, t);
+            part_known[n] = known;
+        }
     }
 }
 

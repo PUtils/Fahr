@@ -3,7 +3,7 @@ can be run in the time HOL4 takes for one. tests/check_proofs.py compares it wit
 import re
 
 TOKEN = re.compile(r'\s*(?:("(?:\\.|[^"\\])*")|(-?\d+)|([A-Za-z_]\w*)|([()\[\];,]))')
-BITS = {"8": 8, "16": 16, "32": 32, "64": 64}
+BITS = {"4": 4, "8": 8, "16": 16, "32": 32, "64": 64, "128": 128, "256": 256}
 
 
 class Rejected(Exception):
@@ -89,6 +89,7 @@ class Dest:
             self.mode = None if t[1] == ("NONE",) else t[1][1][0]
             self.ity, self.range = t[2][0], (t[3], t[4])
         bits, self.signed = BITS[self.ity[1:]], self.ity[0] == "I"
+        self.bits = bits
         low = -(1 << bits - 1) if self.signed else 0
         self.undefined = self.mode == "Panic" and self.signed and self.range is None
         self.low, self.high = self.range or (low + self.undefined, low + (1 << bits))
@@ -140,6 +141,28 @@ class Machine:
             return Dest.of(("ty", ("Panic",), (d.ity,)))
         return d
 
+    def opr(self, d, f, a, b):
+        """opr in the definition: bit operations on the bits of d's type, the rest as arith."""
+        w, size = d.bits, 1 << d.bits
+        u = a % size
+
+        def back(x):
+            return x - size if d.signed and x >= size >> 1 else x
+
+        if f in ("BitAnd", "BitOr", "BitXor"):
+            v = b % size
+            return back(u & v if f == "BitAnd" else u | v if f == "BitOr" else u ^ v)
+        if f in ("Shl", "Shr", "Rotl", "Rotr"):
+            if not 0 <= b < w:
+                return None
+            if f == "Shl":
+                return back(a * (1 << b) % size)
+            if f == "Shr":
+                return a >> b
+            n = b if f == "Rotl" else (w - b) % w
+            return back((u << n | u >> (w - n)) % size)
+        return self.arith(f, a, b)
+
     def arith(self, f, a, b):
         if f in ("Divide", "Remainder"):
             if b == 0:
@@ -180,13 +203,53 @@ class Machine:
         if op == "Bin":
             a, b = self.eval(d, e[2]), self.eval(d, e[3])
             f = e[1][0]
+            t = Dest.of(d)
+            if a is UNDEFINED and type(b) is int and f not in ("Divide", "Remainder"):
+                if self.opr(t, f, 0, b) is None:
+                    raise Rejected("a shift by the width or more")
             if a is UNDEFINED or b is UNDEFINED:
                 if f in ("Divide", "Remainder") and (b is UNDEFINED or b == 0):
                     raise Rejected("an Undefined divisor, or 0")
-                return self.put(self.inner(Dest.of(d)), UNDEFINED)
+                return self.put(self.inner(t), UNDEFINED)
             if type(a) is not int or type(b) is not int:
                 raise Rejected("not numbers")
-            return self.put(self.inner(Dest.of(d)), self.arith(f, a, b))
+            r = self.opr(t, f, a, b)
+            if r is None:
+                raise Rejected("a shift by the width or more")
+            return self.put(self.inner(t), r)
+        if op == "Flip":
+            a, t = self.eval(d, e[1]), Dest.of(d)
+            if a is UNDEFINED:
+                return self.put(self.inner(t), a)
+            if type(a) is not int:
+                raise Rejected("not a number")
+            size = 1 << t.bits
+            r = size - 1 - a % size
+            return self.put(self.inner(t), r - size if t.signed and r >= size >> 1 else r)
+        if op in ("Bit", "WithBit"):
+            wrap, c = e[1] == ("T",), Dest.of(e[2])
+            v = self.put(c, self.eval(e[2], e[3]))
+            k = self.eval(e[2], e[4])
+            t = self.truth(e[2], e[5]) if op == "WithBit" else None
+            if type(k) is not int or not (type(v) is int or op == "WithBit" and v is UNDEFINED):
+                raise Rejected("a bit of something that is not a number")
+            if wrap:
+                k %= c.bits
+            elif not 0 <= k < c.bits:
+                raise Rejected("a bit past the width")
+            if v is UNDEFINED:
+                return self.put(c, v)
+            size = 1 << c.bits
+            u = v % size
+            if op == "Bit":
+                return bool(u >> k & 1)
+            u = u | 1 << k if t else u & ~(1 << k)
+            return self.put(c, u - size if c.signed and u >= size >> 1 else u)
+        if op == "Implies":
+            return not self.truth(d, e[1]) or self.truth(d, e[2])
+        if op == "Iff":
+            a = self.truth(d, e[1])
+            return a == self.truth(d, e[2])
         if op == "Cast":
             return self.put(Dest.of(e[1]), self.put(Dest.of(e[2]), self.eval(e[2], e[3])))
         if op == "Index":

@@ -97,17 +97,26 @@ def compare(src, hol, steps=2_000_000):
 
 # ---- Each operation ----
 
-BITS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "u8": 8, "u16": 16, "u32": 32, "u64": 64}
+BITS = {"i8": 8, "i16": 16, "i32": 32, "i64": 64, "u8": 8, "u16": 16, "u32": 32, "u64": 64, "i4": 4, "u4": 4, "i128": 128, "u128": 128, "i256": 256, "u256": 256}
+
+
+# A shift by a number is by less than the narrowest width, and one by b is tested first.
+BIT_OPS = ["&&", "||", "^", "~", "<< 3", ">> 1", "<<| 3", "|>> 2", "<< b", ">> b"]
+# x#b, x##b, and x with ##b = b > 0
+ONE_BIT = ["#", "##", "with"]
 
 
 def shown(e, w):
+    # More than a word is shown as what is left after dividing by 2 to the 61, less 1.
+    if BITS[w] > 64:
+        return f"show(({e} % 2305843009213693951) as panic i64);"
     return f"show_u({e});" if w == "u64" else f"show({e} as panic i64);" if w != "i64" else f"show({e});"
 
 
 def operations(seed):
     """A program that tries one integer type: what goes in comes from arrays, so frc knows nothing about it but its type, and tests keep out what it would refuse."""
     rng = random.Random(seed)
-    w = list(BITS)[seed % 8]
+    w = list(BITS)[seed % len(BITS)]
     n, minus = BITS[w], w[0] == "i"
     low, high = (-(1 << n - 1), (1 << n - 1) - 1) if minus else (0, (1 << n) - 1)
     frc_low, frc_high = -(1 << 61) + 2, (1 << 61) - 2
@@ -115,7 +124,7 @@ def operations(seed):
     ends = list(dict.fromkeys(v for v in ends if low < v <= high or v == low == 0))
     ranges = []
     for _ in range(3):
-        a, b = sorted(rng.sample(sorted({max(low, frc_low), max(low, -300), max(low, -7), 0, 1, 5, 10, 100, min(high, 1000), min(high, frc_high), rng.randint(max(low, frc_low), min(high, frc_high))}), 2))
+        a, b = sorted(rng.sample(sorted({max(low, frc_low), max(low, -300), max(low, -7), 0, 1, 5, min(high, 10), min(high, 100), min(high, 1000), min(high, frc_high), rng.randint(max(low, frc_low), min(high, frc_high))}), 2))
         ranges.append(f" in {a}..{b}")
     lines = [SHOW]
     source = rng.choice(["modulo", "modulo", "panic", "clamp"])
@@ -141,10 +150,28 @@ def operations(seed):
         a, b = f"a{k}", f"b{k}"
         guard = f"    if ({a} is Undefined or {b} is Undefined) {{ ret; }}\n" if known else ""
         body, first = guard, re.search(r"in (-?\d+)", dest)
-        for op in rng.sample(["+", "-", "*", "+ a +", "* a -", "- b *", "neg", "/", "%"], 4):
-            e = f"{a} {op} {b}" if len(op) == 1 else f"-{a}" if op == "neg" else f"{a} {op.replace('a', a).replace('b', b)} {b}"
-            # frc only sees that a divisor is not 0 from which side of 0 it is on.
+        for op in rng.sample(["+", "-", "*", "+ a +", "* a -", "- b *", "neg", "/", "%"], 4) + rng.sample(BIT_OPS, 3) + rng.sample(ONE_BIT, 1):
+            if op in ONE_BIT:
+                # A bit is read from a number that is not Undefined, and with # its number is tested to be inside the type.
+                test = f"{b} >= 0 and {b} < {n}" if op == "#" else "true"
+                if source == "panic" and minus:
+                    test = f"not ({a} is Undefined) and not ({b} is Undefined) and {test}"
+                if op == "with":
+                    inner = f"        {source} {w} t{k} = {a} with ##{b} = {b} > 0;\n        {shown(f't{k}', w)}\n"
+                else:
+                    inner = f"        show({a}{op}{b} ? 1 : 0);\n"
+                body += f"    if ({test}) {{\n{inner}    }}\n"
+                continue
+            if op in BIT_OPS:
+                e = f"~{a}" if op == "~" else f"{a} {op}" if op[-1].isdigit() else f"{a} {op.replace('b', b)}" if op[-1] == "b" else f"{a} {op} {b}"
+            else:
+                e = f"{a} {op} {b}" if len(op) == 1 else f"-{a}" if op == "neg" else f"{a} {op.replace('a', a).replace('b', b)} {b}"
+            # frc only sees that a divisor is not 0 from which side of 0 it is on, and that a shift is by less than the width from a test.
             tests_of = ["true"]
+            if op[-1] == "b" and op in BIT_OPS:
+                tests_of = [f"{b} >= 0 and {b} < {n}"]
+                if source == "panic" and minus:
+                    tests_of = [f"not ({b} is Undefined) and {t}" for t in tests_of]
             if op in "/%":
                 tests_of = [f"{b} > 0"] + ([f"{b} < 0"] if minus else [])
                 if source == "panic" and minus:
@@ -159,7 +186,7 @@ def operations(seed):
             body += f"    {cast_mode} {other} c{k} = {a} as {rng.choice([cast_mode + ' ', ''])}{other};\n    {shown(f'c{k}', other)}\n"
         if known or not (source == "panic" and minus):
             signs = rng.sample(["<", "<=", ">", ">=", "==", "!="], 3)
-            body += "".join(f"    show({a} {s} {b} ? 1 : 0);\n" for s in signs) + f"    show({a} in {b}..{rng.randint(0, 100)} ? 1 : 0);\n"
+            body += "".join(f"    show({a} {s} {b} ? 1 : 0);\n" for s in signs) + f"    show({a} in {b}..{rng.randint(0, min(100, high))} ? 1 : 0);\n"
         tests.append(f"ngc void f{k}({source} {w} {a}, {source} {w} {b}) {{\n{body}}}")
         calls.append(f"            f{k}(xs[i], xs[j]);")
     lines += tests

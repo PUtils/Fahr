@@ -273,6 +273,7 @@ Proof
   `!q. arith f q (lval r y) <> NONE /\ arith f (lval r x) q <> NONE /\ arith f 0 q <> NONE` by
     (Cases_on `f` >> fs[checked_op_def, arith_def]) >>
   `f <> Divide /\ f <> Remainder` by (Cases_on `f` >> fs[checked_op_def]) >>
+  `!t a b. opr t f a b = arith f a b` by (Cases_on `f` >> fs[checked_op_def, opr_def]) >>
   Cases_on `u` >> Cases_on `v` >> Cases_on `lval r x = imin` >> Cases_on `lval r y = imin` >>
   fs[vof_def, compute_def, after_def] >> gvs[] >>
   TRY (Cases_on `arith f (lval r x) (lval r y)` >> fs[]) >>
@@ -295,6 +296,7 @@ Proof
   Cases_on `~b /\ ~b'` >> fs[]
   >- (Cases_on `sarith c f p p'` >> fs[] >> rename1 `sarith _ _ _ _ = SOME pp` >> Cases_on `pp` >> rename1 `sarith _ _ _ _ = SOME (zz, cc)` >> fs[] >>
       drule_all sarith_ok >> strip_tac >>
+      `!t a b. opr t f a b = arith f a b` by (Cases_on `f` >> fs[sarith_def, opr_def]) >>
       `!w n. compute h d f (vof r p F) (vof r p' F) = after h d (Num (lval r' zz))` by simp[compute_def, vof_def] >>
       Cases_on `h` >> fs[after_def]
       >- (Cases_on `sput cc (inner d) (SInt zz F)` >> fs[]
