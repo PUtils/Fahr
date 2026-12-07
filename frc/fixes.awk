@@ -179,8 +179,157 @@ function fix_respell(arg,    old, new, k, i, s, p, from, q, last, end) {
     return 0
 }
 
+# What the error is about, as written: from col to ecol where that is on the same line, or the token at col.
+function span_text(    s) {
+    s = lines[row]
+    if (erow + 0 == row && ecol + 0 >= col) return substr(s, col, ecol - col + 1)
+    return substr(s, col, token_len(s, col))
+}
+
+# What the error is about goes, with the spaces before it: for what does nothing, such as an else after a value that is never Undefined.
+function fix_drop_span(    s, a) {
+    if (erow + 0 != row || ecol + 0 < col) return 0
+    s = lines[row]
+    a = col
+    while (a > 1 && substr(s, a - 1, 1) ~ /[ \t]/) a--
+    lines[row] = substr(s, 1, a - 1) substr(s, ecol + 1)
+    return 1
+}
+
+# A line before the statement that leaves the function where cond holds, with ret, so that what is after it knows that cond does not. cond
+# has {} for what the error is about.
+function fix_guard(cond,    s, ind, e, i, k, out, r, lo, hi, v, n) {
+    e = span_text()
+    if (index(cond, "{range}")) {
+        r = asked_range()
+        if (r == "") return 0
+        # A name with a number added or taken away: the range is moved, so that the test is about the name, which is what frc learns from.
+        if (match(r, /^-?[0-9]+\.\.-?[0-9]+$/) && match(e, /^[A-Za-z_][A-Za-z_0-9]* *[-+] *[0-9]+$/)) {
+            v = e; sub(/ *[-+].*/, "", v)
+            n = e; sub(/^[^-+]*/, "", n); gsub(/ /, "", n); n = n + 0
+            lo = r; sub(/\.\..*/, "", lo); hi = r; sub(/.*\.\./, "", hi)
+            r = (lo - n) ".." (hi - n)
+            e = v
+        }
+        sub(/\{range\}/, r, cond)
+    }
+    if (e !~ /^[A-Za-z_0-9.]+$/ && e !~ /^\(.*\)$/) e = "(" e ")"
+    out = ""
+    while ((k = index(cond, "{}")) > 0) { out = out substr(cond, 1, k - 1) e; cond = substr(cond, k + 2) }
+    out = out cond
+    s = lines[row]
+    match(s, /^[ \t]*/)
+    ind = substr(s, 1, RLENGTH)
+    for (i = count; i >= row; i--) lines[i + 1] = lines[i]
+    count++
+    lines[row] = ind "if (" out ") { ret; }"
+    return 1
+}
+
+# The range that the message asks for, as in like if (x in 0..10): in 0..10.
+function asked_range(    k, t) {
+    k = index(text, "like if (")
+    if (!k) return ""
+    t = substr(text, k + 9)
+    sub(/\)$/, "", t)
+    sub(/^[^ ]+ in /, "", t)
+    return t
+}
+
+# Two values that do not go together, as in a < b: the one at side 1 or 2 is cast to the other's type. Both are one name or number.
+function fix_cast_side(side,    s, k, t, types, n, p, q, op, r, b, c) {
+    k = index(text, "do not go together: ")
+    if (!k) return 0
+    t = substr(text, k + 20)
+    sub(/\. Cast one with as$/, "", t)
+    n = split(t, types, " and ")
+    if (n != 2) return 0
+    for (k = 1; k <= 2; k++) { sub(/.* /, "", types[k]); if (types[k] !~ /^[iu](4|8|16|32|64)$/) return 0 }
+    s = lines[row]
+    # The place can be the first of the two, or the second, after the operator: then the first is found before it.
+    c = col
+    if (erow == row && ecol > col) c = col
+    else {
+        q = col - 1
+        while (q > 0 && substr(s, q, 1) ~ /[ \t]/) q--
+        if (q > 0 && substr(s, q, 1) ~ /[-<>=!+*\/%]/) {
+            while (q > 1 && substr(s, q - 1, 1) ~ /[<>=!]/) q--
+            q--
+            while (q > 0 && substr(s, q, 1) ~ /[ \t]/) q--
+            while (q > 1 && substr(s, q - 1, 1) ~ /[A-Za-z_0-9]/) q--
+            c = q
+        }
+    }
+    if (substr(s, c, 1) !~ /[A-Za-z_0-9]/) return 0
+    p = c + token_len(s, c)
+    q = p
+    while (substr(s, q, 1) ~ /[ \t]/) q++
+    op = substr(s, q, token_len(s, q))
+    if (op !~ /^(<|>|<=|>=|==|!=|\+|-|\*|\/|%)$/) return 0
+    r = q + length(op)
+    while (substr(s, r, 1) ~ /[ \t]/) r++
+    if (substr(s, r, 1) !~ /[A-Za-z_0-9]/) return 0
+    b = r + token_len(s, r)
+    if (side == 1) lines[row] = substr(s, 1, p - 1) " as " types[2] substr(s, p)
+    else lines[row] = substr(s, 1, b - 1) " as " types[1] substr(s, b)
+    return 1
+}
+
+# A parameter lent to read, that is written: it is lent to edit. The parameter is the nearest read before the error, with the name at it.
+function fix_lend_edit(    name, i, s, k) {
+    name = substr(lines[row], col, token_len(lines[row], col))
+    if (!is_word(name)) return 0
+    for (i = row; i >= 1; i--) {
+        s = lines[i]
+        if (match(s, "read [^,()]*[^A-Za-z_0-9]" name "[,) ]")) {
+            k = RSTART
+            lines[i] = substr(s, 1, k - 1) "edit" substr(s, k + 4)
+            return 1
+        }
+    }
+    return 0
+}
+
+# A variable that is read before it has a value on every way: it gets a first value where it is declared, false for a bool and 0 otherwise.
+function fix_init(    name, i, s, k, v) {
+    k = index(text, "on every way to here: ")
+    if (!k) return 0
+    name = substr(text, k + 22)
+    for (i = row; i >= 1; i--) {
+        s = lines[i]
+        if (match(s, "[]A-Za-z_0-9] " name "[ \t]*;")) {
+            v = substr(s, 1, RSTART) ~ /bool$/ ? "false" : "0"
+            k = RSTART + RLENGTH - 1
+            while (k > 1 && substr(s, k - 1, 1) ~ /[ \t]/) k--
+            lines[i] = substr(s, 1, k - 1) " = " v substr(s, k)
+            return 1
+        }
+    }
+    return 0
+}
+
+# Text in single quotes that is more than one character: in double quotes.
+function fix_requote(    s, n) {
+    s = lines[row]
+    if (substr(s, col, 1) != "'") return 0
+    n = token_len(s, col)
+    if (substr(s, col + n - 1, 1) != "'" || n < 3) return 0
+    lines[row] = substr(s, 1, col - 1) "\"" substr(s, col + 1, n - 2) "\"" substr(s, col + n)
+    return 1
+}
+
+# Text that is not closed on its line: it is closed before the ; that ends the line, or at the end of the line.
+function fix_close_text(    s, k) {
+    s = lines[row]
+    k = length(s)
+    while (k > col && substr(s, k, 1) ~ /[ \t]/) k--
+    if (substr(s, k, 1) == ";") lines[row] = substr(s, 1, k - 1) "\"" substr(s, k)
+    else lines[row] = s "\""
+    return 1
+}
+
 # Makes the change named action, with arg. Returns 1 if it could.
-function apply(action, arg,    n) {
+function apply(action, arg,    n, r) {
     row = row + 0; col = col + 0
     if (row < 1 || row > count + 1) return 0
     if (action == "insert-expected") return fix_insert_expected()
@@ -197,5 +346,12 @@ function apply(action, arg,    n) {
     if (action == "rename") return is_word(substr(lines[row], col, token_len(lines[row], col))) && replace_token(arg, 0)
     if (action == "rename-before") return fix_rename_before(arg)
     if (action == "respell") return fix_respell(arg)
+    if (action == "drop-span") return fix_drop_span()
+    if (action == "guard") return fix_guard(arg)
+    if (action == "cast-side") return fix_cast_side(arg + 0)
+    if (action == "lend-edit") return fix_lend_edit()
+    if (action == "init") return fix_init()
+    if (action == "requote") return fix_requote()
+    if (action == "close-text") return fix_close_text()
     return 0
 }

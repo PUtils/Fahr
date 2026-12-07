@@ -68,12 +68,14 @@ because A label is replaced by its value wherever it is used, so it needs one.
 see tokens = docs/grammar.md#tokens
 
 when this text has no closing
+choose close-text = close it at the end of the line
 because Text in double quotes ends on its own line, and each escape in it is one that Fahr has, so that a missing quote is found where it is missing.
 do Close the text with " on the same line, or write the escape as \n, \t, \\ or \"
 see strings = docs/design.md#strings
 see tokens = docs/grammar.md#tokens
 
 when this is not one character in single quotes
+choose requote = put it in double quotes
 because Single quotes hold one character, which is its number; text goes in double quotes.
 do Write the text in double quotes, or keep one character in the single quotes
 see tokens = docs/grammar.md#tokens
@@ -220,6 +222,8 @@ see number widths = docs/design.md#number-widths
 see sizes and casts = docs/design.md#sizes-bit-casts-and-no-unions
 
 when Cast one with as
+choose cast-side 2 = cast the second to the type of the first
+choose cast-side 1 = cast the first to the type of the second
 cut ". "
 because Two numbers are worked out in one type, and Fahr never picks it for the program.
 see number widths = docs/design.md#number-widths
@@ -350,6 +354,8 @@ do Divide by another number
 see operators = docs/reference/README.md#operators
 
 when this divisor is not proved to be other than 0
+choose guard "{} <= 0" = leave the function first where it is not above 0
+choose guard "{} is Undefined or {} <= 0" = leave the function first where it is Undefined or not above 0
 cut ". "
 because A division that could be by 0 is refused, so a program never stops in the middle of one.
 see what frc proves = frc/README.md#what-it-checks
@@ -367,6 +373,8 @@ see lists and maps = docs/design.md#lists-and-maps
 see what frc proves = frc/README.md#what-it-checks
 
 when this index is not proved to be inside the array
+choose guard "not ({} in {range})" = leave the function first where it is outside the array
+choose guard "{} is Undefined or not ({} in {range})" = leave the function first where it is Undefined or outside the array
 cut ". "
 because An index has to be shown to be inside its array before the program runs, so that no read or write goes past its end.
 do Or count it with a for that stops before the length
@@ -374,6 +382,7 @@ see what frc proves = frc/README.md#what-it-checks
 see lists and maps = docs/design.md#lists-and-maps
 
 when this is not proved to be inside
+choose guard "not ({} in {range})" = leave the function first where it is outside the range
 cut ". "
 because A range type is a promise about every value the variable has, so each value it gets is shown to be inside the range.
 do Or use clamp or modulo, which say what happens to a number outside
@@ -396,12 +405,14 @@ see the entry point = docs/design.md#the-entry-point
 see defaults = docs/default.md
 
 when this could be Undefined
+choose guard "{} is Undefined" = leave the function first where it is Undefined
 cut ". "
 because Undefined is the value of what went wrong, and it is never used as if it were a number, so it is tested before it is.
 see conditional values = docs/design.md#conditional-values-and-returns
 see errors = docs/design.md#errors
 
 when is never Undefined
+fix drop-span
 because This type has no Undefined, so testing for it, or handling it, can never do anything.
 do Take out the test, or the else or skip
 see conditional values = docs/design.md#conditional-values-and-returns
@@ -422,6 +433,7 @@ because After else the value is missing, so what follows cannot use it.
 see conditional values = docs/design.md#conditional-values-and-returns
 
 when this does not have a value on every way to here
+choose init = give it a first value where it is declared
 because A variable is read only where every way to it has given it a value, so nothing reads what was there before.
 do Give it a value where it is declared, or on each way through the if before this
 see what frc proves = frc/README.md#what-it-checks
@@ -463,6 +475,7 @@ because While a function can write what it was lent, nothing else can see it, so
 see a lent global = docs/design.md#a-lent-global
 
 when this was lent to read, so it cannot
+choose lend-edit = lend it to edit
 because What is lent to read stays as it is while the function has it.
 do Lend it as edit, or copy it into a variable of the function's own
 see a lent global = docs/design.md#a-lent-global

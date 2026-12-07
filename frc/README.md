@@ -21,7 +21,7 @@ frc/frc fix a.fahr                  # shows a change for the first error, or the
 
 ## Errors and warnings
 
-frc stops at the first error. Each error and warning says where it is, why, and what can be done about it:
+frc says every error in a file it can find. Each error and warning says where it is, why, and what can be done about it:
 
 ```
 line 2 in a.fahr has an error!
@@ -63,6 +63,9 @@ What you can do:
 - **The carets** are under all of what the error is about: a whole expression, as in `(a + b) * 2`, over as many lines as it takes, with the
   middle left out past four. frc gives where it ends only when the launcher asks for it, so what it prints by itself stays one place per message.
 - **What is there twice,** a name, a label, a word in front of a function, an option or a file in `fahr.config`, is shown where it is first, as a line above the error.
+- **Several errors in one run.** frc itself stops at its first error. The launcher then blanks out the statement that error is in, keeping every other byte where it
+  was, and asks frc again, up to 30 times. An error that only follows from a blanked statement, as a name that it declared and that is then not known, is not said.
+  The errors are in the order of their lines, and the long form ends with how many there are. `--first` says only the first that frc finds.
 
 - **`--concise`,** or `report short;` in `fahr.config`, writes each on one line, as `a.fahr:2:5: error: this does not say ...`. `report long;` is the default.
 - **`report long "logs" "frc.log";`** also writes them to `logs/frc.log`, next to `fahr.config`. If that file is there already, the next is `frc-1.log`, then `frc-2.log`.
@@ -71,10 +74,14 @@ What you can do:
 - **Both flags** work with every command.
 - **`frc fix FILE`** takes the first error, and what [`reports.txt`](reports.txt) says can be done about it. A **fix** keeps what the program means, and is made
   as it is: a missing `;`, `)`, `]` or `}`, braces around the statement after an `if`, `while` or `for`, `a < b < c` as `a < b and b < c`, a word in front of a
-  function or a file in `fahr.config` that is there twice, `recursive` where `fahr.config` asks for it, and `as` where a value goes to another integer type, with parentheses around a value of more than one token.
+  function or a file in `fahr.config` that is there twice, `recursive` where `fahr.config` asks for it, `as` where a value goes to another integer type, with parentheses around a value of more than one token, and an `else` or `skip` after a value that is never Undefined.
   A **choice** is one of several, and only the programmer knows which is meant: the overflow mode, `gc` or `ngc`, the name or word that a misspelling is near, a value
-  taken out of a `ret`, `!= 0` after a number used as a condition. `frc fix` lists them, and `--pick N` takes one.
-- **What frc fix makes sure of.** Each change is tried in the file, which is then checked again, and kept only if the error is gone from its place. A choice that
+  taken out of a `ret`, `!= 0` after a number used as a condition, which of two values is cast where they do not go together, a parameter lent to edit where it
+  is written, a first value where a variable is declared, text in double quotes or closed at the end of its line, and a test before a statement that leaves the
+  function where a value is Undefined, 0 or less as a divisor, or outside an array or a range. A range test is on the name, so that frc learns from it: for
+  `a + 1` in `0..10`, it is `not (a in -1..9)`. `frc fix` lists them, and `--pick N` takes one.
+- **What frc fix makes sure of.** Each change is tried in the file, which is then checked again, and kept only if the error is gone from its place, and there are no more errors in all
+  than before. Where another comes in its place, as a value that is not Undefined but may be 0, the list says which. A choice that
   does not do that is listed as such. The change is shown, and written with `--write`, or after a yes. The file is put back after each try, and if the run is stopped;
   it is not written if it changed while frc fix ran, or if it cannot be written. Lines that end in a carriage return keep it, and a file with no newline at its end
   gets none. `--all` makes each fix in turn, and stops at an error that needs a choice or a hand.
@@ -85,6 +92,7 @@ What you can do:
 | [`report.awk`](report.awk) | Writes frc's one-line messages in the long form, with the line from the file and the table's entry |
 | [`fix.sh`](fix.sh) | `frc fix`: tries each change, checks the file again, shows it and writes it |
 | [`fixes.awk`](fixes.awk), [`fix.awk`](fix.awk) | The changes, and what runs one on a file. A new change is a function in `fixes.awk`, named in `reports.txt` after `fix` or `choose` |
+| [`mask.awk`](mask.awk) | Blanks out the statement an error is in, so that frc can be asked about the rest of the file |
 | [`token.awk`](token.awk) | Tokens, how far apart two words are, and Fahr's words, which it reads from the grammar |
 
 ## How it reads a program
@@ -257,7 +265,7 @@ every function, and on [`prove_bad.fahr`](../tests/prove_bad.fahr), whose functi
 
 **Each message has its own long form.** [`check_reports.py`](../tests/check_reports.py) has each message of the tests above in `reports.txt`, each page it names there, and runs
 the long form, `--concise`, `--pedantic`, `report` with its log, and `frc fix` with its fixes and choices on small projects: carets under whole expressions and over lines,
-misspelled names and words, files with carriage returns or no last newline, and a file that cannot be written.
+misspelled names and words, several errors in one file, files with carriage returns or no last newline, and a file that cannot be written.
 
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.

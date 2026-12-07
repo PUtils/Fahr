@@ -232,7 +232,7 @@ FIXES = [
     ("braces.fahr", "ngc void main() {\n    if (true) ret;\n}\n", "ngc void main() {\n    if (true) { ret; }\n}\n", True),
     ("chain.fahr", "ngc void main() {\n    panic i64 a = 2;\n    bool b = 1 < a < 3;\n}\n", "ngc void main() {\n    panic i64 a = 2;\n    bool b = 1 < a and a < 3;\n}\n", True),
     ("crlf.fahr", "ngc void main() {\r\n    panic i64 a = 1\r\n}\r\n", "ngc void main() {\r\n    panic i64 a = 1;\r\n}\r\n", True),
-    ("nonl.fahr", "ngc void main() {\n    panic i64 a = 1\n}", "ngc void main() {\n    panic i64 a = 1;\n}", True),
+    ("nonl.fahr", "ngc void main() {\n    panic i64 a = 1\n}", "ngc void main() {\n    panic i64 a = 1;\n}", True),    ("never.fahr", "ngc void main() {\n    panic u8 a = 1 else { ret; };\n}\n", "ngc void main() {\n    panic u8 a = 1;\n}\n", True),
 ]
 
 # frc fix --pick: the file, what it has, the choice, what it has after, and what the list of choices has
@@ -243,8 +243,33 @@ PICKS = [
     ("name.fahr", "ngc void main() {\n    panic i64 count = 1;\n    cuont = 2;\n}\n", 1, "ngc void main() {\n    panic i64 count = 1;\n    count = 2;\n}\n",
      "1. write count, which is on line 2"),
     ("void.fahr", "ngc void main() {\n    ret 1;\n}\n", 1, "ngc void main() {\n    ret;\n}\n", "1. take out the value"),
-    ("cond.fahr", "ngc void main() {\n    panic i64 x = 1;\n    if (x) { }\n}\n", 1, "ngc void main() {\n    panic i64 x = 1;\n    if (x != 0) { }\n}\n", "1. compare it with 0"),
+    ("cond.fahr", "ngc void main() {\n    panic i64 x = 1;\n    if (x) { }\n}\n", 1, "ngc void main() {\n    panic i64 x = 1;\n    if (x != 0) { }\n}\n", "1. compare it with 0"),    ("range.fahr", "ngc void f(i64 in 0..10 a) {\n    a = a + 1;\n}\n", 1, "ngc void f(i64 in 0..10 a) {\n    if (not (a in -1..9)) { ret; }\n    a = a + 1;\n}\n",
+     "1. leave the function first where it is outside the range"),
+    ("index.fahr", "ngc void f(panic i64 i) {\n    panic u8[10] a = 0;\n    if (i is Undefined) { ret; }\n    a[i] = 1;\n}\n", 1,
+     "ngc void f(panic i64 i) {\n    panic u8[10] a = 0;\n    if (i is Undefined) { ret; }\n    if (not (i in 0..10)) { ret; }\n    a[i] = 1;\n}\n",
+     "2. leave the function first where it is Undefined or outside the array"),
+    ("undef.fahr", "ngc void f(panic i64 d) {\n    panic i64 x = 10 / d;\n}\n", 1,
+     "ngc void f(panic i64 d) {\n    if (d is Undefined) { ret; }\n    panic i64 x = 10 / d;\n}\n",
+     "1. leave the function first where it is Undefined (frc then says: this divisor is not proved to be other than 0"),
+    ("divisor.fahr", "ngc void f(panic i64 d) {\n    if (d is Undefined) { ret; }\n    panic i64 x = 10 / d;\n}\n", 2,
+     "ngc void f(panic i64 d) {\n    if (d is Undefined) { ret; }\n    if (d is Undefined or d <= 0) { ret; }\n    panic i64 x = 10 / d;\n}\n",
+     "1. leave the function first where it is not above 0"),
+    ("sides.fahr", "ngc void main() {\n    panic i64 a = 1;\n    panic u8 b = 2;\n    bool c = a < b;\n}\n", 1,
+     "ngc void main() {\n    panic i64 a = 1;\n    panic u8 b = 2;\n    bool c = a < b as i64;\n}\n", "2. cast the first to the type of the second"),
+    ("lent.fahr", "ngc void g(read panic i64 a) {\n    a = 2;\n}\n", 1, "ngc void g(edit panic i64 a) {\n    a = 2;\n}\n", "1. lend it to edit"),
+    ("first.fahr", "ngc void f(bool c) {\n    panic i64 x;\n    if (c) { x = 1; }\n    panic i64 y = x;\n}\n", 1,
+     "ngc void f(bool c) {\n    panic i64 x = 0;\n    if (c) { x = 1; }\n    panic i64 y = x;\n}\n", "1. give it a first value where it is declared"),
+    ("open.fahr", "ngc void main() {\n    panic u8 c = \"ab;\n}\n", 1, "ngc void main() {\n    panic u8 c = \"ab\";\n}\n", "1. close it at the end of the line (frc then says:"),
 ]
+
+# Several errors in one run: the error is blanked out and frc is asked again, and what only follows from it is not said.
+MANY = """many.fahr:3:5: error: this name is not declared: cuont
+many.fahr:5:7: error: this is outside the array, whose length is 3
+many.fahr:6:5: error: this does not say what happens to a number that does not fit: write panic, clamp, modulo, assertive or wassertive in front of i64, or a range after it
+many.fahr:7:19: error: this is panic i64, and goes to panic i32. Cast it with as
+many.fahr:11:30: error: this name is already taken here
+many.fahr:16:9: error: this is a number, and goes to bool
+"""
 
 
 def check_launcher(bad):
@@ -318,6 +343,12 @@ def check_launcher(bad):
                 bad.append(f"frc fix {name}: lists {out!r}{err!r}, without {listed!r}")
             status, out, err = launch(d, "fix", name, "--pick", str(pick), "--write")
             same(f"frc fix {name} --pick {pick}", (status, read(name)), (0, after))
+        write("many.fahr", "ngc void main() {\n    panic i64 count = 1;\n    cuont = 2;\n    panic u8[3] q = 0;\n    q[3] = 1;\n    i64 x = 3;\n"
+              "    panic i32 b = count + 1;\n    x = 4;\n}\n\nngc void f(panic i64 a, bool a) {\n    a = 1;\n}\n\nngc bool g() {\n    ret 1;\n}\n")
+        same("several errors", launch(d, "check", "--concise", "many.fahr"), (1, MANY, ""))
+        same("--first", launch(d, "check", "--concise", "--first", "many.fahr"), (1, MANY.splitlines(True)[2], ""))
+        status, out, err = launch(d, "check", "many.fahr")
+        same("several errors, long", (status, out.count("has an error!"), out.splitlines()[-1]), (1, 6, "many.fahr has 6 errors"))
         write("mode.fahr", "ngc void main() {\n    i64 x = 3;\n}\n")
         same("a choice that is not there", launch(d, "fix", "mode.fahr", "--pick", "9"), (2, "", "frc fix: there is no choice 9: there are 5\n"))
         same("--pick 0", launch(d, "fix", "mode.fahr", "--pick", "0")[0], 2)

@@ -3,7 +3,8 @@
 #
 # It checks FILE and takes its first error. reports.txt says what can be done about it: a fix, which keeps what the program means, or choices,
 # of which the programmer picks one with --pick. fixes.awk makes the change, and FILE is checked again with it: a change is kept only if that
-# error is then gone from its place. The change is shown, and written with --write, or if the answer to the question is yes. --all makes each
+# error is then gone from its place, and there are no more errors in all than before. Where there are as many, the error that comes in its
+# place is said. The change is shown, and written with --write, or if the answer to the question is yes. --all makes each
 # fix in turn, until an error has none, and writes them.
 #
 # The file is never left half written: a change is tried in place, as the config around the file decides how it is read, and the file is put
@@ -41,8 +42,8 @@ change() {
     ! cmp -s "$path" "$dir/fixed"
 }
 
-# Whether the change in $dir/fixed takes the error away: it is put in place, the file is checked, and it is put back. What frc then says is
-# in $dir/after.
+# Whether the change in $dir/fixed takes the error away, and leaves no more errors in all than there were: it is put in place, the file is
+# checked, and it is put back. What frc then says is in $dir/after.
 works() {
     cp -p "$path" "$dir/kept" || return 1
     trap 'cat "$dir/kept" > "$path"; rm -rf "$dir"' EXIT
@@ -50,7 +51,14 @@ works() {
     "$frc" check --concise $pedantic "$file" > "$dir/after" 2>&1 < /dev/null
     cat "$dir/kept" > "$path"
     trap 'rm -rf "$dir"' EXIT
-    ! grep -qxF "$error" "$dir/after"
+    grep -qxF "$error" "$dir/after" && return 1
+    [ "$(grep -c ': error: ' "$dir/after")" -le "$(grep -c ': error: ' "$dir/before")" ]
+}
+
+# Where a change leaves as many errors as there were, the one that comes in place of the error it took away.
+then_says() {
+    [ "$(grep -c ': error: ' "$dir/after")" -lt "$(grep -c ': error: ' "$dir/before")" ] && return
+    grep ': error: ' "$dir/after" | grep -vxF -f "$dir/before" | head -n 1 | sed 's/^[^ ]*: error: / (frc then says: /; s/$/)/'
 }
 
 show_change() {
@@ -174,7 +182,7 @@ while IFS=$us read -r _ action arg label; do
     i=$((i + 1))
     if change "$action" "$arg" && works; then
         good=$((good + 1))
-        echo "  $i. $label"
+        echo "  $i. $label$(then_says)"
         show_change | sed 's/^/  /'
     else
         echo "  $i. $label (this does not take the error away here)"

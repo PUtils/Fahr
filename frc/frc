@@ -10,7 +10,8 @@
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
 #   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
 #
-# Each takes --concise, which writes each error and warning on one line, and --pedantic, which makes warnings errors.
+# Each takes --concise, which writes each error and warning on one line, --pedantic, which makes warnings errors, and --first, which stops at
+# the first error.
 # prove needs HOL4 in HOLDIR. What it proves is written to FILE.proved, and check and build use that as long as FILE is the same.
 # build uses microFahr's assembler and runner. MFAHR is where they are, and otherwise they are looked for in microFahr/build next to this repository.
 here=$(dirname "$0")
@@ -18,10 +19,11 @@ usage() { sed -n 's/^#   /usage: /p' "$0" >&2; exit 2; }
 case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; *) usage ;; esac
 command=$1
 shift
-file= out= concise= pedantic= write= pick= all=
+file= out= concise= pedantic= write= pick= all= first=
 while [ $# -gt 0 ]; do
     case "$1" in
         --concise) concise=1 ;;
+        --first) first=1 ;;
         --pedantic) pedantic=p ;;
         --write) [ "$command" = fix ] || usage; write=1 ;;
         --all) [ "$command" = fix ] || usage; all=1 ;;
@@ -91,7 +93,65 @@ if [ "$command" != prove ] && [ -f "$file.proved" ] && [ "$(sed -n 1p "$file.pro
     proved=$(sed -n '2,$s/.*/v(&)/p' "$file.proved" | tr -d '\n')
 fi
 # w: each message also says where what it is about ends, for the carets of the long form. report.awk takes it out of the short one.
-ask() { { printf '%s %s%sw%s\n%s\n' "$1" "$options" "$pedantic" "$proved" "$file"; cat "$file"; } | "$exe"; }
+# The source is FILE, or the one given after the command.
+ask() { { printf '%s %s%sw%s\n%s\n' "$1" "$options" "$pedantic" "$proved" "$file"; cat "${2:-$file}"; } | "$exe"; }
+
+# frc stops at its first error. To find more, the statement that it is in is blanked out, with its lines kept so that every place stays where it
+# is, and frc is asked again: up to 30 times, until it says nothing more, or says the same again. An error about a name that was in what was
+# blanked out follows from the blanking, and is left out. Leaves what frc said first in $dir0/out, and the errors after it in $dir0/more.
+errors() {
+    cmd=$1
+    : > "$dir0/more"
+    : > "$dir0/gone"
+    ask "$cmd" > "$dir0/out"
+    status=$?
+    [ $status -eq 1 ] && [ -z "$first" ] || return $status
+    cp "$file" "$dir0/src"
+    line=$(grep -m 1 ': error: ' "$dir0/out")
+    i=0
+    while [ -n "$line" ] && [ $i -lt 30 ]; do
+        set -- $(printf '%s\n' "${line%%: error: *}" | awk -F : '{
+            if (NF >= 5 && $(NF - 3) ~ /^[0-9]+$/ && $(NF - 2) ~ /^[0-9]+$/) print $(NF - 3), $(NF - 2), $(NF - 1), $NF
+            else if ($(NF - 1) ~ /^[0-9]+$/) print $(NF - 1), $NF, 0, 0 }')
+        [ $# -eq 4 ] || break
+        # An error in another file, such as fahr.config, ends it.
+        case ${line%%: error: *} in "$file":*) ;; *) break ;; esac
+        LC_ALL=C awk -f "$here/token.awk" -f "$here/mask.awk" -v row="$1" -v col="$2" -v erow="$3" -v ecol="$4" -v words="$dir0/words" "$dir0/src" > "$dir0/src2" || break
+        cat "$dir0/words" >> "$dir0/gone" 2> /dev/null
+        rm -f "$dir0/words"
+        mv "$dir0/src2" "$dir0/src"
+        ask "$cmd" "$dir0/src" > "$dir0/again"
+        grep ': warning: ' "$dir0/again" | sed 's/^; //' >> "$dir0/more"
+        next=$(grep -m 1 ': error: ' "$dir0/again")
+        [ -n "$next" ] && [ "$next" != "$line" ] || break
+        if ! follows "$next"; then printf '%s\n' "$next" >> "$dir0/more"; fi
+        line=$next
+        i=$((i + 1))
+    done
+    return 1
+}
+
+# Whether an error follows from what was blanked out: it is about a name that was in it, or says that a function ends without giving back
+# a value, where a ret was in it.
+follows() {
+    name=$(printf '%s\n' "$1" | sed -E -n 's/.*(not declared|on every way to here): ([A-Za-z_][A-Za-z_0-9]*)$/\2/p; s/.*: error: [A-Za-z_][A-Za-z_0-9]* has no ([A-Za-z_][A-Za-z_0-9]*)$/\1/p')
+    [ -n "$name" ] && grep -qxF "$name" "$dir0/gone" && return 0
+    case $1 in *"can come to its end without giving anything back"*) grep -qx ret "$dir0/gone" && return 0 ;; esac
+    return 1
+}
+
+# What frc said, and the errors and warnings after it, each once and in the order of their places, and how many errors there are, where
+# there is more than one.
+said() {
+    { grep -v -e ': error: ' -e ': warning: ' "$dir0/out"; grep -h -e ': error: ' -e ': warning: ' "$dir0/out" "$dir0/more" | sort -u | LC_ALL=C awk '{
+        p = $0; sub(/: (error|warning): .*/, "", p); n = split(p, a, ":")
+        r = a[n - 1]; c = a[n]
+        if (n >= 5 && a[n - 3] ~ /^[0-9]+$/ && a[n - 2] ~ /^[0-9]+$/) { r = a[n - 3]; c = a[n - 2] }
+        printf "%09d %09d %s\n", r, c, $0 }' | sort -n -k 1,1 -k 2,2 -s | cut -d " " -f 3-; } > "$dir0/said"
+    n=$(grep -c ': error: ' "$dir0/said")
+    [ "$n" -gt 1 ] && [ -z "$concise" ] && [ "$form" = long ] && printf '%s has %s errors\n' "$file" "$n" >> "$dir0/said"
+    cat "$dir0/said"
+}
 if [ "$command" = prove ]; then
     [ -x "${HOLDIR:-none}/bin/hol" ] || { echo "frc: HOL4 is not in HOLDIR: set it to HOL4's folder" >&2; exit 2; }
     dir=$dir0
@@ -107,12 +167,12 @@ if [ "$command" = prove ]; then
 fi
 case $command in
     check)
-        ask check > "$dir0/out"
+        errors check
         status=$?
-        show < "$dir0/out"
+        said | show
         exit $status ;;
     asm|read|tree|hol)
-        ask "$command" > "$dir0/out" || { show < "$dir0/out"; exit 1; }
+        errors "$command" || { said | show; exit 1; }
         sed 's/^\(; .*:[0-9]*:[0-9]*\):[0-9]*:[0-9]*: warning: /\1: warning: /' "$dir0/out"
         [ "$command" = asm ] && sed -n '/: warning: /s/^; //p' "$dir0/out" | show >&2
         exit 0 ;;
@@ -121,7 +181,8 @@ esac
 tools=${MFAHR:-$here/../../microFahr/build}
 [ -x "$tools/nfas" ] && [ -x "$tools/mfrun" ] || { echo "frc: microFahr's nfas and mfrun are not in $tools: build microFahr, or say where they are with MFAHR" >&2; exit 2; }
 dir=$dir0
-ask asm > "$dir/a.nfahr" || { show < "$dir/a.nfahr" >&2; exit 1; }
+errors asm || { said | show >&2; exit 1; }
+mv "$dir/out" "$dir/a.nfahr"
 sed -n '/: warning: /s/^; //p' "$dir/a.nfahr" | show >&2
 "$tools/nfas" "$dir/a.nfahr" -o "$dir/a.nfb" || exit 1
 runner=$tools/mfrun
