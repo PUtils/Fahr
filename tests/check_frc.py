@@ -160,6 +160,10 @@ WRONG = {
     "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { E q = E.a(1, 2); }": "a has 1 value, and is given 2",
     "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { panic i64 y = 1; y = a; }": "more than one enum has a case of this name",
     "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { E q = z; }": "this is F, and goes to E",
+    "ngc option<panic i64> f() { ret none; } ngc panic i64 g() { panic i64 x = f()?; ret x; }": "? gives none back, so the function gives an option",
+    "ngc option<panic i64> f() { ret none; } ngc result<panic i64, str> g() { panic i64 x = f()?; ret ok(x); }": "? gives none back, so the function gives an option",
+    "ngc result<panic i64, str> f() { ret ok(1); } ngc result<panic i64, panic u8> g() { panic i64 x = f()?; ret ok(x); }": "? gives the err back, which is str, and the function's err is panic u8",
+    "ngc panic i64 g() { panic i64 x = 3?; ret x; }": "? is for an option or a result",
     "$ break switch; }": "this is not inside a switch", "$ fallthrough; }": "fallthrough is the last statement of a case's block",
     "$ panic i64 a = 1; switch (a) { case 1: { fallthrough; a = 2; } } }": "fallthrough is the last statement", "$ bool b = true; switch (b) { case 1..2: { } } }": "only integers have ranges",
     "$ panic i64 a = 1; panic i64 b = switch (a) { case 1 => 2 }; }": "has default or else", "$ panic i64 a = 1; switch (a) { case true: { } } }": "this is bool, and goes to panic i64",
@@ -171,7 +175,7 @@ WRONG = {
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
-    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: only integers, bool", "trait T { }": "frc cannot compile this yet: only structs", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
+    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: Fahr's own types, such as lists", "trait T { }": "frc cannot compile this yet: only structs", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
 }
 
 

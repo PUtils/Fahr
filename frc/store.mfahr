@@ -394,6 +394,7 @@ global {
     bool[SYMS] sym_each_edit;           // that, for an element that is edited in its array
     i64 in 0..MEM got_end;
     i64 in 0..SYMS[SYMS] sym_enum;      // a case's enum
+    u8[SYMS] sym_generic;               // an enum that is option, 1, or result, 2, for the types of its cases
     i64 in 0..SYMS[SYMS] sym_tag;       // a case's number in its enum, from 0, or how many cases an enum has
     i64 in LOW..HIGH[SYMS] sym_number;  // the number a plain case is given with =, for as
     bool[SYMS] sym_numbered;

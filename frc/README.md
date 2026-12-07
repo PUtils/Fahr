@@ -328,7 +328,11 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   them can be. Each case is a struct of its payload, and a field with no name is `value`. A case is written short, `circle(2)`, where the value goes to its enum,
   or where only one enum has it, and `Shape.circle(2)` otherwise. `match` tries each arm's tag in turn, and the case inside it, then gives its name the address of
   the payload, which can be read and not written, and tries the guard. Every case has to be named in an arm without a guard. A match that gives a value works as a
-  switch does. Not yet: `as` on a case, a switch on an enum, generic enums, `option` and `result`, and a str in a case.
+  switch does. Not yet: `as` on a case, a switch on an enum, generic enums of a program's own, and a str in a case of one.
+- **`option<T>`** and **`result<T, E>`** are enums that frc makes once for each set of types: `some` and `none`, `ok` and `err`. `x?` tests the tag: on
+  `none` or `err` the function gives back its own `none`, or an `err` with the same value, and otherwise `x?` is what is in `some` or `ok`. A function that
+  uses `?` gives an `option` for an `option`, and a `result` with the same error type for a `result`. All the str inside cases and structs share one length, so
+  a str taken out of one and put back in a longer one is refused.
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
   `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 
@@ -428,6 +432,6 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 
 ## What comes next
 
-1. The rest of the language, compiled before it is proved: `option` and `result`, errors, `f64`, methods and traits, generics,
+1. The rest of the language, compiled before it is proved: errors, `f64`, methods and traits, generics,
    pointers and `gc`, lists and maps, modules, threads.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.

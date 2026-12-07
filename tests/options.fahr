@@ -1,0 +1,65 @@
+host void print(read str text) = 1;
+ngc result<panic i64 in 0..200, str> check(panic i64 in 0..100 a) {
+    if (a > 50) { ret err("too big"); }
+    ret ok(a * 2);
+}
+ngc result<panic i64 in 0..200, str> total(panic i64 in 0..100 a, panic i64 in 0..100 b) {
+    panic i64 in 0..200 x = check(a)?;
+    panic i64 in 0..200 y = check(b)?;
+    ret ok((x + y) / 2);
+}
+ngc option<panic u8 in 0..200> half(panic u8 in 0..200 a) {
+    if (a % 2 == 1) { ret none; }
+    ret some(a / 2);
+}
+ngc option<panic u8 in 0..200> quarter(panic u8 in 0..200 a) {
+    panic u8 in 0..200 h = half(a)?;
+    ret half(h);
+}
+ngc str say(read result<panic i64 in 0..200, str> r) {
+    ret match (r) {
+        ok v => `ok ${v.value}`,
+        err e => `err ${e.value}`,
+    };
+}
+ngc str say2(read option<panic u8 in 0..200> r) {
+    ret match (r) {
+        some v => `some ${v.value}`,
+        none => `none`,
+    };
+}
+ngc option<str> name(panic i64 in 0..10 k) {
+    if (k > 3) { ret none; }
+    ret some("n");
+}
+ngc option<str> named(panic i64 in 0..10 k) {
+    str s = name(k)?;
+    ret some(s);
+}
+ngc result<panic i64 in 0..50, panic i64 in 0..9> small(panic i64 in 0..10 k) {
+    if (k > 5) { ret err(k); }
+    ret ok(k);
+}
+ngc result<panic i64 in 0..50, panic i64 in 0..9> g(panic i64 in 0..10 k) {
+    ret ok(small(k)? + 3);
+}
+ngc str said(read option<str> o) {
+    ret match (o) { some v => v.value, none => "none", };
+}
+ngc str said2(read result<panic i64 in 0..50, panic i64 in 0..9> o) {
+    ret match (o) { ok v => `ok ${v.value}`, err e => `err ${e.value}`, };
+}
+ngc void main() {
+    option<str> n1 = named(2);
+    option<str> n2 = named(7);
+    result<panic i64 in 0..50, panic i64 in 0..9> g1 = g(4);
+    result<panic i64 in 0..50, panic i64 in 0..9> g2 = g(8);
+    print(`${said(n1)} ${said(n2)} ${said2(g1)} ${said2(g2)}\n`);
+    result<panic i64 in 0..200, str> a = total(10, 20);
+    result<panic i64 in 0..200, str> b = total(10, 70);
+    result<panic i64 in 0..200, str> c = total(60, 1);
+    option<panic u8 in 0..200> d = quarter(40);
+    option<panic u8 in 0..200> e = quarter(42);
+    option<panic u8 in 0..200> f = quarter(41);
+    print(`${say(a)} ${say(b)} ${say(c)} ${say2(d)} ${say2(e)} ${say2(f)}\n`);
+}

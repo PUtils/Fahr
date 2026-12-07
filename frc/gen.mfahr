@@ -33,6 +33,7 @@
 @V_SORDER (29)      // two str compared
 @V_SLEND (30)       // a str goes to a host: its bytes and its length
 @V_MAKE (31)        // a value of an enum, of its case and the values above temp
+@V_ASK (32)         // x?: what is in some or ok, or none or the err given back
 
 // What a place is in
 @PL_FRAME (0)
@@ -1491,6 +1492,9 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         do_next(V_SORDER, n, 0, 0, temp, 0);
         do_next(V_VALUE, last_kid(n), 0, t_str, above(temp), 0);
         do_next(V_VALUE, first, 0, t_str, temp, 0);
+    } else if (is_rule(n, R_POSTFIX) and is_ask(last_kid(n))) {
+        do_next(V_ASK, n, 0, 0, temp, 0);
+        do_next(V_VALUE, first, 0, node_type[first], temp, 0);
     } else if (node_case[n] != 0) {
         // The values of the case, each above the one before, the first worked out first
         do_next(V_MAKE, n, 0, 0, temp, 0);
@@ -1774,6 +1778,7 @@ void work() {
         if (what == V_SORDER) { str_order(n, temp); }
         if (what == V_SLEND) { str_lend(temp); }
         if (what == V_MAKE) { make_case(n, temp); }
+        if (what == V_ASK) { ask_value(n, temp); }
         if (what == V_COPY) {
             i64 in 0..MEM size = bytes_of(t);
             i64 in 0..MEM area = room_for(size);
@@ -1805,7 +1810,11 @@ void make_case(i64 in 0..NODES n, i64 in 0..DEEP temp) {
         i64 in 0..TYPES t = part_type[p];
         i64 in 0..MEM off = plus(plus(area, sym_payload[e]), part_at[p]);
         i64 in 0..16 r = taken(at, SA);
-        if (is_big(t)) {
+        if (is_text(t)) {
+            move(2, r);
+            frame_address(1, off);
+            copy_str();
+        } else if (is_big(t)) {
             move(2, r);
             frame_address(1, off);
             copy_bytes(bytes_of(t));
@@ -1815,6 +1824,48 @@ void make_case(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     }
     i64 in 0..16 r = into(temp, SA);
     frame_address(r, area);
+    hold(temp, r);
+}
+
+// x?, where temp has where x is: none or the err goes back from the function, and the value of some or ok is left in temp.
+void ask_value(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES q = last_kid(n);
+    i64 in 0..SYMS e = enum_of(node_over[q]);
+    i64 in 0..SYMS f = enum_of(sym_type[fn]);
+    i64 in 0..16 x = taken(temp, SA);
+    move(5, x);
+    i64 in 0..MEM fine = new_label();
+    load(sym_tag_type[e], SB, 5, 0);
+    jump_if_not(SB, fine);
+    i64 in 0..MEM area = room_for(sym_size[f]);
+    li(SB, 1);
+    store(sym_tag_type[f], SB, SP, area, true);
+    if (sym_generic[e] == 2) {
+        i64 in 0..TYPES t = held_of(e, 2);
+        i64 in 0..MEM off = plus(area, sym_payload[f]);
+        if (is_text(t) or is_big(t)) {
+            li(SB, sym_payload[e]);
+            op3("add", 2, 5, SB);
+            frame_address(1, off);
+            if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+        } else {
+            load(t, SB, 5, sym_payload[e]);
+            store(t, SB, SP, off, true);
+        }
+    }
+    frame_address(2, area);
+    if (sym_size[fn] >= 8) { mem("load64", 1, SP, sym_size[fn] - 8); } else { mem("load64", 1, SP, 0); }
+    copy_bytes(bytes_of(sym_type[fn]));
+    leave_function();
+    put_label(fine);
+    i64 in 0..TYPES t = node_type[n];
+    i64 in 0..16 r = into(temp, SA);
+    if (is_big(t)) {
+        li(SB, sym_payload[e]);
+        op3("add", r, 5, SB);
+    } else {
+        load(t, r, 5, sym_payload[e]);
+    }
     hold(temp, r);
 }
 
