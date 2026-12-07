@@ -1,0 +1,63 @@
+host void print(read str text) = 1;
+ngc panic i64 kind(panic i64 op) {
+    panic i64 r = 0;
+    switch (op) {
+        case 0: { r = 100; fallthrough; }
+        case 1, 2, 10..19: { r = r + 1; }
+        case -5: { r = -5; }
+        default: { r = 99; }
+    }
+    ret r;
+}
+
+ngc panic i64 name(read str s) {
+    switch (s) {
+        case "one" => { ret 1; }
+        case "two", "deux" => { ret 2; }
+        else => { ret 0; }
+    }
+}
+
+ngc panic i64 loops() {
+    panic i64 n = 0;
+    for (panic i64 i = 0; i < 10; i++) {
+        switch (i % 4) {
+            case 0: { continue; }
+            case 1: { break switch; }
+            case 3: { if (i > 6) { break; } n = n + 100; }
+        }
+        n = n + 1;
+    }
+    ret n;
+}
+
+ngc panic i64 last(bool b) {
+    switch (b) {
+        case true: { ret 1; }
+        else { ret 2; }
+    }
+}
+
+ngc void first() {
+    print(`${kind(0)} ${kind(1)} ${kind(15)} ${kind(19)} ${kind(20)} ${kind(-5)} ${kind(3)}\n`);
+    print(`${name("one")} ${name("deux")} ${name("two")} ${name("x")}\n`);
+    print(`${loops()} ${last(true)} ${last(false)}\n`);
+}
+ngc str word(panic i64 code) {
+    str said = switch (code) { case 200 => "ok", case 404, 405 => "not found", else => "other" };
+    ret said;
+}
+ngc panic i64 sign(panic i64 x) {
+    ret switch (x) { case 0 => 0, case 1..1000 => 1, default => -1 };
+}
+ngc void second() {
+    panic i64 t = 0;
+    for (panic i64 i = 0; i < 6; i++) {
+        t = switch (i % 3) { case 0 => t + 10, case 1 => t * 2, else => t - 1 };
+    }
+    print(`${word(200)} ${word(405)} ${word(7)} ${sign(0)} ${sign(5)} ${sign(-9)} ${t}\n`);
+}
+ngc void main() {
+    first();
+    second();
+}

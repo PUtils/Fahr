@@ -1043,6 +1043,10 @@ i64 in 0..NODES hol_statement(i64 in 0..NODES n) {
         open_up(after, E_NOTHING, 0);
         ret node_next[first];
     }
+    if (is_rule(n, R_SWITCH)) {
+        not_yet(n, "switch, in HOL4's form");
+        ret 0;
+    }
     if (is_rule(n, R_IF)) {
         i64 in 0..NODES cond = kid(n, 2);
         i64 in 0..NODES other = kid(n, 6);

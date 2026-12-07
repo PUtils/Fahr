@@ -3,6 +3,8 @@
 @W_PLAIN (0)        // what is open is only a list of statements
 @W_SCOPE (1)        // the names declared in it end with it
 @W_LOOP (2)         // the same, and break and continue are for it
+@W_SWITCH (3)       // a switch's cases, and break switch is for it
+@W_CASE (4)         // a case's body, which can end with fallthrough
 
 // Whether = 0 can clear this type: a range inside it has to have 0 in it.
 bool clears(i64 in 0..TYPES type) {
@@ -277,7 +279,7 @@ i64 in 0..NODES check_declaration(i64 in 0..NODES n) {
     i64 in 0..NODES value = node_next[node_next[name]];
     if (value != 0) {
         goes_to = name;
-        check_value(value, t);
+        check_given(value, t);
         if (failed) { ret 0; }
     }
     i64 in 0..SYMS s = declare_local(name, t);
@@ -343,9 +345,9 @@ i64 in 0..NODES check_simple(i64 in 0..NODES n) {
             if (ty_ranged[bits_of_node[k]]) { not_yet(a, "setting a bit of a number that has a range"); }
             if (has_call(a) or has_call(value)) { not_yet(a, "a call in x#n = v"); }
         }
-        check_value(value, t);
-        if (s != 0) { wrote(s, n); }
+        check_given(value, t);
         if (is_text(t)) { check_kept(a, value); }
+        if (s != 0) { wrote(s, n); }
         ret check_handler(node_next[value], t);
     }
     i64 in 0..NODES place = 0;
@@ -415,15 +417,163 @@ void check_return(i64 in 0..NODES n) {
     // A value given back goes to the function's type.
     i64 in 0..NODES h = node_child[sym_node[fn]];
     if (is_rule(h, R_HEADER)) { goes_to = node_next[node_child[h]]; }
-    if (not failed) { check_value(k, t); }
+    if (not failed) { check_given(k, t); }
     goes_to = 0;
 }
+
+// The first of a case's values: each is a value, or a range a..b, and they are separated by commas. next_case_value gives the one after v, or 0.
+i64 in 0..NODES first_case_value(i64 in 0..NODES c) {
+    i64 in 0..NODES v = kid(c, 1);
+    if (is_rule(v, R_CASE_VALUES)) { ret node_child[v]; }
+    ret v;
+}
+
+i64 in 0..NODES next_case_value(i64 in 0..NODES v) {
+    i64 in 0..NODES k = node_next[v];
+    if (sort_of(k) != K_COMMA) { ret 0; }
+    ret node_next[k];
+}
+
+// The arms of a switch, in order: its cases with their bodies, or, in a switch that gives a value, case a => v and else => v. next_arm gives 0 after the last.
+i64 in 0..NODES next_arm(i64 in 0..NODES c) {
+    if (is_rule(c, R_VALUE_CASE)) {
+        i64 in 0..NODES k = node_next[c];
+        if (sort_of(k) == K_COMMA) { k = node_next[k]; }
+        if (is_rule(k, R_VALUE_CASE)) { ret k; }
+        ret 0;
+    }
+    i64 in 0..NODES k = after_case(c);
+    if (is_case(k)) { ret k; }
+    ret 0;
+}
+
+// The first of an arm's values, or 0 for default and else.
+i64 in 0..NODES arm_values(i64 in 0..NODES c) {
+    if (is_rule(c, R_SWITCH_CASE)) { ret first_case_value(c); }
+    if (is_rule(c, R_VALUE_CASE) and sort_of(node_child[c]) == K_CASE) { ret first_case_value(c); }
+    ret 0;
+}
+
+// Each value of arm c, which is t
+void check_arm(i64 in 0..NODES c, i64 in 0..TYPES t) {
+    i64 in 0..NODES v = arm_values(c);
+    for (i64 j = 0; j < NODES; j++) {
+        if (v == 0 or failed) { break; }
+        if (is_rule(v, R_CASE_VALUE)) {
+            if (ty_form[t] != F_INT) { complain(v, "only integers have ranges"); }
+            check_value(node_child[v], t);
+            check_value(last_kid(v), t);
+        } else {
+            check_value(v, t);
+        }
+        v = next_case_value(v);
+    }
+}
+
+// The type of what switch n is on, which is kept in node_over of the switch, or 0.
+i64 in 0..TYPES switch_type(i64 in 0..NODES n) {
+    i64 in 0..NODES e = kid(n, 2);
+    type_expression(e);
+    if (failed) { ret 0; }
+    i64 in 0..TYPES t = node_type[e];
+    if (t == t_number) { t = t_i64; }
+    if (is_wide(t)) {
+        not_yet(e, "a switch on i128 to u256");
+        ret 0;
+    }
+    if (t == t_text) { t = t_str; }
+    if (ty_form[t] != F_INT and t != t_bool and t != t_str) {
+        if (wrong(e)) {
+            say("a switch is on an integer, a bool or a str, and this is ");
+            say_type(t);
+            put('\n');
+        }
+        ret 0;
+    }
+    send(e, t);
+    node_over[n] = t;
+    ret t;
+}
+
+// A value given whole, to a variable or by ret: a switch that gives a value, or any other.
+void check_given(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (not is_rule(n, R_SWITCH_VALUE)) {
+        check_value(n, t);
+        ret;
+    }
+    i64 in 0..TYPES on = switch_type(n);
+    bool other = false;
+    i64 in 0..NODES c = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { break; }
+        if (arm_values(c) == 0) { other = true; }
+        check_arm(c, on);
+        check_value(last_kid(c), t);
+        c = next_arm(c);
+    }
+    if (not other and not failed) { complain(n, "a switch that gives a value has default or else, for when no case holds"); }
+    node_type[n] = t;
+}
+
+// switch (e) { case ...: { } default: { } }
+void check_switch(i64 in 0..NODES n) {
+    i64 in 0..TYPES t = switch_type(n);
+    if (failed) { ret; }
+    bool colon = false;
+    bool arrow = false;
+    i64 in 0..NODES c = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { break; }
+        i64 in 0..NODES body = c;
+        if (is_rule(c, R_SWITCH_CASE)) {
+            body = last_kid(c);
+            check_arm(c, t);
+        }
+        if (is_rule(body, R_CASE_BODY)) {
+            if (sort_of(node_child[body]) == K_COLON) { colon = true; } else { arrow = true; }
+        }
+        c = node_next[c];
+    }
+    if (colon and arrow and not failed) {
+        if (warned(tok_at[node_tok[node_child[n]]])) { say("this switch writes some cases with : and others with =>\n"); }
+    }
+}
+
+// What a case of a switch runs: a block, or one statement after =>. Gives the block, or 0.
+i64 in 0..NODES case_block(i64 in 0..NODES c) {
+    i64 in 0..NODES body = c;
+    if (is_rule(c, R_SWITCH_CASE)) { body = last_kid(c); }
+    if (sort_of(c) == K_DEFAULT or sort_of(c) == K_ELSE) { body = node_next[c]; }
+    if (is_rule(body, R_BLOCK)) { ret body; }
+    if (is_rule(last_kid(body), R_BLOCK)) { ret last_kid(body); }
+    ret 0;
+}
+
+// The one statement of case c, written after =>, or 0.
+i64 in 0..NODES case_simple(i64 in 0..NODES c) {
+    i64 in 0..NODES body = c;
+    if (is_rule(c, R_SWITCH_CASE)) { body = last_kid(c); }
+    if (sort_of(c) == K_DEFAULT or sort_of(c) == K_ELSE) { body = node_next[c]; }
+    if (case_block(c) != 0 or not is_rule(body, R_CASE_BODY)) { ret 0; }
+    ret kid(body, 1);
+}
+
+// Where a switch goes on after case c: its next case, or what closes it.
+i64 in 0..NODES after_case(i64 in 0..NODES c) {
+    if (sort_of(c) == K_DEFAULT or sort_of(c) == K_ELSE) { ret node_next[node_next[c]]; }
+    ret node_next[c];
+}
+
+bool is_case(i64 in 0..NODES n) { ret is_rule(n, R_SWITCH_CASE) or sort_of(n) == K_DEFAULT or sort_of(n) == K_ELSE; }
 
 // break and continue
 void check_jump(i64 in 0..NODES n) {
     i64 in 0..NODES name = node_next[node_child[n]];
     if (sort_of(name) == K_SWITCH) {
-        not_yet(n, "switch");
+        for (i64 i = 1; i < DEEP; i++) {
+            if (i <= deep and open_kind[i] == W_SWITCH) { ret; }
+        }
+        complain(n, "this is not inside a switch");
         ret;
     }
     if (sort_of(name) == K_NAME) {
@@ -514,6 +664,20 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         }
         ret node_next[node_child[last_kid(l)]];
     }
+    if (is_rule(n, R_SWITCH)) {
+        check_switch(n);
+        open_up(after, W_SWITCH, mark);
+        ret kid(n, 5);
+    }
+    if (is_case(n)) {
+        i64 in 0..NODES block = case_block(n);
+        if (block != 0) {
+            open_up(after_case(n), W_CASE, mark);
+            ret node_next[node_child[block]];
+        }
+        if (check_part(case_simple(n)) != 0) { not_yet(n, "else in a case after =>"); }
+        ret after_case(n);
+    }
     if (is_rule(n, R_RETURN)) {
         check_return(n);
         ret after;
@@ -529,6 +693,10 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
     }
     if (k == K_BREAK or k == K_CONTINUE) {
         check_jump(n);
+        ret after;
+    }
+    if (k == K_FALLTHROUGH) {
+        if (deep < 1 or open_kind[deep] != W_CASE or sort_of(after) != K_RBRACE) { complain(n, "fallthrough is the last statement of a case's block"); }
         ret after;
     }
     i64 in 0..NODES inside = 0;

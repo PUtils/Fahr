@@ -391,6 +391,7 @@ global {
     i64 in 0..STR_MOST1[SYMS] sym_incap;  // how long a str parameter can be when the function is called                     // put_by found that the code puts something in the str                     // the text of a template that was read last goes on to a value
     bool[SYMS] sym_each;                // what a for ... in is at, in turn
     bool[SYMS] sym_each_edit;           // that, for an element that is edited in its array
+    i64 in 0..MEM got_end;              // the label of a switch's end, from try_arms
     i64 in 0..MEM[DEEP] open_each;      // where a for ... in keeps what it walks, its length, and how far it is
     i64 in 0..DEEP[SYMS] sym_temps;     // the most values a function keeps at a time
     i64 in 0..MEM[SYMS] sym_need;       // what a function and all it calls need on the stack
