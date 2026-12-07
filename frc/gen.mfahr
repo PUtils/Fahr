@@ -28,6 +28,10 @@
 @V_BIT (24)         // x#n: bit n of the integer below it. of is 1 for ##, which wraps n round
 @V_WITH (25)        // x with #n = v, with x, n and v one above the other
 @V_LOW (26)         // the low word of an integer of more than a word, which is all of a number proved to be small, as a shift's or a bit's
+@V_SMETHOD (27)     // a method of str, or toStr(), on the value in temp and those above it
+@V_SJOIN (28)       // the str above temp goes on the end of the one being made
+@V_SORDER (29)      // two str compared
+@V_SLEND (30)       // a str goes to a host: its bytes and its length
 
 // What a place is in
 @PL_FRAME (0)
@@ -498,7 +502,7 @@ void look_at(i64 in 0..NODES n) {
         off = 0;
     }
     for (i64 i = 0; i < NODES; i++) {
-        if (k == 0 or is_bit_suffix(k)) { break; }
+        if (k == 0 or is_bit_suffix(k) or node_meth[k] != 0) { break; }
         i64 in 0..NODES x = node_next[node_child[k]];
         if (sort_of(node_child[k]) == K_LBRACKET) {
             t = ty_elem[t];
@@ -842,7 +846,7 @@ void do_store(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..DEEP from, bool 
         do_address(n, temp);
         move(2, taken(from, SB));
         move(1, taken(temp, SA));
-        copy_bytes(bytes_of(t));
+        if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
         ret;
     }
     if (pl_word) {
@@ -912,6 +916,8 @@ i64 in 0..MEM say_text(i64 in 0..NODES n) {
     i64 in 0..SRC1 at = tok_at[node_tok[n]];
     i64 in 0..33 line = 0;
     if (at < SRC) { at = at + 1; }
+    bool c_string = sort_of(n) == K_CSTRING;
+    if (c_string and at < SRC) { at = at + 1; }
     for (i64 i = 0; i < SRC; i++) {
         if (at >= SRC - 4 or at >= end - 1) { break; }
         i64 in LOW..HIGH c = src[at] as i64;
@@ -950,12 +956,19 @@ i64 in 0..MEM say_text(i64 in 0..NODES n) {
             line = 0;
         }
     }
+    if (c_string) {
+        // The 0 at its end
+        if (line > 0) { say(", 0\n"); } else { say("    .byte 0\n"); }
+        ret plus(count, 1);
+    }
     if (line > 0) { put('\n'); }
     ret count;
 }
 
 // A text's address and length
 void do_text(i64 in 0..NODES n, i64 in 0..DEEP temp, bool with_length) {
+    // What is held back goes out first, as nothing is written while this is.
+    if (held) { write_held(); }
     bool loud = mute;
     mute = true;
     i64 in 0..MEM count = say_text(n);
@@ -994,6 +1007,10 @@ void do_text(i64 in 0..NODES n, i64 in 0..DEEP temp, bool with_length) {
 
 // How many values an argument takes, and how many words it is in the function's frame.
 i64 in 0..3 words_of(i64 in 0..PARTS p, bool host_call) {
+    if (is_text(part_type[p])) {
+        if (host_call) { ret 2; }
+        ret 1;
+    }
     if (part_pass[p] != P_COPY and (host_call or ty_form[part_type[p]] == F_ARRAY and ty_open[part_type[p]])) { ret 2; }
     ret 1;
 }
@@ -1008,7 +1025,11 @@ void do_args(i64 in 0..NODES a, i64 in 0..NODES call, i64 in 0..DEEP temp, i64 i
     i64 in 0..DEEP after = above(temp);
     if (with_len) { after = above(after); }
     do_next(V_ARGS, next_argument(a), call, 0, after, plus(which, 1));
-    if (part_pass[p] == P_COPY) {
+    if (is_text(t)) {
+        // A str is never written where it is lent, so its address is given.
+        if (host_call) { do_next(V_SLEND, 0, 0, 0, temp, 0); }
+        do_next(V_VALUE, a, 0, t_str, temp, 0);
+    } else if (part_pass[p] == P_COPY) {
         if (is_wide(t)) {
             if (host_call) { not_yet(a, "i128 to u256 for a host"); }
             if (node_type[a] != t_number and not is_call(no_parens(a))) { do_next(V_COPY, 0, 0, t, temp, 0); }
@@ -1168,7 +1189,7 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     i64 in 0..MEM area = 0;
     if (is_big(t)) {
         // The function puts it here, whose address is its first word.
-        area = room_for(bytes_of(t));
+        if (is_text(t)) { area = str_area(sym_cap[s]); } else { area = room_for(bytes_of(t)); }
         frame_address(3, area);
         mem("store64", 3, SP, -8);
         word = 2;
@@ -1457,6 +1478,18 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         if (is_wide(node_over[n])) { do_next(V_LOW, 0, 0, 0, above(temp), 0); }
         do_next(V_VALUE, bit_value(kid(n, 3)), 0, node_over[n], above(temp), 0);
         do_next(V_VALUE, first, 0, node_type[first], temp, 0);
+    } else if (k == K_STRING) {
+        do_str_text(n, temp);
+    } else if (is_keep(n)) {
+        do_next(V_VALUE, first_of(node_next[first]), 0, t_str, temp, 0);
+    } else if (has_method(n)) {
+        do_str_place(n, temp);
+    } else if (is_text(node_type[n]) and is_rule(n, R_SUM)) {
+        do_str_join(n, temp);
+    } else if (is_rule(n, R_COMPARISON) and is_text(node_over[n])) {
+        do_next(V_SORDER, n, 0, 0, temp, 0);
+        do_next(V_VALUE, last_kid(n), 0, t_str, above(temp), 0);
+        do_next(V_VALUE, first, 0, t_str, temp, 0);
     } else if (k == K_NAME or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
         do_next(V_LOAD, n, 0, 0, temp, 0);
         do_indexes(n, temp);
@@ -1713,6 +1746,10 @@ void work() {
         if (what == V_ARGS) { do_args(n, of, temp, number); }
         if (what == V_CALL) { write_call(n, temp); }
         if (what == V_TELL) { tell_apart(n, of, temp); }
+        if (what == V_SMETHOD) { do_str_method(n, t, temp); }
+        if (what == V_SJOIN) { str_join(n, temp, number == 1); }
+        if (what == V_SORDER) { str_order(n, temp); }
+        if (what == V_SLEND) { str_lend(temp); }
         if (what == V_COPY) {
             i64 in 0..MEM size = bytes_of(t);
             i64 in 0..MEM area = room_for(size);

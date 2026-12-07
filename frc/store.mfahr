@@ -24,6 +24,8 @@
 @MEM (1073741824)   // bytes of memory a program can have, and the numbers of labels in its code
 @NUMBERS (64)       // numbers in one function that could be kept in a register
 @WEIGHT (1000000000)
+@STR_MOST (16777216)  // bytes a str can be, at most
+@STR_MOST1 (STR_MOST + 1)
 @CONSTS (16384)     // numbers too large for an instruction
 @XW (9)             // words in an exact number, for i128 to u256
 @XB (72)
@@ -38,6 +40,33 @@
 @F_TEXT (7)
 @F_UNDEFINED (8)
 @F_SKIP (9)         // part of a number that has been worked out
+@F_STR (10)
+
+// What a suffix of a str, or toStr() on a value, is
+@SM_UPPER (1)
+@SM_LOWER (2)
+@SM_TRIM (3)
+@SM_TRIM_START (4)
+@SM_TRIM_END (5)
+@SM_COUNT (6)
+@SM_INDEX_OF (7)
+@SM_LAST_INDEX_OF (8)
+@SM_INCLUDES (9)
+@SM_STARTS_WITH (10)
+@SM_ENDS_WITH (11)
+@SM_AT (12)
+@SM_SLICE (13)
+@SM_SLICE_FROM (14)
+@SM_REPEAT (15)
+@SM_PAD_START (16)
+@SM_PAD_END (17)
+@SM_REPLACE (18)
+@SM_REPLACE_FIRST (19)
+@SM_REPLACE_LAST (20)
+@SM_REPLACE_INDEX (21)    // on the [n] suffix that comes after .replaceIndex
+@SM_TO_STR (22)
+@SM_LEN (23)
+@SM_NAMED (24)            // .replaceIndex itself, which the next suffix finishes
 
 // The modes. NONE is a range's, or a cast's that does not say. MIXED is arithmetic on two different ones.
 @M_NONE (0)
@@ -175,6 +204,7 @@ global {
     i64 in 0..TYPES t_undefined;
     i64 in 0..TYPES t_skip;
     i64 in 0..TYPES t_i64;              // panic i64
+    i64 in 0..TYPES t_str;
 
     // Names that the program declares. 0 is none.
     i64 in 0..SYMS syms;
@@ -333,6 +363,14 @@ global {
     i64 in 0..MEM[SYMS] sym_align;
     i64 in 0..MEM[SYMS] sym_slot;       // where a global is, or a local in its function's frame
     bool[SYMS] sym_far;                 // a parameter whose slot has an address
+    bool tpl_value;
+    bool put_there;
+    i64 in 0..STR_MOST1 inner_cap;      // the most bytes a str in an array or a struct holds: one size for all of them, so each has the same room
+    bool inner_grew;
+    i64 in 0..STR_MOST1[SYMS] sym_incap;  // how long a str parameter can be when the function is called                     // put_by found that the code puts something in the str                     // the text of a template that was read last goes on to a value
+    bool[SYMS] sym_each;                // what a for ... in is at, in turn
+    bool[SYMS] sym_each_edit;           // that, for an element that is edited in its array
+    i64 in 0..MEM[DEEP] open_each;      // where a for ... in keeps what it walks, its length, and how far it is
     i64 in 0..DEEP[SYMS] sym_temps;     // the most values a function keeps at a time
     i64 in 0..MEM[SYMS] sym_need;       // what a function and all it calls need on the stack
     i64 in 0..SYMS[SYMS] called_first;  // the functions, each after those it calls
@@ -345,6 +383,14 @@ global {
     i64 in 0..MEM[CONSTS] text_at;
     i64 in 0..MEM text_end;
     i64 in 0..MEM text_start;
+    bool[CONSTS] text_word;             // a str in quotes, which has its length in bytes in the word before it
+    bool[32] str_used;                  // the routines of lib/str.mfahr that are called
+    bool tab_used;
+    bool[SYMS] sym_libs;                // whether a function calls a routine of lib/str.mfahr                      // whether they are given the Unicode tables
+    i64 in 0..MEM tab_start;
+    u8[12] lw_kind;                     // the words a routine is given: what each is
+    i64 in LOW..HIGH[12] lw_value;
+    i64 in 0..13 lw_count;
     i64 in 0..MEM labels;
     i64 in 0..MEM most_lent;            // the most bytes that can be lent to a host at a time
     bool[32] needs;                     // the routines that are called
@@ -392,6 +438,13 @@ global {
     i64 in 0..16 held_c;
     i64 in LOW..HIGH held_number;
 
+    i64 in 0..1025[SYMS] sym_depth;               // how deep in its function a variable is declared: 0 for a global, 1 for the function's own
+    i64 in 0..32[NODES] node_meth;                // a suffix's method of str, or toStr()
+    i64 in 0..STR_MOST1[SYMS] sym_cap;            // the most bytes a str variable holds, or a function gives back
+    bool[SYMS] sym_grew;
+    i64 in 0..STR_MOST1[NODES] node_cap;          // the most bytes a str part of an expression is, or that of a method's suffix
+    i64 in 0..STR_MOST1[NODES] node_most;         // the most an integer given to a method of str is proved to be
+    i64 in 0..16 lit_used;               // how many bytes of the source the last code point read took
     u8[NODES] fit_made;                 // whether what an operator gives is proved to fit: 1 it is, 2 it is not
     u8[NODES] fit_put;                  // the same for putting a value where it goes
     i64 in 0..TYPES[NODES] bits_of_node; // for a #n or ##n: the integer type that the bit is taken from

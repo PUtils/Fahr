@@ -4,7 +4,8 @@
 - Each operation, cast and comparison, in each mode, on each integer type and on some ranges, with numbers at the ends of the types and past them.
 - The programs that check_proofs.py makes up, each printing what its functions give back and what is in its variables.
 - tests/structs.fahr, with structs, arrays and texts going everywhere they can, and tests/kept.fahr, about what is kept in registers.
-- tests/recursion.fahr checks itself, and ends with Undefined.
+- Made-up programs of str methods on hard characters, and tests/strs.fahr, against the definition.
+- tests/recursion.fahr checks itself, and ends with Undefined. tests/each.fahr, with for ... in over arrays and str, gives what it should.
 - Life, the fire and tests/shared.fahr have to give what microFahr's compiler makes of the same source, and tests/own.fahr checks itself.
 
 usage: check_code.py [--count N] [--seed S] [--jobs N] [--no-build]
@@ -241,6 +242,89 @@ def made_up(seed):
     return seed, *compare(src, hol, 300_000), src
 
 
+# ---- str ----
+
+STR_HEAD = """host void print(read str text) = 1;
+ngc void line(str s) {
+    print(s);
+    print("|\\n");
+}
+"""
+# Characters whose case or white space is not simple: ß and ﬁ grow, Σ becomes ς at the end of a word, İ takes a dot with it
+PIECES = ["a", "b", "ab", " ", "\\t", "é", "É", "ß", "ﬁ", "Σ", "σ", "İ", "ǅ", "\\u{1F600}", "\\u{3000}", "\\u{a0}", "x", "AB", "-", "\\n"]
+
+
+def strings(seed):
+    """A program of str methods on short str of hard characters, each result printed."""
+    rng = random.Random(seed)
+
+    def literal():
+        return '"' + "".join(rng.choice(PIECES) for _ in range(rng.randint(0, 4))) + '"'
+
+    def points(lit):
+        return len(re.sub(r"\\(u\{\w+\}|.)", "x", lit)) - 2
+
+    names = ["a", "b", "c"]
+
+    def number(d):
+        r = rng.randint(0, 4)
+        if r == 0:
+            return f"({rng.randint(-6, 6)} as panic i64)"
+        e = text(d + 1)
+        return [f"{e}.count()", f"{e}.len", f"{e}.indexOf({text(d + 1)})", f"{e}.lastIndexOf({text(d + 1)})"][r - 1]
+
+    def truth(d):
+        e, f = text(d + 1), text(d + 1)
+        return rng.choice([f"{e}.includes({f})", f"{e}.startsWith({f})", f"{e}.endsWith({f})", f"{e} == {f}", f"{e} != {f}", f"{e} < {f}",
+                           f"{e} <= {f}", f"{e} > {f}", f"{e} >= {f}"])
+
+    def text(d):
+        if d >= 3:
+            return rng.choice(names + [literal()])
+        e = text(d + 1)
+        r = rng.randint(0, 13)
+        if r == 0:
+            return rng.choice(names + [literal()])
+        if r == 1:
+            return f"{e}.{rng.choice(['upper', 'lower', 'trim', 'trimStart', 'trimEnd'])}()"
+        if r == 2:
+            return f"{e}.slice({rng.randint(-5, 5)}, {rng.randint(-5, 5)})"
+        if r == 3:
+            return f"{e}.slice({rng.randint(-5, 5)})"
+        if r == 4:
+            return f"{e}.repeat({rng.randint(0, 3)})"
+        if r == 5:
+            return f"{e}.{rng.choice(['padStart', 'padEnd'])}({rng.randint(-1, 8)}, {literal()})"
+        if r == 6:
+            return f"{e}.{rng.choice(['replace', 'replaceFirst', 'replaceLast'])}({text(d + 1)}, {text(d + 1)})"
+        if r == 7:
+            return f"{e}.replaceIndex[{rng.randint(0, 3)}]({text(d + 1)}, {literal()})"
+        if r in (8, 9):
+            return f"({e} + {text(d + 1)})"
+        if r == 10:
+            return f"({number(d)}).toStr()"
+        if r == 11:
+            return f"({truth(d)}).toStr()"
+        return f"{e}.toStr()"
+
+    given = {n: literal() for n in names}
+    body = [f"    str {n} = {v};" for n, v in given.items()]
+    for j in range(12):
+        r = rng.randint(0, 9)
+        if r == 0 and points(given[n := rng.choice(names)]) > 0:
+            # frc proves nothing in a branch that cannot be taken, so the index is inside
+            body.append(f"    panic i64 at{j} = {rng.randrange(points(given[n]))};")
+            body.append(f"    if (at{j} in 0..{n}.count()) {{ line({n}.at(at{j})); }}")
+        else:
+            body.append(f"    line({text(0)});")
+    body.append("    ret 0;")
+    src = STR_HEAD + "ngc panic i64 main() {\n" + "\n".join(body) + "\n}\n"
+    status, hol = check_frc.run("hol", "a.fahr", src)
+    if status:
+        return seed, f"frc refuses it: {hol}", True, src
+    return seed, *compare(src, hol, 300_000), src
+
+
 # ---- Programs that microFahr has too ----
 
 def fire_without_window(frames):
@@ -270,13 +354,17 @@ def programs():
         code, _, said = run_code(f.read())
     if code != 0:
         wrong.append(f"tests/own.fahr: its check number {code} fails. {said}")
-    for name in ("structs.fahr", "kept.fahr"):
+    for name in ("structs.fahr", "kept.fahr", "strs.fahr"):
         with open(os.path.join(ROOT, "tests", name), encoding="utf8") as f:
             src = f.read()
         status, hol = check_frc.run("hol", name, src)
         end, differs = (hol, True) if status else compare(src, hol)
         if differs:
             wrong.append(f"tests/{name}: {end}")
+    with open(os.path.join(ROOT, "tests", "each.fahr"), encoding="utf8") as f:
+        code, out, said = run_code(f.read())
+    if (code, out) != (5, "103\n63 7\n104 233 111 128512 x\n65\n66\n0\n".encode()):
+        wrong.append(f"tests/each.fahr: gives {code} and {out!r}. {said}")
     with open(os.path.join(ROOT, "tests", "recursion.fahr"), encoding="utf8") as f:
         code, out, said = run_code(f.read(), "r2u70")
     if (code, out) != (70, b"Undefined\n"):
@@ -299,7 +387,7 @@ def main():
         check_frc.build()
     bad = programs()
     said = []
-    for kind, how, many in (("operations", operations, max(8, count // 2)), ("made-up programs", made_up, count)):
+    for kind, how, many in (("operations", operations, max(8, count // 2)), ("str", strings, max(8, count // 2)), ("made-up programs", made_up, count)):
         ends = {}
         with ProcessPoolExecutor(jobs) as pool:
             for s, end, wrong, src in pool.map(how, range(seed * 1_000_000, seed * 1_000_000 + many)):

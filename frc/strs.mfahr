@@ -1,0 +1,845 @@
+// str: text in quotes as code points, the methods of str and their types, and how long each str can be.
+
+// ---- Text in quotes ----
+
+bool is_text(i64 in 0..TYPES t) { ret t != 0 and (t == t_str or t == t_text); }
+
+// The code point that starts at byte at of the source, inside text in quotes, with its escapes. lit_used says how many bytes it took.
+i64 in 0..2097152 point_at(i64 in 0..SRC1 at) {
+    lit_used = 1;
+    if (at >= SRC - 12) { ret 0; }
+    u8 c = src[at];
+    if (c == '\\') {
+        u8 d = src[at + 1];
+        lit_used = 2;
+        if (d == 'n') { ret 10; }
+        if (d == 't') { ret 9; }
+        if (d == '0') { ret 0; }
+        if (d == 'u') {
+            i64 in 0..2097152 v = 0;
+            for (i64 i = 0; i < 9; i++) {
+                u8 e = src[at + 3 + i];
+                if (e == '}') {
+                    lit_used = 4 + i;
+                    ret v;
+                }
+                if (hex(e) and v < 131072) { v = v * 16 + digit_value(e); }
+            }
+            ret v;
+        }
+        ret d as i64;
+    }
+    if (c < 128) { ret c as i64; }
+    i64 in 0..2097152 v = 0;
+    i64 in 1..4 more = 1;
+    if (c >= 192) { v = c as i64 - 192; }
+    if (c >= 224) { v = c as i64 - 224; more = 2; }
+    if (c >= 240) { v = c as i64 - 240; more = 3; }
+    lit_used = more + 1;
+    for (i64 i = 1; i < 4; i++) {
+        if (i <= more) {
+            i64 w = v * 64 + (src[at + i] as i64 - 128);
+            if (w in 0..2097152) { v = w; }
+        }
+    }
+    ret v;
+}
+
+// Where the text of a token in quotes starts and ends, inside the quotes. c"" has one more in front.
+i64 in 0..SRC1 text_from(i64 in 0..NODES n) {
+    i64 in 0..SRC1 at = tok_at[node_tok[n]];
+    if (sort_of(n) == K_CSTRING and at < SRC) { at = at + 1; }
+    if (at < SRC) { at = at + 1; }
+    ret at;
+}
+
+i64 in 0..SRC1 text_to(i64 in 0..NODES n) {
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    if (end > 0) { end = end - 1; }
+    ret end;
+}
+
+bool code_point(i64 in 0..2097152 c) { ret c >= 0 and c < 1114112 and not (c >= 55296 and c < 57344); }
+
+// How many bytes a code point takes in UTF-8
+i64 in 1..5 utf8_size(i64 in 0..2097152 c) {
+    if (c < 128) { ret 1; }
+    if (c < 2048) { ret 2; }
+    if (c < 65536) { ret 3; }
+    ret 4;
+}
+
+// The bytes the text in quotes at n takes as a str, after checking each of its code points.
+i64 in 0..SRC1 text_bytes(i64 in 0..NODES n) {
+    i64 in 0..SRC1 at = text_from(n);
+    i64 in 0..SRC1 to = text_to(n);
+    i64 in 0..SRC1 size = 0;
+    for (i64 i = 0; i < SRC; i++) {
+        if (at >= to) { break; }
+        i64 in 0..2097152 c = point_at(at);
+        if (not code_point(c)) {
+            complain(n, "this has a \\u{} that is not a code point: those are up to 10FFFF, without D800 to DFFF");
+            ret 0;
+        }
+        i64 more = size + utf8_size(c);
+        if (more in 0..SRC1) { size = more; }
+        i64 step = at + lit_used;
+        if (step in 0..SRC1) { at = step; } else { break; }
+    }
+    ret size;
+}
+
+// ---- Methods ----
+
+bool name_is(i64 in 0..NAMES name, read u8[] word) {
+    i64 n = word.len;
+    if (n in 0..PAST) { ret name == name_of(word, 0, n); }
+    ret false;
+}
+
+i64 in 0..32 method_of(i64 in 0..NAMES name) {
+    if (name_is(name, "upper")) { ret SM_UPPER; }
+    if (name_is(name, "lower")) { ret SM_LOWER; }
+    if (name_is(name, "trim")) { ret SM_TRIM; }
+    if (name_is(name, "trimStart")) { ret SM_TRIM_START; }
+    if (name_is(name, "trimEnd")) { ret SM_TRIM_END; }
+    if (name_is(name, "count")) { ret SM_COUNT; }
+    if (name_is(name, "indexOf")) { ret SM_INDEX_OF; }
+    if (name_is(name, "lastIndexOf")) { ret SM_LAST_INDEX_OF; }
+    if (name_is(name, "includes")) { ret SM_INCLUDES; }
+    if (name_is(name, "startsWith")) { ret SM_STARTS_WITH; }
+    if (name_is(name, "endsWith")) { ret SM_ENDS_WITH; }
+    if (name_is(name, "at")) { ret SM_AT; }
+    if (name_is(name, "slice")) { ret SM_SLICE; }
+    if (name_is(name, "repeat")) { ret SM_REPEAT; }
+    if (name_is(name, "padStart")) { ret SM_PAD_START; }
+    if (name_is(name, "padEnd")) { ret SM_PAD_END; }
+    if (name_is(name, "replace")) { ret SM_REPLACE; }
+    if (name_is(name, "replaceFirst")) { ret SM_REPLACE_FIRST; }
+    if (name_is(name, "replaceLast")) { ret SM_REPLACE_LAST; }
+    if (name_is(name, "replaceIndex")) { ret SM_NAMED; }
+    if (name_is(name, "toStr")) { ret SM_TO_STR; }
+    ret 0;
+}
+
+// What each method takes after the str: s a str, i an integer. And what it gives.
+void method_args(i64 in 0..32 m, edit u8[3] takes) {
+    takes[0] = 0;
+    takes[1] = 0;
+    takes[2] = 0;
+    if (m == SM_INDEX_OF or m == SM_LAST_INDEX_OF or m == SM_INCLUDES or m == SM_STARTS_WITH or m == SM_ENDS_WITH) { takes[0] = 's'; }
+    if (m == SM_AT or m == SM_SLICE_FROM or m == SM_REPEAT) { takes[0] = 'i'; }
+    if (m == SM_SLICE) { takes[0] = 'i'; takes[1] = 'i'; }
+    if (m == SM_PAD_START or m == SM_PAD_END) { takes[0] = 'i'; takes[1] = 's'; }
+    if (m == SM_REPLACE or m == SM_REPLACE_FIRST or m == SM_REPLACE_LAST) { takes[0] = 's'; takes[1] = 's'; }
+    if (m == SM_REPLACE_INDEX) { takes[0] = 's'; takes[1] = 's'; }
+}
+
+i64 in 0..TYPES method_gives(i64 in 0..32 m) {
+    if (m == SM_COUNT or m == SM_INDEX_OF or m == SM_LAST_INDEX_OF or m == SM_LEN) { ret t_i64; }
+    if (m == SM_INCLUDES or m == SM_STARTS_WITH or m == SM_ENDS_WITH) { ret t_bool; }
+    ret t_str;
+}
+
+// The arguments in call args, or 0
+i64 in 0..NODES first_of(i64 in 0..NODES args) {
+    if (args == 0) { ret 0; }
+    i64 in 0..NODES a = node_child[args];
+    if (sort_of(a) != K_LPAREN) {
+        not_yet(args, "a call's types and its fallback");
+        ret 0;
+    }
+    a = node_next[a];
+    if (sort_of(a) == K_RPAREN) { ret 0; }
+    ret a;
+}
+
+// Checks what a method is given: each a str, or an integer, as it takes. Gives false if they are wrong.
+bool method_given(i64 in 0..NODES at, i64 in 0..32 m, i64 in 0..NODES args) {
+    u8[3] takes = 0;
+    method_args(m, takes);
+    i64 in 0..NODES a = first_of(args);
+    if (failed) { ret false; }
+    if (args != 0 and is_rule(last_kid(args), R_FALLBACK)) {
+        complain(last_kid(args), "a method of str always gives a value, so it has no fallback");
+        ret false;
+    }
+    i64 in 0..5 count = 0;
+    for (i64 i = 0; i < 3; i++) {
+        if (a == 0) { break; }
+        count = i + 1;
+        if (is_rule(a, R_ARG)) {
+            not_yet(a, "an argument with a name");
+            ret false;
+        }
+        if (takes[i] == 's' and not is_text(node_type[a])) {
+            if (wrong(a)) {
+                say("this has to be a str, and is ");
+                say_type(node_type[a]);
+                put('\n');
+            }
+            ret false;
+        }
+        if (takes[i] == 'i' and not is_int(a)) { ret false; }
+        a = next_argument(a);
+    }
+    i64 in 0..4 wanted = 0;
+    for (i64 i = 0; i < 3; i++) {
+        if (takes[i] != 0 and wanted < 3) { wanted = wanted + 1; }
+    }
+    if (a != 0 or count != wanted) {
+        if (wrong(at)) {
+            say("this method takes ");
+            say_value(wanted);
+            if (wanted == 1) { say(" argument\n"); } else { say(" arguments\n"); }
+        }
+        ret false;
+    }
+    ret true;
+}
+
+// The suffix k, .name with or without call args, after a value of type t. Gives the type after it, or 0.
+i64 in 0..TYPES type_method(i64 in 0..NODES k, i64 in 0..TYPES t) {
+    i64 in 0..NODES name = node_next[node_child[k]];
+    i64 in 0..NODES args = node_next[name];
+    i64 in 0..NAMES word = name_at_node(name);
+    i64 in 0..32 m = method_of(word);
+    if (m == SM_TO_STR) {
+        if (args == 0) {
+            complain(name, "toStr is a method: write toStr()");
+            ret 0;
+        }
+        if (t == t_number) {
+            complain(k, "this number has no type, so it cannot say how it is written: cast it with as first");
+            ret 0;
+        }
+        if (not is_text(t) and ty_form[t] != F_INT and t != t_bool) {
+            if (wrong(k)) {
+                say("toStr() is for integers, bool and str, and this is ");
+                say_type(t);
+                put('\n');
+            }
+            ret 0;
+        }
+        if (not method_given(k, m, args)) { ret 0; }
+        node_meth[k] = SM_TO_STR;
+        ret t_str;
+    }
+    if (not is_text(t)) { ret 0; }
+    if (name_is(word, "len") and args == 0) {
+        node_meth[k] = SM_LEN;
+        ret t_i64;
+    }
+    if (m == 0) {
+        if (wrong(name)) {
+            say("str has no method ");
+            say_name(word);
+            put('\n');
+        }
+        ret 0;
+    }
+    if (m == SM_NAMED) {
+        if (args != 0) { complain(name, "replaceIndex says which match in brackets, as in s.replaceIndex[1](\"a\", \"b\")"); }
+        node_meth[k] = SM_NAMED;
+        ret t;
+    }
+    if (args == 0) {
+        complain(name, "this is a method: write () after it");
+        ret 0;
+    }
+    if (m == SM_SLICE) {
+        // slice(a) goes on to the end.
+        i64 in 0..NODES a = first_of(args);
+        if (a != 0 and next_argument(a) == 0) { m = SM_SLICE_FROM; }
+    }
+    if (not method_given(k, m, args)) { ret 0; }
+    node_meth[k] = m;
+    ret method_gives(m);
+}
+
+// [n](p, t) after .replaceIndex
+i64 in 0..TYPES type_replace_index(i64 in 0..NODES k) {
+    i64 in 0..NODES n = node_next[node_child[k]];
+    i64 in 0..NODES args = node_next[node_next[n]];
+    if (args == 0) {
+        complain(k, "replaceIndex[n] is given what to find and what to put there, as in s.replaceIndex[1](\"a\", \"b\")");
+        ret 0;
+    }
+    if (not is_int(n)) { ret 0; }
+    if (not method_given(k, SM_REPLACE_INDEX, args)) { ret 0; }
+    node_meth[k] = SM_REPLACE_INDEX;
+    ret t_str;
+}
+
+// keep(s): a copy of s that can go where s cannot. The call n has keep for its name.
+bool type_keep(i64 in 0..NODES n) {
+    i64 in 0..NODES f = node_child[n];
+    if (sort_of(f) != K_NAME or name_sym[name_at_node(f)] != 0 or not name_is(name_at_node(f), "keep")) { ret false; }
+    i64 in 0..NODES a = first_of(node_next[f]);
+    if (a == 0 or next_argument(a) != 0) {
+        complain(f, "keep takes one str");
+        ret true;
+    }
+    if (not is_text(node_type[a])) {
+        if (wrong(a)) {
+            say("keep is for a str, and this is ");
+            say_type(node_type[a]);
+            put('\n');
+        }
+        ret true;
+    }
+    node_meth[n] = SM_TO_STR;
+    node_type[n] = t_str;
+    ret true;
+}
+
+bool is_keep(i64 in 0..NODES n) { ret (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and node_meth[n] == SM_TO_STR and node_type[n] == t_str and sort_of(node_child[n]) == K_NAME; }
+
+// a + b + ..., where a is a str: each has to be one, and each operator a +.
+void type_join(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (starts_value(k) and not is_text(node_type[k])) {
+            if (wrong(k)) {
+                say("+ joins two str, and this is ");
+                say_type(node_type[k]);
+                say(". toStr() makes one of a value\n");
+            }
+            ret;
+        }
+        if (not starts_value(k) and sort_of(k) != K_PLUS) {
+            complain(k, "only + works on str");
+            ret;
+        }
+        k = node_next[k];
+    }
+    node_type[n] = t_str;
+}
+
+// What the value before a method is worked out in
+i64 in 0..TYPES receiver_type(i64 in 0..NODES x) {
+    i64 in 0..TYPES t = node_type[x];
+    if (is_text(t)) { ret t_str; }
+    if (ty_form[t] != F_INT) { ret t; }
+    t = without_range(t);
+    if (ty_mode[t] == M_NONE) { t = int_type(ty_int[t], M_PANIC); }
+    ret t;
+}
+
+// What a method's arguments go to: a str, or panic i64.
+void want_method(i64 in 0..NODES k) {
+    i64 in 0..32 m = node_meth[k];
+    i64 in 0..NODES first = node_child[k];
+    i64 in 0..NODES args = node_next[node_next[first]];
+    if (m == SM_REPLACE_INDEX) {
+        node_want[node_next[first]] = t_i64;
+        args = node_next[node_next[node_next[first]]];
+    }
+    u8[3] takes = 0;
+    method_args(m, takes);
+    i64 in 0..NODES a = first_of(args);
+    for (i64 i = 0; i < 3; i++) {
+        if (a == 0) { ret; }
+        if (takes[i] == 's') { node_want[a] = t_str; }
+        if (takes[i] == 'i') { node_want[a] = t_i64; }
+        a = next_argument(a);
+    }
+}
+
+// ---- What the prover knows of str ----
+
+// Puts what the method suffix k is given on the pile, the first on top.
+void visit_method(i64 in 0..NODES k, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..NODES first = node_child[k];
+    i64 in 0..NODES args = node_next[node_next[first]];
+    if (node_meth[k] == SM_REPLACE_INDEX) { args = node_next[node_next[node_next[first]]]; }
+    if (args != 0) {
+        i64 in 0..NODES a = last_kid(args);
+        for (i64 i = 0; i < NODES; i++) {
+            if (a == 0) { break; }
+            if (starts_value(a)) { visit(a, on_the_way(node_want[a]), waiting); }
+            a = part_before(args, a);
+        }
+    }
+    if (node_meth[k] == SM_REPLACE_INDEX) { visit(node_next[first], t_i64, waiting); }
+}
+
+// What was proved below the count of str s is not known once s changes.
+void forget_below(i64 in 0..SYMS s) {
+    for (i64 j = 1; j < SYMS; j++) {
+        if (fact_below[j] == s) { set_fact(j, fact_known[j], fact_from[j], fact_to[j], 0, fact_has[j]); }
+    }
+}
+
+// An integer given to a method: it has to be known, and is worked out in i64. Gives false if it is wrong.
+bool method_number(i64 in 0..NODES a) {
+    take(a);
+    put_value(a, t_i64, false);
+    if (failed) { ret false; }
+    if (not v_known) {
+        could_be_undefined(a, "is given to a method");
+        ret false;
+    }
+    ret true;
+}
+
+void not_below_zero(i64 in 0..NODES a, read u8[] what) {
+    if (wrong(a)) {
+        say(what);
+        say(" is not proved to be 0 or more. Test it first, like if (n >= 0)\n");
+    }
+}
+
+// The method suffix k of place n, after a value of type t, which is variable s if whole. Gives the type after it, or 0 if it is wrong. If k is the last suffix, what is
+// known of n is set.
+i64 in 0..TYPES prove_method(i64 in 0..NODES n, i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..SYMS s, bool whole) {
+    i64 in 0..32 m = node_meth[k];
+    if (m == SM_NAMED) { ret t; }
+    i64 in 0..NODES first = node_child[k];
+    i64 in 0..NODES args = node_next[node_next[first]];
+    if (m == SM_REPLACE_INDEX) {
+        i64 in 0..NODES x = node_next[first];
+        args = node_next[node_next[x]];
+        if (not method_number(x)) { ret 0; }
+        if (v_from < 0) {
+            not_below_zero(x, "which match");
+            ret 0;
+        }
+    }
+    u8[3] takes = 0;
+    method_args(m, takes);
+    i64 in 0..NODES a = first_of(args);
+    for (i64 i = 0; i < 3; i++) {
+        if (a == 0 or failed) { break; }
+        if (takes[i] == 'i') {
+            if (not method_number(a)) { ret 0; }
+            if (v_to >= STR_MOST) {
+                node_most[a] = STR_MOST;
+            } else if (v_to > node_most[a]) {
+                node_most[a] = v_to;
+            }
+            if (m == SM_REPEAT and v_from < 0) {
+                not_below_zero(a, "how many times");
+                ret 0;
+            }
+            if (m == SM_AT and (v_from < 0 or not whole or part_below[a] != s)) {
+                if (wrong(a)) { say("this is not proved to be inside the str. Test it first, like if (i in 0..s.count())\n"); }
+                ret 0;
+            }
+        }
+        a = next_argument(a);
+    }
+    i64 in 0..TYPES gives = method_gives(m);
+    if (node_next[k] != 0) { ret gives; }
+    of_type(n, gives);
+    part_known[n] = true;
+    if (m == SM_COUNT or m == SM_LEN) {
+        part_from[n] = 0;
+        if (m == SM_COUNT and whole) { part_len[n] = s; }
+    }
+    if (m == SM_INDEX_OF or m == SM_LAST_INDEX_OF) { part_from[n] = -1; }
+    ret gives;
+}
+
+// ---- keep() ----
+
+// The arena the str value n is in, as how deep it is: 0 lives as long as the program, 1 as long as the function, and more as long as a block or a turn of a loop.
+// A text in quotes is never freed, a variable's value is in the arena where the variable is, and what is worked out is in the arena of where that is done.
+i64 in 0..1025 str_home(i64 in 0..NODES n) {
+    i64 in 0..NODES[64] pile = 0;
+    i64 in 0..65 count = 1;
+    pile[0] = n;
+    i64 in 0..1025 home = 0;
+    for (i64 i = 0; i < NODES; i++) {
+        if (count < 1) { break; }
+        count = count - 1;
+        i64 in 0..NODES x = pile[count];
+        while (is_rule(x, R_PRIMARY) and sort_of(node_child[x]) == K_LPAREN) { x = node_next[node_child[x]]; }
+        bool made = true;
+        if (is_rule(x, R_POSTFIX) or is_rule(x, R_PLACE)) {
+            made = false;
+            i64 in 0..NODES k = node_next[node_child[x]];
+            for (i64 j = 0; j < NODES; j++) {
+                if (k == 0) { break; }
+                if (node_meth[k] != 0) { made = true; }
+                k = node_next[k];
+            }
+            if (not made) { x = node_child[x]; }
+        }
+        i64 in 0..1025 h = deep + 1;
+        if (sort_of(x) == K_STRING or is_keep(x)) { h = 0; }
+        if (sort_of(x) == K_NAME) { h = sym_depth[node_sym[x]]; }
+        if (is_rule(x, R_CHOICE) and count < 63) {
+            h = 0;
+            pile[count] = kid(x, 2);
+            pile[count + 1] = kid(x, 4);
+            count = count + 2;
+        }
+        if (h > home) { home = h; }
+    }
+    ret home;
+}
+
+// How long the place a str is written to lasts, as str_home has it. A global, and what was lent to edit, outlast the function.
+i64 in 0..1025 place_depth(i64 in 0..NODES place) {
+    i64 in 0..SYMS s = node_sym[variable_of(place)];
+    if (s == 0 or sym_kind[s] == S_GLOBAL or sym_pass[s] == P_EDIT) { ret 0; }
+    ret sym_depth[s];
+}
+
+// place = value, for a str: what is made in a block, or a turn of a loop, is freed when it ends, so it is copied out with keep() to go where it would outlast that.
+void check_kept(i64 in 0..NODES place, i64 in 0..NODES value) {
+    if (str_home(value) <= place_depth(place)) { ret; }
+    if (wrong(value)) {
+        if (place_depth(place) == 0) {
+            say("this str is freed when the function ends, and goes where it would outlast it. Copy it out with keep()\n");
+        } else {
+            say("this str is freed when this block ends, and goes where it would outlast it. Copy it out with keep()\n");
+        }
+    }
+}
+
+// ---- How long a str can be ----
+//
+// Each str has room for the longest value it can hold, worked out over the whole program. A str that can grow without end, such as one joined to itself in a loop, or
+// one made as long as a number that has no bound, is refused.
+
+i64 in 0..STR_MOST1 cap_sum(i64 in 0..STR_MOST1 a, i64 in 0..STR_MOST1 b) {
+    i64 c = a + b;
+    if (c in 0..STR_MOST) { ret c; }
+    ret STR_MOST;
+}
+
+i64 in 0..STR_MOST1 cap_times(i64 in 0..STR_MOST1 a, i64 in 0..STR_MOST1 b) {
+    if (b > 0 and a > STR_MOST / b) { ret STR_MOST; }
+    i64 c = a * b;
+    if (c in 0..STR_MOST) { ret c; }
+    ret STR_MOST;
+}
+
+i64 in 0..STR_MOST1 cap_most(i64 in 0..STR_MOST1 a, i64 in 0..STR_MOST1 b) {
+    if (a > b) { ret a; }
+    ret b;
+}
+
+// How many bytes toStr() can give for a value of type t
+i64 in 0..STR_MOST1 written_size(i64 in 0..TYPES t) {
+    if (is_text(t) or ty_form[t] != F_INT) { ret 0; }
+    if (t == t_bool) { ret 5; }
+    i64 in 0..14 w = ty_int[t];
+    i64 in 0..STR_MOST1 n = bits_of(w) * 30103 / 100000 + 1;
+    if (signed_int(w)) { n = n + 1; }
+    // Undefined
+    ret cap_most(n, 9);
+}
+
+// After the method suffix k, given c bytes at most.
+i64 in 0..STR_MOST1 method_size(i64 in 0..NODES k, i64 in 0..STR_MOST1 c, i64 in 0..TYPES t) {
+    i64 in 0..32 m = node_meth[k];
+    i64 in 0..NODES first = node_child[k];
+    i64 in 0..NODES args = node_next[node_next[first]];
+    if (m == SM_REPLACE_INDEX) { args = node_next[node_next[node_next[first]]]; }
+    i64 in 0..NODES a = first_of(args);
+    i64 in 0..NODES b = 0;
+    if (a != 0) { b = next_argument(a); }
+    if (m == SM_TO_STR) {
+        if (is_text(t)) { ret c; }
+        if (t == t_bool) { ret 5; }
+        ret written_size(t);
+    }
+    if (m == SM_UPPER) { ret cap_times(c, 3); }
+    if (m == SM_LOWER) { ret cap_times(c, 3) / 2 + 1; }
+    if (m == SM_TRIM or m == SM_TRIM_START or m == SM_TRIM_END or m == SM_SLICE or m == SM_SLICE_FROM or m == SM_NAMED) { ret c; }
+    if (m == SM_AT) {
+        if (c < 4) { ret c; }
+        ret 4;
+    }
+    if (m == SM_REPEAT and a != 0) { ret cap_times(c, node_most[a]); }
+    if ((m == SM_PAD_START or m == SM_PAD_END) and a != 0) { ret cap_sum(c, cap_times(node_most[a], 4)); }
+    if ((m == SM_REPLACE_FIRST or m == SM_REPLACE_LAST or m == SM_REPLACE_INDEX) and b != 0) { ret cap_sum(c, node_cap[b]); }
+    if (m == SM_REPLACE and a != 0 and b != 0) {
+        // Each match takes at least as many bytes as what is found, and at least one if that is a text in quotes.
+        i64 in 0..STR_MOST1 matches = cap_sum(c, 1);
+        i64 in 0..STR_MOST1 found = node_cap[a];
+        if (sort_of(a) == K_STRING and found > 0) { matches = c / found; }
+        ret cap_sum(c, cap_times(matches, node_cap[b]));
+    }
+    ret 0;
+}
+
+// Raises what variable or function s can hold to c.
+// A str put in an array or a struct
+void raise_inner(i64 in 0..STR_MOST1 c) {
+    if (c > inner_cap) {
+        inner_cap = c;
+        inner_grew = true;
+    }
+}
+
+// Whether the place n is a part of its variable: an element or a field, before any method
+bool inner_place(i64 in 0..NODES n) {
+    if (not is_rule(n, R_POSTFIX) and not is_rule(n, R_PLACE)) { ret false; }
+    i64 in 0..NODES k = node_next[node_child[n]];
+    ret k != 0 and node_meth[k] == 0;
+}
+
+void raise_cap(i64 in 0..SYMS s, i64 in 0..STR_MOST1 c) {
+    if (s != 0 and c > sym_cap[s]) {
+        sym_cap[s] = c;
+        sym_grew[s] = true;
+    }
+}
+
+// The most bytes that the code at k puts in local str s, and whether it puts any there
+i64 in 0..STR_MOST1 put_by(i64 in 0..NODES k, i64 in 0..SYMS s) {
+    put_there = false;
+    i64 in 0..NODES first = node_child[k];
+    if (k == sym_node[s]) {
+        put_there = true;
+        // A parameter is what it is given. Then its declaration, with a value or none, or the variable of a for ... in
+        if (sort_of(k) != K_NAME) { ret sym_incap[s]; }
+        i64 in 0..NODES value = node_next[node_next[k]];
+        if (sort_of(node_next[k]) == K_EQUALS and value != 0) { ret node_cap[value]; }
+        ret sym_cap[s];
+    }
+    if (is_rule(k, R_SIMPLE) and sort_of(node_next[first]) == K_EQUALS and node_sym[variable_of(first)] == s) {
+        put_there = true;
+        ret node_cap[node_next[node_next[first]]];
+    }
+    if (is_call(k) and sym_kind[node_sym[k]] == S_FUNCTION) {
+        // A str lent to edit
+        i64 in 0..SYMS g = node_sym[k];
+        i64 in 0..NODES a = first_argument(k);
+        for (i64 i = 0; i < PARTS; i++) {
+            if (a == 0) { break; }
+            i64 part = sym_first[g] + i;
+            i64 p = sym_locals[g] + i;
+            if (part in 0..PARTS and p in 0..SYMS) {
+                if (part_pass[part] == P_EDIT and node_sym[a] == s) {
+                    put_there = true;
+                    ret sym_cap[p];
+                }
+            }
+            a = next_argument(a);
+        }
+    }
+    ret 0;
+}
+
+// How long local str s can be where it is read at n. What was put in it before n is all that can be there, unless n is in a loop that puts something in it, after it
+// was declared: then it is whatever it can be anywhere.
+i64 in 0..STR_MOST1 cap_at(i64 in 0..SYMS s, i64 in 0..NODES n) {
+    i64 in 0..NODES from = sym_node[s];
+    if (sym_kind[s] != S_LOCAL or from == 0 or from >= n) { ret sym_cap[s]; }
+    i64 in 0..STR_MOST1 c = 0;
+    for (i64 k = from; k < NODES; k++) {
+        if (k >= n) { break; }
+        bool loop = is_rule(k, R_LOOP) or is_rule(k, R_WHILE) or is_rule(k, R_FOR) or is_rule(k, R_FOR_EACH);
+        if (loop and k > from and n < node_end[k]) {
+            i64 in 0..NODES end = node_end[k];
+            for (i64 j = k; j < NODES; j++) {
+                if (j >= end) { break; }
+                i64 in 0..STR_MOST1 ignored = put_by(j, s);
+                if (put_there) { ret sym_cap[s]; }
+            }
+        }
+        // What contains n puts its value there only after reading n.
+        if (n >= node_end[k]) {
+            i64 in 0..STR_MOST1 given = put_by(k, s);
+            if (put_there) { c = cap_most(c, given); }
+        }
+    }
+    ret c;
+}
+
+// How many bytes the str part n can be, from its own parts.
+void size_node(i64 in 0..NODES n) {
+    bool place = is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE);
+    if (node_rule[n] == 255 or not is_text(node_type[n]) and not place) { ret; }
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..STR_MOST1 c = 0;
+    if (sort_of(n) == K_STRING) {
+        c = text_bytes(n);
+    } else if (sort_of(n) == K_NAME) {
+        c = cap_at(node_sym[n], n);
+    } else if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
+        c = node_cap[node_next[first]];
+    } else if (is_keep(n)) {
+        c = node_cap[first_of(node_next[first])];
+    } else if (is_call(n)) {
+        c = sym_cap[node_sym[n]];
+    } else if (is_rule(n, R_CHOICE)) {
+        c = cap_most(node_cap[kid(n, 2)], node_cap[kid(n, 4)]);
+    } else if (is_rule(n, R_SUM)) {
+        i64 in 0..NODES k = first;
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { break; }
+            if (starts_value(k)) { c = cap_sum(c, node_cap[k]); }
+            k = node_next[k];
+        }
+    } else if (place) {
+        c = node_cap[first];
+        if (inner_place(n)) { c = inner_cap; }
+        i64 in 0..NODES k = node_next[first];
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { break; }
+            if (node_meth[k] != 0) {
+                c = method_size(k, c, type_before(n, k));
+                node_cap[k] = c;
+            }
+            k = node_next[k];
+        }
+        if (not is_text(node_type[n])) { c = 0; }
+    }
+    node_cap[n] = c;
+    if (c >= STR_MOST and wrong(n)) {
+        say("this str could be longer than ");
+        say_value(STR_MOST);
+        say(" bytes. Give what makes it longer a bound, like if (n in 0..100), or keep it from being joined to itself in a loop\n");
+    }
+}
+
+// What the statement or call n puts in a str variable, or gives back from function f.
+void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
+    i64 in 0..NODES first = node_child[n];
+    if (is_rule(n, R_DECLARATION)) {
+        i64 in 0..NODES name = node_next[first];
+        i64 in 0..NODES value = node_next[node_next[name]];
+        if (value != 0 and is_text(node_type[value])) { raise_cap(node_sym[name], node_cap[value]); }
+    } else if (is_rule(n, R_SIMPLE) and sort_of(node_next[first]) == K_EQUALS) {
+        i64 in 0..NODES value = node_next[node_next[first]];
+        i64 in 0..SYMS v = node_sym[variable_of(first)];
+        if (is_text(node_type[value])) {
+            if (inner_place(first) or sym_each_edit[v]) { raise_inner(node_cap[value]); } else { raise_cap(v, node_cap[value]); }
+        }
+    } else if (is_rule(n, R_RETURN) or is_rule(n, R_RETURN_IF)) {
+        i64 in 0..NODES k = first;
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { break; }
+            if (starts_value(k) and is_text(node_type[k])) { raise_cap(f, node_cap[k]); }
+            k = node_next[k];
+        }
+    } else if (is_rule(n, R_FOR_EACH) and ty_form[node_over[n]] == F_ARRAY) {
+        // An element of an array of str is as long as the array's can be.
+        i64 in 0..NODES p = kid(n, 2);
+        if (sort_of(p) == K_EDIT) { p = node_next[p]; }
+        i64 in 0..NODES name = node_next[p];
+        i64 in 0..NODES e = node_next[node_next[name]];
+        if (is_text(sym_type[node_sym[name]])) { raise_cap(node_sym[name], inner_cap); }
+    } else if (is_call(n) and sym_kind[node_sym[n]] == S_FUNCTION) {
+        i64 in 0..SYMS g = node_sym[n];
+        i64 in 0..SYMS p = sym_locals[g];
+        i64 in 0..NODES a = first_argument(n);
+        for (i64 i = 0; i < PARTS; i++) {
+            if (a == 0) { break; }
+            if (is_text(node_type[a])) {
+                raise_cap(p, node_cap[a]);
+                if (node_cap[a] > sym_incap[p]) {
+                    sym_incap[p] = node_cap[a];
+                    sym_grew[p] = true;
+                }
+            }
+            // What a function writes in a str lent to it goes where the variable is.
+            i64 part = sym_first[g] + i;
+            if (part in 0..PARTS and is_text(node_type[a]) and node_sym[a] != 0) {
+                if (part_pass[part] == P_EDIT and inner_place(a)) { raise_inner(sym_cap[p]); }
+                if (part_pass[part] == P_EDIT and not inner_place(a)) { raise_cap(node_sym[variable_of(a)], sym_cap[p]); }
+            }
+            if (p < SYMS - 1) { p = p + 1; }
+            a = next_argument(a);
+        }
+    }
+}
+
+// Each round sizes every part of the program, from what was found in the one before, until nothing grows. If something still grows after as many rounds as there
+// are str variables, it grows on a way round, so without end.
+void size_strings() {
+    i64 in 0..SYMS count = 0;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (is_text(sym_type[s]) and count < SYMS - 1) { count = count + 1; }
+        if (sym_kind[s] == S_GLOBAL and is_text(sym_type[s]) and sym_node[s] != 0 and sort_of(sym_node[s]) == K_STRING) { sym_cap[s] = text_bytes(sym_node[s]); }
+    }
+    for (i64 n = 1; n < NODES; n++) {
+        if (n >= nodes) { break; }
+        // Each value put in a str can take a round to reach the next
+        if (is_rule(n, R_SIMPLE) or is_rule(n, R_DECLARATION)) {
+            if (count < SYMS - 1) { count = count + 1; }
+        }
+    }
+    bool grew = true;
+    for (i64 round = 0; round < SYMS; round++) {
+        if (not grew or failed) { ret; }
+        if (round > count + 1) { break; }
+        grew = false;
+        inner_grew = false;
+        for (i64 s = 1; s < SYMS; s++) {
+            if (s > syms) { break; }
+            sym_grew[s] = false;
+        }
+        for (i64 i = 1; i < NODES; i++) {
+            i64 n = nodes - i;
+            if (n in 1..NODES) { size_node(n); } else { break; }
+        }
+        for (i64 f = 1; f < SYMS; f++) {
+            if (f >= globals_end) { break; }
+            if (sym_kind[f] == S_FUNCTION and sym_node[f] != 0) {
+                i64 in 0..NODES end = node_end[sym_node[f]];
+                for (i64 n = sym_node[f]; n < NODES; n++) {
+                    if (n >= end) { break; }
+                    size_into(n, f);
+                }
+            }
+        }
+        for (i64 s = 1; s < SYMS; s++) {
+            if (s > syms) { break; }
+            if (sym_grew[s]) { grew = true; }
+        }
+        if (inner_grew) { grew = true; }
+    }
+    // Where a str that still grows is given a value made from itself
+    for (i64 n = 1; n < NODES; n++) {
+        if (n >= nodes or failed) { break; }
+        i64 in 0..SYMS target = 0;
+        i64 in 0..NODES value = 0;
+        i64 in 0..NODES first = node_child[n];
+        if (is_rule(n, R_SIMPLE) and sort_of(node_next[first]) == K_EQUALS) {
+            target = node_sym[variable_of(first)];
+            value = node_next[node_next[first]];
+        }
+        if (target != 0 and value != 0 and is_text(node_type[value]) and sym_grew[target]) {
+            for (i64 k = value; k < NODES; k++) {
+                if (k >= node_end[value]) { break; }
+                if (sort_of(k) == K_NAME and node_sym[k] == target and wrong(value)) {
+                    say("this str is made from itself, so it could grow without end: ");
+                    say_name(sym_name[target]);
+                    say(". Give each a bound it cannot go past, or build it where it does not go round, as from a list\n");
+                    ret;
+                }
+            }
+        }
+    }
+    if ((inner_grew or inner_cap >= STR_MOST) and not failed) {
+        if (wrong(0)) {
+            say("a str in an array or a struct could grow without end, or past ");
+            say_value(STR_MOST);
+            say(" bytes. Give what makes it longer a bound, like if (n in 0..100), or keep it from being joined to itself in a loop\n");
+        }
+        ret;
+    }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms or failed) { ret; }
+        if (sym_grew[s] or sym_cap[s] >= STR_MOST) {
+            i64 in 0..NODES at = sym_node[s];
+            if (wrong(at)) {
+                say("this str could grow without end, or past ");
+                say_value(STR_MOST);
+                say(" bytes: ");
+                say_name(sym_name[s]);
+                say(". Give what makes it longer a bound, like if (n in 0..100), or keep it from being joined to itself in a loop\n");
+            }
+            ret;
+        }
+    }
+}

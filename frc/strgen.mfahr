@@ -1,0 +1,572 @@
+// str as code. A str is the address of its place: a word with its length in bytes, then its bytes, with room for as many as it can ever have. What its methods
+// make is worked out by the routines of lib/str.mfahr, each into a place of its own in the frame.
+
+
+// What a word given to a routine is
+@LW_TEMP (1)        // a value, as it is
+@LW_BYTES (2)       // the bytes of the str in a value
+@LW_LEN (3)         // its length
+@LW_NUMBER (4)
+@LW_AREA (5)        // the bytes of a place in the frame
+@LW_TAB (6)         // the Unicode tables
+
+void lib_word(u8 kind, i64 in LOW..HIGH v) {
+    if (lw_count >= 12) {
+        too_big("too many words for a routine");
+        ret;
+    }
+    lw_kind[lw_count] = kind;
+    lw_value[lw_count] = v;
+    lw_count = lw_count + 1;
+}
+
+// The str in value t, as a routine takes it
+void lib_str(i64 in 0..DEEP t) {
+    lib_word(LW_BYTES, t);
+    lib_word(LW_LEN, t);
+}
+
+// Word i into register r
+void word_into(i64 in 0..12 i, i64 in 0..16 r) {
+    u8 kind = lw_kind[i];
+    i64 in LOW..HIGH v = lw_value[i];
+    i64 in 0..DEEP t = 0;
+    if (v in 0..DEEP) { t = v; }
+    if (kind == LW_TEMP) {
+        move(r, taken(t, r));
+    } else if (kind == LW_BYTES) {
+        i64 in 0..16 from = taken(t, r);
+        li(SA, 8);
+        op3("add", r, from, SA);
+    } else if (kind == LW_LEN) {
+        mem("load64", r, taken(t, r), 0);
+    } else if (kind == LW_NUMBER) {
+        li(r, v);
+    } else if (kind == LW_AREA) {
+        if (v in 0..MEM) { frame_address(r, plus(v, 8)); }
+    } else if (kind == LW_TAB) {
+        tab_used = true;
+        li(r, tab_start);
+    }
+}
+
+// Calls routine which with the words given, as mfc calls a function: the first five in r1 to r5, and the rest where the frame it is called from starts. The values
+// below temp are kept, and what it gives back goes to temp.
+void call_lib(i64 in 0..SR_COUNT_ALL which, i64 in 0..DEEP temp) {
+    str_used[which] = true;
+    sym_libs[fn] = true;
+    for (i64 i = 0; i < 5; i++) {
+        if (i < temp and temp_in[i] == 0) { mem("store64", i + 6, SP, 8 + i * 8); }
+    }
+    calls_out = true;
+    call_weight = more_used(call_weight);
+    keep_over_call(false);
+    // The words past the fifth go below the stack, which is then moved down over them.
+    i64 in 0..8 extra = 0;
+    for (i64 i = 5; i < 12; i++) {
+        if (i < lw_count) {
+            word_into(i, SB);
+            mem("store64", SB, SP, (i - 5) * 8 - 64);
+            extra = 1;
+        }
+    }
+    for (i64 i = 0; i < 5; i++) {
+        if (i < lw_count) { word_into(i, i + 1); }
+    }
+    if (extra > 0) {
+        li(SA, 64);
+        op3("sub", SP, SP, SA);
+    }
+    say("    jal r15, ");
+    say_routine(which);
+    put('\n');
+    if (extra > 0) {
+        li(SA, 64);
+        op3("add", SP, SP, SA);
+    }
+    // mfc's code can use r11, which is 0 everywhere else.
+    li(ZR, 0);
+    for (i64 i = 0; i < 6; i++) { touched[i] = true; }
+    touched[SA] = true;
+    touched[SB] = true;
+    i64 in 0..16 r = into(temp, SA);
+    move(r, 0);
+    hold(temp, r);
+    keep_over_call(true);
+    for (i64 i = 0; i < 5; i++) {
+        if (i < temp and temp_in[i] == 0) { mem("load64", i + 6, SP, 8 + i * 8); }
+    }
+    forget_kept();
+    lw_count = 0;
+}
+
+// A place in the frame for a str of up to cap bytes
+i64 in 0..MEM str_area(i64 in 0..STR_MOST1 cap) { ret room_for(plus(cap, 8)); }
+
+// What routine which gave back, in temp, is the length of the str it wrote in area, and temp becomes its address.
+void made_in(i64 in 0..MEM area, i64 in 0..DEEP temp) { made_from(area, temp, temp); }
+
+// The same, for a length given back in from
+void made_from(i64 in 0..MEM area, i64 in 0..DEEP from, i64 in 0..DEEP temp) {
+    i64 in 0..16 n = taken(from, SA);
+    frame_address(SB, area);
+    mem("store64", n, SB, 0);
+    i64 in 0..16 r = into(temp, SA);
+    move(r, SB);
+    hold(temp, r);
+}
+
+// ---- Texts in quotes ----
+
+// The address of the text in quotes n, kept with its length in front of it.
+void do_str_text(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    // What is held back goes out first, as nothing is written while this is.
+    if (held) { write_held(); }
+    bool loud = mute;
+    mute = true;
+    i64 in 0..MEM count = say_text(n);
+    if (not failed) { mute = loud; }
+    i64 in 0..CONSTS which = texts;
+    for (i64 i = 0; i < CONSTS; i++) {
+        if (i >= texts) { break; }
+        if (text_node[i] == n and text_word[i]) {
+            which = i;
+            break;
+        }
+    }
+    if (which == texts) {
+        i64 in 0..MEM at = round_up(text_end, 8);
+        if (texts >= CONSTS - 1) {
+            too_big("too many texts");
+            ret;
+        }
+        text_node[texts] = n;
+        text_word[texts] = true;
+        text_at[texts] = at;
+        texts = texts + 1;
+        text_end = plus(at, plus(count, 8));
+    }
+    i64 in 0..16 r = into(temp, SA);
+    li(r, plus(text_start, text_at[which]));
+    hold(temp, r);
+}
+
+// Writes the bytes from text_end up to at as 0, for a text that starts at a word.
+void pad_texts(i64 in 0..MEM from, i64 in 0..MEM at) {
+    for (i64 i = 0; i < 8; i++) {
+        if (plus(from, i) >= at) { ret; }
+        say("    .byte 0\n");
+    }
+}
+
+// The length word in front of a text in quotes
+void say_length(i64 in 0..MEM count) {
+    i64 in 0..MEM left = count;
+    say("    .byte ");
+    for (i64 i = 0; i < 8; i++) {
+        if (i > 0) { say(", "); }
+        say_value(left % 256);
+        left = left / 256;
+    }
+    put('\n');
+}
+
+// ---- Methods ----
+
+// The str made by a method that writes into a new place: the words before it are given, and those for the place are added here.
+void str_into(i64 in 0..SR_COUNT_ALL which, i64 in 0..NODES k, i64 in 0..DEEP temp, i64 in 0..3 after) {
+    i64 in 0..MEM area = str_area(node_cap[k]);
+    lib_word(LW_AREA, area);
+    lib_word(LW_NUMBER, node_cap[k]);
+    if (after == 1) { lib_word(LW_NUMBER, 1); }
+    if (after == 2) { lib_word(LW_NUMBER, 0); }
+    call_lib(which, temp);
+    made_in(area, temp);
+}
+
+// Puts a few bytes, from the low end of v, in a new place as the str's own.
+void str_bytes(i64 in 0..NODES k, i64 in 0..16 r, u64 v, i64 in 0..10 count) {
+    li(SA, count);
+    mem("store64", SA, r, 0);
+    constant_to(SB, v);
+    mem("store64", SB, r, 8);
+    if (count > 8) {
+        li(SA, 100);
+        mem("store8", SA, r, 16);
+    }
+}
+
+// toStr() on the value in temp, of type t
+// toStr() of i128 to u256, whose address is in temp
+void do_wide_str(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    i64 in 1..5 n = wide_words(t);
+    i64 in 0..MEM area = str_area(node_cap[k]);
+    i64 in 0..MEM end = new_label();
+    i64 in 0..MEM number = new_label();
+    bring_home(temp);
+    if (can_be_undefined(t)) {
+        wide_undefined(taken(temp, SA), n);
+        jump_if_not(3, number);
+        frame_address(4, area);
+        str_bytes(k, 4, 7308895133777555029, 9);
+        i64 in 0..16 u = into(temp, SB);
+        move(u, 4);
+        hold(temp, u);
+        jump(end);
+        put_label(number);
+    }
+    lw_count = 0;
+    lib_word(LW_TEMP, temp);
+    lib_word(LW_NUMBER, n);
+    if (signed_int(ty_int[t])) { lib_word(LW_NUMBER, 1); } else { lib_word(LW_NUMBER, 0); }
+    lib_word(LW_AREA, area);
+    lib_word(LW_NUMBER, node_cap[k]);
+    call_lib(SR_WIDE, temp);
+    made_in(area, temp);
+    put_label(end);
+}
+
+void do_to_str(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    if (is_text(t)) { ret; }
+    if (t == t_bool) {
+        // "true" and "false"
+        i64 in 0..MEM area = str_area(8);
+        i64 in 0..MEM other = new_label();
+        i64 in 0..MEM end = new_label();
+        i64 in 0..16 v = taken(temp, SA);
+        i64 in 0..16 r = into(temp, SB);
+        jump_if_not(v, other);
+        frame_address(r, area);
+        str_bytes(k, r, 1702195828, 4);
+        jump(end);
+        put_label(other);
+        frame_address(r, area);
+        str_bytes(k, r, 435728179558, 5);
+        put_label(end);
+        hold(temp, r);
+        ret;
+    }
+    if (is_wide(t)) {
+        do_wide_str(k, t, temp);
+        ret;
+    }
+    i64 in 0..MEM area = str_area(node_cap[k]);
+    i64 in 0..MEM end = new_label();
+    i64 in 0..MEM number = new_label();
+    // Both ways below read the value from the same place
+    bring_home(temp);
+    i64 in 0..16 v = taken(temp, SA);
+    if (can_be_undefined(t)) {
+        constant_to(3, UNDEF);
+        op3("eq", 3, 3, v);
+        jump_if_not(3, number);
+        frame_address(4, area);
+        // "Undefined"
+        str_bytes(k, 4, 7308895133777555029, 9);
+        i64 in 0..16 u = into(temp, SB);
+        move(u, 4);
+        hold(temp, u);
+        jump(end);
+        put_label(number);
+        v = taken(temp, SA);
+    }
+    if (signed_int(ty_int[t])) {
+        // How far from 0, and whether it is below
+        i64 in 0..16 below = into(above(temp), SB);
+        op3("slt", below, v, ZR);
+        hold(above(temp), below);
+        i64 in 0..MEM plain = new_label();
+        i64 in 0..16 r = into(temp, SA);
+        move(r, v);
+        jump_if_not(below, plain);
+        op3("sub", r, ZR, r);
+        put_label(plain);
+        hold(temp, r);
+        lib_word(LW_TEMP, temp);
+        lib_word(LW_TEMP, above(temp));
+    } else {
+        lib_word(LW_TEMP, temp);
+        lib_word(LW_NUMBER, 0);
+    }
+    lib_word(LW_AREA, area);
+    lib_word(LW_NUMBER, node_cap[k]);
+    call_lib(SR_UINT, temp);
+    made_in(area, temp);
+    put_label(end);
+}
+
+// The method suffix k, whose str is in temp, and what it is given above it
+void do_str_method(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    i64 in 0..32 m = node_meth[k];
+    i64 in 0..DEEP a = above(temp);
+    i64 in 0..DEEP b = above(a);
+    i64 in 0..DEEP c = above(b);
+    lw_count = 0;
+    if (m == SM_TO_STR) {
+        do_to_str(k, t, temp);
+    } else if (m == SM_LEN) {
+        i64 in 0..16 r = into(temp, SA);
+        mem("load64", r, taken(temp, SA), 0);
+        hold(temp, r);
+    } else if (m == SM_COUNT) {
+        lib_str(temp);
+        call_lib(SR_COUNT_POINTS, temp);
+    } else if (m == SM_INDEX_OF or m == SM_LAST_INDEX_OF or m == SM_INCLUDES or m == SM_STARTS_WITH or m == SM_ENDS_WITH) {
+        lib_str(temp);
+        lib_str(a);
+        if (m == SM_INDEX_OF or m == SM_INCLUDES) { call_lib(SR_INDEX_OF, temp); }
+        if (m == SM_LAST_INDEX_OF) { call_lib(SR_LAST_INDEX, temp); }
+        if (m == SM_STARTS_WITH) { call_lib(SR_STARTS, temp); }
+        if (m == SM_ENDS_WITH) { call_lib(SR_ENDS, temp); }
+        if (m == SM_INCLUDES) {
+            // Found if it is not below 0
+            i64 in 0..16 v = taken(temp, SA);
+            i64 in 0..16 r = into(temp, SB);
+            op3("slt", r, v, ZR);
+            li(SA, 1);
+            op3("xor", r, r, SA);
+            hold(temp, r);
+        }
+    } else if (m == SM_UPPER or m == SM_LOWER) {
+        lib_str(temp);
+        lib_word(LW_TAB, 0);
+        lib_word(LW_NUMBER, TAB_WORDS);
+        if (m == SM_UPPER) { str_into(SR_UPPER, k, temp, 0); } else { str_into(SR_LOWER, k, temp, 0); }
+    } else if (m == SM_TRIM or m == SM_TRIM_START or m == SM_TRIM_END) {
+        lib_str(temp);
+        lib_word(LW_TAB, 0);
+        lib_word(LW_NUMBER, TAB_WORDS);
+        if (m == SM_TRIM) { lib_word(LW_NUMBER, 0); }
+        if (m == SM_TRIM_START) { lib_word(LW_NUMBER, 1); }
+        if (m == SM_TRIM_END) { lib_word(LW_NUMBER, 2); }
+        str_into(SR_TRIM, k, temp, 0);
+    } else if (m == SM_AT or m == SM_SLICE_FROM or m == SM_REPEAT) {
+        lib_str(temp);
+        lib_word(LW_TEMP, a);
+        if (m == SM_AT) { str_into(SR_AT, k, temp, 0); }
+        if (m == SM_SLICE_FROM) { str_into(SR_SLICE_FROM, k, temp, 0); }
+        if (m == SM_REPEAT) { str_into(SR_REPEAT, k, temp, 0); }
+    } else if (m == SM_SLICE) {
+        lib_str(temp);
+        lib_word(LW_TEMP, a);
+        lib_word(LW_TEMP, b);
+        str_into(SR_SLICE, k, temp, 0);
+    } else if (m == SM_PAD_START or m == SM_PAD_END) {
+        lib_str(temp);
+        lib_word(LW_TEMP, a);
+        lib_str(b);
+        if (m == SM_PAD_START) { str_into(SR_PAD, k, temp, 1); } else { str_into(SR_PAD, k, temp, 2); }
+    } else if (m == SM_REPLACE or m == SM_REPLACE_FIRST or m == SM_REPLACE_LAST) {
+        lib_str(temp);
+        lib_str(a);
+        lib_str(b);
+        if (m == SM_REPLACE) { lib_word(LW_NUMBER, -1); }
+        if (m == SM_REPLACE_FIRST) { lib_word(LW_NUMBER, 0); }
+        if (m == SM_REPLACE_LAST) { str_into(SR_SWAP_LAST, k, temp, 0); } else { str_into(SR_SWAP, k, temp, 0); }
+    } else if (m == SM_REPLACE_INDEX) {
+        // [n] is in a, then what to find and what to put there
+        lib_str(temp);
+        lib_str(b);
+        lib_str(c);
+        lib_word(LW_TEMP, a);
+        str_into(SR_SWAP, k, temp, 0);
+    }
+}
+
+// The values a method suffix is given, from the first: [n] for replaceIndex, then its call args
+void str_args(i64 in 0..NODES k, i64 in 0..DEEP temp) {
+    i64 in 0..NODES first = node_child[k];
+    i64 in 0..NODES args = node_next[node_next[first]];
+    i64 in 0..DEEP at = above(temp);
+    if (node_meth[k] == SM_REPLACE_INDEX) { args = node_next[node_next[node_next[first]]]; }
+    // The pile is worked from the top, so the last is put on first.
+    i64 in 0..DEEP[4] where = 0;
+    i64 in 0..NODES[4] what = 0;
+    i64 in 0..5 count = 0;
+    if (node_meth[k] == SM_REPLACE_INDEX) {
+        what[0] = node_next[first];
+        count = 1;
+    }
+    i64 in 0..NODES a = first_of(args);
+    for (i64 i = 0; i < 3; i++) {
+        if (a == 0 or count >= 4) { break; }
+        what[count] = a;
+        count = count + 1;
+        a = next_argument(a);
+    }
+    for (i64 i = 0; i < 4; i++) {
+        if (i < count) {
+            where[i] = at;
+            at = above(at);
+        }
+    }
+    for (i64 i = 3; i >= 0; i--) {
+        if (i < count) {
+            i64 in 0..NODES x = what[i];
+            i64 in 0..TYPES w = node_want[x];
+            if (w == 0) { w = t_i64; }
+            value_as(x, w, where[i]);
+        }
+    }
+}
+
+// Whether place n has a method of str or toStr() after it
+bool has_method(i64 in 0..NODES n) {
+    if (not is_rule(n, R_POSTFIX) and not is_rule(n, R_PLACE)) { ret false; }
+    i64 in 0..NODES k = node_next[node_child[n]];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret false; }
+        if (node_meth[k] != 0) { ret true; }
+        k = node_next[k];
+    }
+    ret false;
+}
+
+// A value and the methods after it. The value is a variable and what follows it up to the first method, or any other value.
+void do_str_place(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES first = node_child[n];
+    // The type of the value before each method, from the first
+    i64 in 0..TYPES t = node_type[first];
+    if (sort_of(first) == K_NAME) {
+        look_at(n);
+        t = pl_type;
+    } else if (not is_text(t) and node_want[first] != 0) {
+        t = node_want[first];
+    }
+    i64 in 0..TYPES start = t;
+    i64 in 0..NODES[64] methods = 0;
+    i64 in 0..TYPES[64] before = 0;
+    i64 in 0..65 count = 0;
+    i64 in 0..NODES j = node_next[first];
+    for (i64 i = 0; i < NODES; i++) {
+        if (j == 0) { break; }
+        if (node_meth[j] != 0 and node_meth[j] != SM_NAMED) {
+            if (count >= 64) {
+                too_big("too many methods one after another");
+                ret;
+            }
+            methods[count] = j;
+            before[count] = t;
+            count = count + 1;
+            t = method_gives(node_meth[j]);
+        }
+        j = node_next[j];
+    }
+    for (i64 i = 63; i >= 0; i--) {
+        if (i < count) {
+            do_next(V_SMETHOD, methods[i], 0, before[i], temp, 0);
+            str_args(methods[i], temp);
+        }
+    }
+    if (sort_of(first) == K_NAME) {
+        do_next(V_LOAD, n, 0, 0, temp, 0);
+        do_indexes(n, temp);
+    } else {
+        do_next(V_VALUE, first, 0, t_str, temp, 0);
+        if (not is_text(node_type[first])) { do_type[todo] = start; }
+    }
+}
+
+// a + b + ...: the first is copied into a new place, and each after it goes on its end. The place's length is its own until the end.
+void do_str_join(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES first = node_child[n];
+    node_value[n] = 0;
+    i64 in 0..NODES b = last_kid(n);
+    for (i64 i = 0; i < NODES; i++) {
+        if (b == first or b == 0) { break; }
+        if (starts_value(b)) {
+            do_next(V_SJOIN, n, 0, 0, temp, 1);
+            do_next(V_VALUE, b, 0, t_str, above(temp), 0);
+        }
+        b = part_before(n, b);
+    }
+    do_next(V_SJOIN, n, 0, 0, temp, 0);
+    do_next(V_VALUE, first, 0, t_str, temp, 0);
+}
+
+// The first of a join, in temp, is copied into the join's place: or, if more, the str above temp goes on its end.
+void str_join(i64 in 0..NODES n, i64 in 0..DEEP temp, bool more) {
+    lw_count = 0;
+    if (not more) {
+        i64 in 0..MEM area = str_area(node_cap[n]);
+        node_value[n] = area;
+        lib_str(temp);
+        lib_word(LW_AREA, area);
+        lib_word(LW_NUMBER, node_cap[n]);
+        lib_word(LW_NUMBER, 0);
+        call_lib(SR_COPY, temp);
+        made_in(area, temp);
+        ret;
+    }
+    i64 in LOW..HIGH area = node_value[n];
+    if (not (area in 0..MEM)) { ret; }
+    lib_str(above(temp));
+    lib_word(LW_AREA, area);
+    lib_word(LW_NUMBER, node_cap[n]);
+    lib_word(LW_LEN, temp);
+    call_lib(SR_COPY, above(temp));
+    made_from(area, above(temp), temp);
+}
+
+// a == b and the others on two str, in temp and above it
+void str_order(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..KINDS o = sort_of(node_next[node_child[n]]);
+    lw_count = 0;
+    lib_str(temp);
+    lib_str(above(temp));
+    call_lib(SR_COMPARE, temp);
+    // -1, 0 or 1, as the first is before the second, the same, or after it
+    i64 in 0..16 v = taken(temp, SA);
+    i64 in 0..16 r = into(temp, SB);
+    if (o == K_SAME) { op3("eq", r, v, ZR); }
+    if (o == K_DIFFERENT) {
+        op3("eq", r, v, ZR);
+        li(SA, 1);
+        op3("xor", r, r, SA);
+    }
+    if (o == K_LESS) { op3("slt", r, v, ZR); }
+    if (o == K_MORE) { op3("slt", r, ZR, v); }
+    if (o == K_AT_MOST) {
+        op3("slt", r, ZR, v);
+        li(SA, 1);
+        op3("xor", r, r, SA);
+    }
+    if (o == K_AT_LEAST) {
+        op3("slt", r, v, ZR);
+        li(SA, 1);
+        op3("xor", r, r, SA);
+    }
+    hold(temp, r);
+}
+
+// A str for a host, in temp, becomes its bytes there and its length above.
+void str_lend(i64 in 0..DEEP temp) {
+    i64 in 0..16 a = taken(temp, SA);
+    i64 in 0..16 n = into(above(temp), SB);
+    mem("load64", n, a, 0);
+    hold(above(temp), n);
+    i64 in 0..16 b = taken(temp, SA);
+    i64 in 0..16 r = into(temp, SA);
+    li(3, 8);
+    op3("add", r, b, 3);
+    hold(temp, r);
+}
+
+// Copies the str whose address is in r2 to the place at r1: its length, and as many bytes as it has.
+void copy_str() {
+    mem("load64", 3, 2, 0);
+    li(4, 8);
+    op3("add", 3, 3, 4);
+    call_routine(N_COPY);
+}
+
+// The bytes a place for a value of variable s takes
+i64 in 0..MEM value_bytes(i64 in 0..SYMS s) {
+    if (is_text(sym_type[s])) { ret plus(sym_cap[s], 8); }
+    ret bytes_of(sym_type[s]);
+}
+
+// The routines that were called, and the tables, at the end of the code
+void str_routines() {
+    say_routines(str_used);
+}

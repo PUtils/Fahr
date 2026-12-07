@@ -34,7 +34,7 @@ void give_back(i64 in 0..DEEP temp) {
     if (is_big(t)) {
         move(2, taken(temp, SA));
         if (sym_size[fn] >= 8) { mem("load64", 1, SP, sym_size[fn] - 8); } else { mem("load64", 1, SP, 0); }
-        copy_bytes(bytes_of(t));
+        if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
     } else {
         keep_in(0, taken(temp, SA));
     }
@@ -70,9 +70,12 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     i64 in 0..NODES value = node_next[node_next[name]];
     i64 in 0..SYMS s = node_sym[name];
     i64 in 0..TYPES t = sym_type[s];
-    sym_slot[s] = room_for(bytes_of(t));
+    sym_slot[s] = room_for(value_bytes(s));
     if (not is_big(t)) { sym_slot[s] = round_up(sym_slot[s], 8); }
-    if (value == 0) { ret 0; }
+    if (value == 0) {
+        if (is_text(t)) { mem("store64", ZR, SP, sym_slot[s]); }
+        ret 0;
+    }
     if (is_big(t) and not is_wide(t) and node_type[value] == t_number) {
         frame_address(1, sym_slot[s]);
         clear_bytes(bytes_of(t));
@@ -230,9 +233,13 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         }
         ret node_next[node_child[kid(n, 4)]];
     }
-    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR)) {
+    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR) or is_rule(n, R_FOR_EACH)) {
         i64 in 0..NODES l = n;
         if (is_rule(n, R_LOOP)) { l = last_kid(n); }
+        if (is_rule(l, R_FOR_EACH)) {
+            code_each(l, after);
+            ret node_next[node_child[last_kid(l)]];
+        }
         i64 in 0..NODES start = loop_part(l, 0);
         if (start != 0) {
             i64 in 0..NODES ignored = 0;
@@ -267,6 +274,87 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
     ret after;
 }
 
+// for (T x in e): what e is, its length and how far the loop is are kept in three words. Each turn starts by checking the end, and then puts x where it is.
+void code_each(i64 in 0..NODES l, i64 in 0..NODES after) {
+    i64 in 0..NODES p = kid(l, 2);
+    if (sort_of(p) == K_EDIT) { p = node_next[p]; }
+    i64 in 0..NODES name = node_next[p];
+    i64 in 0..NODES e = node_next[node_next[name]];
+    i64 in 0..SYMS s = node_sym[name];
+    i64 in 0..TYPES c = node_over[l];
+    i64 in 0..TYPES t = sym_type[s];
+    bool text = is_text(c);
+    i64 in 0..MEM base = room_for(24);
+    evaluate(e, c, 0);
+    if (failed) { ret; }
+    if (text and sort_of(e) == K_NAME and writes_variable(last_kid(l), node_sym[e])) {
+        // The body changes the str, so the loop walks a copy of it.
+        i64 in 0..MEM area = str_area(sym_cap[node_sym[e]]);
+        move(2, taken(0, SA));
+        frame_address(1, area);
+        copy_str();
+        frame_address(SB, area);
+        mem("store64", SB, SP, base);
+    } else {
+        mem("store64", taken(0, SA), SP, base);
+    }
+    if (text) {
+        i64 in 0..16 a = into(1, SA);
+        mem("load64", a, SP, base);
+        mem("load64", a, a, 0);
+        mem("store64", a, SP, plus(base, 8));
+    } else {
+        todo = 0;
+        do_length(e, 1, false);
+        mem("store64", taken(1, SA), SP, plus(base, 8));
+    }
+    mem("store64", ZR, SP, plus(base, 16));
+    if (sym_each_edit[s] or not is_big(t)) { sym_slot[s] = room_for(8); } else { sym_slot[s] = room_for(bytes_of(t)); }
+    sym_far[s] = sym_each_edit[s];
+    i64 in 0..MEM body = new_label();
+    i64 in 0..MEM again = new_label();
+    i64 in 0..MEM end = new_label();
+    put_label(body);
+    i64 in 0..16 i = into(0, SA);
+    mem("load64", i, SP, plus(base, 16));
+    i64 in 0..16 n = into(1, SA);
+    mem("load64", n, SP, plus(base, 8));
+    op3("slt", n, i, n);
+    jump_if_not(n, end);
+    if (text) {
+        i64 in 0..16 a = into(1, SA);
+        mem("load64", a, SP, base);
+        lw_count = 0;
+        lib_str(1);
+        lib_word(LW_TEMP, 0);
+        call_lib(SR_DECODE_AT, 2);
+        mem("store64", taken(2, SA), SP, sym_slot[s]);
+    } else {
+        // The element's address
+        i64 in 0..16 a = into(1, SA);
+        mem("load64", a, SP, base);
+        li(SB, bytes_of(t));
+        op3("mul", SB, i, SB);
+        op3("add", a, a, SB);
+        if (sym_each_edit[s]) {
+            mem("store64", a, SP, sym_slot[s]);
+        } else if (is_big(t)) {
+            move(2, a);
+            frame_address(1, sym_slot[s]);
+            li(3, bytes_of(t));
+            call_routine(N_COPY);
+        } else {
+            i64 in 0..16 v = into(2, SA);
+            load(t, v, a, 0);
+            mem("store64", v, SP, sym_slot[s]);
+        }
+    }
+    open_code(after, X_LOOP, l, body);
+    open_each[deep] = base;
+    if (used_by < WEIGHT / 8) { used_by = used_by * 8; }
+    if (again != plus(body, 1) or end != plus(body, 2)) { too_big("labels"); }
+}
+
 // The list of statements on top is over. Gives the statement to go on with.
 i64 in 0..NODES code_close() {
     i64 in 0..DEEP d = deep;
@@ -280,6 +368,32 @@ i64 in 0..NODES code_close() {
         // The label to go past the else to is the one after.
         jump(plus(at, 1));
         put_label(at);
+    }
+    if (what == X_LOOP and is_rule(l, R_FOR_EACH)) {
+        // On to the next element, or past the code point
+        i64 in 0..MEM base = open_each[d];
+        put_label(plus(at, 1));
+        i64 in 0..16 i = into(0, SA);
+        mem("load64", i, SP, plus(base, 16));
+        if (is_text(node_over[l])) {
+            i64 in 0..16 a = into(1, SA);
+            mem("load64", a, SP, base);
+            lw_count = 0;
+            lib_str(1);
+            lib_word(LW_TEMP, 0);
+            call_lib(SR_WIDTH_AT, 2);
+            i64 in 0..16 w = taken(2, SA);
+            i = taken(0, SB);
+            op3("add", i, i, w);
+        } else {
+            li(SB, 1);
+            op3("add", i, i, SB);
+        }
+        mem("store64", i, SP, plus(base, 16));
+        jump(at);
+        used_by = open_used[d];
+        put_label(plus(at, 2));
+        ret after;
     }
     if (what == X_LOOP) {
         i64 in 0..NODES last = loop_part(l, 2);
@@ -338,6 +452,15 @@ void write_body() {
         i64 at = sym_size[s] - word * 8;
         if (at in 0..MEM) { sym_slot[v] = at; } else { sym_slot[v] = 0; }
         sym_far[v] = part_pass[p] != P_COPY or is_big(t);
+        if (is_text(t) and part_pass[p] == P_COPY and writes_variable(sym_node[s], v)) {
+            // A str given to the function that it changes: its own copy, with room for what it puts there
+            i64 in 0..MEM area = str_area(sym_cap[v]);
+            mem("load64", 2, SP, sym_slot[v]);
+            frame_address(1, area);
+            copy_str();
+            sym_slot[v] = area;
+            sym_far[v] = false;
+        }
         if (not sym_far[v] and sym_lent[v]) {
             mem("load64", 1, SP, sym_slot[v]);
             store(t, 1, SP, sym_slot[v], false);
@@ -389,7 +512,7 @@ void give_registers(read bool[16] not_free) {
             i64 in 0..NUMBERS which = 0;
             for (i64 v = sym_locals[s]; v < SYMS; v++) {
                 if (v > last_local) { break; }
-                if (sym_reg[v] == 0 and (sym_far[v] or not sym_lent[v] and not is_big(sym_type[v]))) {
+                if (sym_reg[v] == 0 and not sym_each[v] and (sym_far[v] or not sym_lent[v] and not is_big(sym_type[v]))) {
                     i64 in LOW..HIGH saves = sym_used[v] - call_weight * 2 - 1;
                     if (sym_far[v]) { saves = sym_used[v] - call_weight - 1; }
                     if (saves > best) {
@@ -508,6 +631,8 @@ void find_needs() {
             if (sym_need[node_sym[k]] > most) { most = sym_need[node_sym[k]]; }
             if (k < NODES - 1) { k = next_call(s, k + 1); }
         }
+        // A routine of lib/str.mfahr, and the words below the stack it is given
+        if (sym_libs[s] and most < SR_STACK + 64) { most = SR_STACK + 64; }
         if (sym_round[s]) { circle_need(s); } else { sym_need[s] = plus(sym_size[s], most); }
     }
 }
@@ -533,6 +658,12 @@ void start_globals() {
                 evaluate(first, sym_type[s], 0);
                 store(sym_type[s], taken(0, SA), ZR, sym_slot[s], false);
             }
+        }
+        if (sym_kind[s] == S_GLOBAL and first != 0 and is_text(sym_type[s]) and sort_of(first) == K_STRING) {
+            evaluate(first, sym_type[s], 0);
+            move(2, taken(0, SA));
+            li(1, sym_slot[s]);
+            copy_str();
         }
     }
 }
@@ -577,13 +708,15 @@ void write_program(i64 in 0..NODES root) {
     end_undefined(main_is);
     if (failed) { ret; }
     // Where everything is
-    text_start = consts * 8;
+    tab_start = consts * 8;
+    text_start = tab_start;
+    if (tab_used) { text_start = plus(tab_start, TAB_WORDS * 8); }
     i64 in 0..MEM at = round_up(plus(text_start, text_end), 8);
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= globals_end) { break; }
         if (sym_kind[s] == S_GLOBAL) {
             sym_slot[s] = at;
-            at = round_up(plus(at, bytes_of(sym_type[s])), 8);
+            at = round_up(plus(at, value_bytes(s)), 8);
         }
     }
     find_needs();
@@ -610,10 +743,24 @@ void write_program(i64 in 0..NODES root) {
         say_large(const_value[i]);
         put('\n');
     }
+    if (tab_used) { say_tab(); }
+    i64 in 0..MEM text_done = 0;
     for (i64 i = 0; i < CONSTS; i++) {
         if (i >= all_texts) { break; }
+        pad_texts(text_done, text_at[i]);
+        text_done = text_at[i];
+        if (text_word[i]) {
+            i64 in 0..MEM count = 0;
+            bool loud = mute;
+            mute = true;
+            count = say_text(text_node[i]);
+            if (not failed) { mute = loud; }
+            say_length(count);
+            text_done = plus(text_at[i], 8);
+        }
         i64 in 0..MEM ignored = say_text(text_node[i]);
         if (ignored == 0 and failed) { ret; }
+        text_done = plus(text_done, ignored);
     }
     say(".code\n    li r11, 0\n    li r14, ");
     say_value(top);
@@ -635,6 +782,7 @@ void write_program(i64 in 0..NODES root) {
     mode_routines();
     memory_routines();
     wide_routines();
+    str_routines();
 }
 
 void say_large(u64 v) {

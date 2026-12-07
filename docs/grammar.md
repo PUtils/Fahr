@@ -43,7 +43,7 @@ ends, `// ...` to the line's end and `/* ... */` separate tokens and mean nothin
 
 **`>>` in types.** Where a type's arguments end, `>>` closes two of them, so `chan<Pair<A, B>>` needs no space.
 
-**Keywords:** `adr alloc and any arena as assert assertive async await bool break case catch clamp continue decreases default edit else ensures enum
+**Keywords:** `adr alloc and any arena as assert assertive async await bool break case catch clamp continue crypt decreases default edit else ensures enum
 exists fallthrough false fn for forall free gc global goto host if iff impl implies import in invariant is lang lazy match modulo ngc not or over
 panic parse protocol ptr read recursive requires ret return self skip spawn str strict struct switch throw throws trait true try unbound Undefined
 void wassertive while with`, and the number types. `free` is called like a function, and cannot be another name. `const` is not a keyword.
@@ -307,6 +307,7 @@ statement = block
           | try
           | parse
           | nano
+          | crypt
           | pattern
           | "break" [ NAME | "switch" ] ";"
           | "continue" [ NAME ] ";"
@@ -319,6 +320,7 @@ statement = block
           | simple ";" ;
 
 if = "if" "(" expr ")" block [ "else" ( if | block ) ] ;
+crypt = "crypt" block ;
 
 loop = [ "slow" [ "unbound" ] | "unbound" [ "slow" ] ] ( while | for | for-each ) ;
 while = "while" "(" expr ")" { clause } block ;
@@ -354,6 +356,19 @@ path = ( NAME [ call-args ] | "self" ) { suffix } ;
 
 A statement's value is used: only a call can stand on its own. `++` and `--` are statements, not part of an expression. A block's braces are always
 written, as in microFahr, so an `else` belongs to one `if`. A name in front of a loop, `outer:`, is the loop's.
+
+**`crypt { }`** is code run under fully homomorphic encryption: what it works on stays encrypted on the machine that runs it, and only the code's
+own key reads the result. It is for that alone, and is compiled only once nanoFahr has an FHE runtime. Until then frc refuses it.
+
+```fahr
+ngc panic i64 secret(panic i64 a, panic i64 b) {
+    panic i64 r = 0;
+    crypt {
+        r = a * b + 1;
+    }
+    ret r;
+}
+```
 
 ```fahr
 ngc void statements(edit clamp i16[8] xs, panic i64 n) {

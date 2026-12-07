@@ -93,6 +93,7 @@ i64 main() {
             if (is_rule(root, R_PROGRAM)) {
                 check_program(root);
                 if (not failed) { prove_program(); }
+                if (not failed) { size_strings(); }
             }
             if (command == 'h' and not failed) { hol_program(); }
             if (command == 'p' and not failed) { write_proofs(); }

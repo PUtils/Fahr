@@ -113,7 +113,7 @@ void read_globals(i64 in 0..NODES n) {
             type_expression(first);
             send(first, t);
             if (failed) { ret; }
-            bool constant_value = node_type[first] == t_number or sort_of(first) == K_TRUE or sort_of(first) == K_FALSE;
+            bool constant_value = node_type[first] == t_number or sort_of(first) == K_TRUE or sort_of(first) == K_FALSE or sort_of(first) == K_STRING;
             if (not constant_value) { complain(first, "a global starts as a constant"); }
         } else if (not clears(t)) {
             complain(name, "a global with no first value starts as 0, and this range leaves 0 out");
@@ -309,6 +309,7 @@ i64 in 0..NODES check_simple(i64 in 0..NODES n) {
             if (has_call(a) or has_call(value)) { not_yet(a, "a call in x#n = v"); }
         }
         check_value(value, t);
+        if (is_text(t)) { check_kept(a, value); }
         ret check_handler(node_next[value], t);
     }
     i64 in 0..NODES place = 0;
@@ -420,7 +421,7 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         if (other != 0) { open_up(other, W_SCOPE, mark); } else { open_up(0, W_SCOPE, mark); }
         ret node_next[node_child[then]];
     }
-    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR)) {
+    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR) or is_rule(n, R_FOR_EACH)) {
         i64 in 0..NODES l = n;
         if (is_rule(n, R_LOOP)) { l = last_kid(n); }
         open_up(after, W_LOOP, mark);
@@ -449,8 +450,10 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
             if (sort_of(p) != K_RPAREN and not failed) {
                 if (check_part(p) != 0) { not_yet(p, "else inside for"); }
             }
+        } else if (is_rule(l, R_FOR_EACH)) {
+            check_each(l);
         } else {
-            not_yet(l, "for over a list");
+            not_yet(l, "this loop");
         }
         i64 in 0..NODES c = node_child[l];
         for (i64 i = 0; i < NODES; i++) {
@@ -459,6 +462,10 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
             c = node_next[c];
         }
         ret node_next[node_child[last_kid(l)]];
+    }
+    if (is_rule(n, R_CRYPT)) {
+        complain(n, "crypt runs its code under fully homomorphic encryption, and nanoFahr has no runtime for that yet");
+        ret 0;
     }
     if (is_rule(n, R_RETURN)) {
         check_return(n);
@@ -488,6 +495,70 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         ret node_next[node_child[inside]];
     }
     ret after;
+}
+
+// for (T x in e) and for (edit T x in e): e is an array, whose elements x is in turn, or a str, whose code points x is. The type of e is kept in node_over of the loop.
+void check_each(i64 in 0..NODES l) {
+    i64 in 0..NODES p = kid(l, 2);
+    bool edits = sort_of(p) == K_EDIT;
+    if (edits) { p = node_next[p]; }
+    i64 in 0..NODES name = node_next[p];
+    i64 in 0..NODES word = node_next[name];
+    if (sort_of(word) == K_COMMA) {
+        not_yet(word, "for over a map");
+        ret;
+    }
+    i64 in 0..NODES e = node_next[word];
+    i64 in 0..TYPES t = read_type(p, false);
+    if (failed) { ret; }
+    i64 in 0..TYPES c = type_expression(e);
+    if (failed) { ret; }
+    if (is_text(c)) {
+        send(e, t_str);
+        c = t_str;
+        if (edits) { complain(p, "the code points of a str cannot be edited: make a new str"); }
+        if (ty_form[t] != F_INT or lowest(t) > 0 or highest(t) < 1114111) {
+            if (wrong(p)) {
+                say("a str is walked by its code points, from 0 to 10FFFF, which do not all fit in ");
+                say_type(t);
+                put('\n');
+            }
+        }
+    } else if (ty_form[c] == F_ARRAY) {
+        send(e, c);
+        if (ty_elem[c] != t) {
+            if (wrong(p)) {
+                say("the elements are ");
+                say_type(ty_elem[c]);
+                say(", and this is ");
+                say_type(t);
+                put('\n');
+            }
+        }
+        if (packed(t)) { not_yet(p, "for over an array of i4 or u4"); }
+        if (edits) {
+            i64 in 0..SYMS v = node_sym[e];
+            bool place = sort_of(e) == K_NAME or is_rule(e, R_POSTFIX) or is_rule(e, R_PLACE);
+            if (not place or v == 0) {
+                complain(e, "edit walks the elements of a variable, and this is not one");
+            } else if (sym_pass[v] == P_READ) {
+                complain(e, "this was lent to read, so it cannot be written");
+            } else {
+                written[variable_of(e)] = true;
+            }
+        }
+    } else if (not failed) {
+        if (wrong(e)) {
+            say("for ... in walks an array or a str, and this is ");
+            say_type(c);
+            put('\n');
+        }
+    }
+    if (failed) { ret; }
+    node_over[l] = c;
+    i64 in 0..SYMS s = declare_local(name, t);
+    if (s != 0) { sym_each[s] = true; }
+    if (s != 0 and edits) { sym_each_edit[s] = true; }
 }
 
 // What frc has no way to work with in a clause, as text, or nothing.

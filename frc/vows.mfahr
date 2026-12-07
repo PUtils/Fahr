@@ -473,7 +473,8 @@ bool has_token(i64 in 0..NODES n, i64 in 0..KINDS what) {
 
 // A loop has to be shown to end, unless it is unbound. n is the loop with the words in front of it.
 void check_end(i64 in 0..NODES n, i64 in 0..NODES l, i64 in 0..NODES cond, i64 in 0..NODES last) {
-    if (is_rule(n, R_LOOP) and has_front(n, l, K_UNBOUND) or sym_proved[fn]) { ret; }
+    // for ... in walks something of a fixed length.
+    if (is_rule(n, R_LOOP) and has_front(n, l, K_UNBOUND) or sym_proved[fn] or is_rule(l, R_FOR_EACH)) { ret; }
     i64 in 0..NODES body = last_kid(l);
     if (leaves(body) and not has_token(body, K_CONTINUE)) { ret; }
     i64 in 0..NODES c = next_clause(node_child[l], K_DECREASES);
