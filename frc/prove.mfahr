@@ -979,6 +979,46 @@ void do_part(i64 in 0..NODES n) {
 }
 
 // Follows an expression that goes to a place of type dest. What is left in v is what is there then.
+// A switch that gives a value: what is proved of it is what holds for each of its values.
+void prove_choice(i64 in 0..NODES n, i64 in 0..TYPES dest) {
+    i64 in 0..TYPES on = node_over[n];
+    prove(kid(n, 2), on);
+    bool known = true;
+    bool past = false;
+    i64 in LOW..HIGH from = HIGH - 1;
+    i64 in LOW..HIGH to = LOW;
+    i64 in 0..NODES c = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { break; }
+        i64 in 0..NODES v = arm_values(c);
+        for (i64 j = 0; j < NODES; j++) {
+            if (v == 0 or failed) { break; }
+            if (is_rule(v, R_CASE_VALUE)) {
+                prove(node_child[v], on);
+                prove(last_kid(v), on);
+            } else {
+                prove(v, on);
+            }
+            v = next_case_value(v);
+        }
+        prove(last_kid(c), dest);
+        if (not v_known) { known = false; }
+        if (v_out) { past = true; }
+        if (v_from < from) { from = v_from; }
+        if (v_to > to) { to = v_to; }
+        c = next_arm(c);
+    }
+    v_known = known;
+    v_out = past;
+    v_from = from;
+    v_to = to;
+}
+
+// A value given whole, which can be a switch that gives a value.
+void prove_given(i64 in 0..NODES n, i64 in 0..TYPES dest) {
+    if (is_rule(n, R_SWITCH_VALUE)) { prove_choice(n, dest); } else { prove(n, dest); }
+}
+
 void prove(i64 in 0..NODES root, i64 in 0..TYPES dest) {
     i64 in 0..FRAMES waiting = 0;
     i64 in 0..DEEP marks = 0;

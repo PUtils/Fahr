@@ -5,7 +5,7 @@
 - The programs that check_proofs.py makes up, each printing what its functions give back and what is in its variables.
 - tests/structs.fahr, with structs, arrays and texts going everywhere they can, and tests/kept.fahr, about what is kept in registers.
 - Made-up programs of str methods on hard characters, and tests/strs.fahr, against the definition.
-- tests/recursion.fahr checks itself, and ends with Undefined. tests/each.fahr, with for ... in over arrays and str, gives what it should.
+- tests/recursion.fahr checks itself, and ends with Undefined. tests/each.fahr, with for ... in over arrays and str, and tests/switch.fahr give what they should.
 - Life, the fire and tests/shared.fahr have to give what microFahr's compiler makes of the same source, and tests/own.fahr checks itself.
 
 usage: check_code.py [--count N] [--seed S] [--jobs N] [--no-build]
@@ -27,6 +27,11 @@ ROOT = check_frc.ROOT
 sys.path.insert(0, os.path.join(ROOT, "hol"))
 TOOLS = os.environ.get("MFAHR", os.path.join(ROOT, "..", "microFahr", "build"))
 
+# Programs that have to print what is given here, and end with that code
+GIVES = {
+    "each.fahr": (5, "103\n63 7\n104 233 111 128512 x\n65\n66\n0\n"),
+    "switch.fahr": (0, "101 1 1 1 99 -5 99\n1 2 2 0\n105 1 2\nok not found other 0 1 -1 57\n"),
+}
 LIMIT = int(os.environ.get("LIMIT", "60"))      # seconds for one program
 
 # Prints a number as 9 bytes: whether it is one, and its low 64 bits.
@@ -361,10 +366,11 @@ def programs():
         end, differs = (hol, True) if status else compare(src, hol)
         if differs:
             wrong.append(f"tests/{name}: {end}")
-    with open(os.path.join(ROOT, "tests", "each.fahr"), encoding="utf8") as f:
-        code, out, said = run_code(f.read())
-    if (code, out) != (5, "103\n63 7\n104 233 111 128512 x\n65\n66\n0\n".encode()):
-        wrong.append(f"tests/each.fahr: gives {code} and {out!r}. {said}")
+    for name, (want_code, want) in GIVES.items():
+        with open(os.path.join(ROOT, "tests", name), encoding="utf8") as f:
+            code, out, said = run_code(f.read())
+        if (code, out) != (want_code, want.encode()):
+            wrong.append(f"tests/{name}: gives {code} and {out!r}. {said}")
     with open(os.path.join(ROOT, "tests", "recursion.fahr"), encoding="utf8") as f:
         code, out, said = run_code(f.read(), "r2u70")
     if (code, out) != (70, b"Undefined\n"):
