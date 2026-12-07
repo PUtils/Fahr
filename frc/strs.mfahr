@@ -671,6 +671,20 @@ void size_node(i64 in 0..NODES n) {
         c = sym_cap[node_sym[n]];
     } else if (is_rule(n, R_CHOICE)) {
         c = cap_most(node_cap[kid(n, 2)], node_cap[kid(n, 4)]);
+    } else if (is_rule(n, R_SWITCH_VALUE)) {
+        i64 in 0..NODES arm = kid(n, 5);
+        for (i64 i = 0; i < NODES; i++) {
+            if (arm == 0) { break; }
+            c = cap_most(c, node_cap[last_kid(arm)]);
+            arm = next_arm(arm);
+        }
+    } else if (is_rule(n, R_MATCH_VALUE)) {
+        i64 in 0..NODES arm = kid(n, 5);
+        for (i64 i = 0; i < NODES; i++) {
+            if (arm == 0) { break; }
+            c = cap_most(c, node_cap[arm_body(arm)]);
+            arm = next_value_arm(arm);
+        }
     } else if (is_rule(n, R_SUM)) {
         i64 in 0..NODES k = first;
         for (i64 i = 0; i < NODES; i++) {
@@ -727,6 +741,14 @@ void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
         i64 in 0..NODES name = node_next[p];
         i64 in 0..NODES e = node_next[node_next[name]];
         if (is_text(sym_type[node_sym[name]])) { raise_cap(node_sym[name], inner_cap); }
+    } else if (node_case[n] != 0) {
+        // A str in a case is kept as one in a struct is.
+        i64 in 0..NODES a = first_argument(n);
+        for (i64 i = 0; i < PARTS; i++) {
+            if (a == 0) { break; }
+            if (is_text(node_type[a])) { raise_inner(node_cap[a]); }
+            a = next_argument(a);
+        }
     } else if (is_call(n) and sym_kind[node_sym[n]] == S_FUNCTION) {
         i64 in 0..SYMS g = node_sym[n];
         i64 in 0..SYMS p = sym_locals[g];

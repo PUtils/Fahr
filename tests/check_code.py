@@ -31,6 +31,7 @@ TOOLS = os.environ.get("MFAHR", os.path.join(ROOT, "..", "microFahr", "build"))
 GIVES = {
     "each.fahr": (5, "103\n63 7\n104 233 111 128512 x\n65\n66\n0\n"),
     "enums.fahr": (0, "75 6 0 1000\n7 -2 9 -1\n1205\n"),
+    "options.fahr": (0, "n none ok 7 err 8\nok 30 err too big err too big some 10 none none\n"),
     "switch.fahr": (0, "101 1 1 1 99 -5 99\n1 2 2 0\n105 1 2\nok not found other 0 1 -1 57\n"),
 }
 LIMIT = int(os.environ.get("LIMIT", "60"))      # seconds for one program

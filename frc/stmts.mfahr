@@ -39,6 +39,7 @@ bool no_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
 // ---- Declarations ----
 
 void read_struct(i64 in 0..NODES n) {
+    make_types_in(n);
     i64 in 0..NODES k = node_child[n];
     if (sort_of(k) != K_STRUCT) { k = node_next[k]; }
     k = node_next[k];
@@ -69,6 +70,7 @@ void read_struct(i64 in 0..NODES n) {
 
 // enum E { a, b(T x, U y), c = 4 }. Each case is a symbol after E's, which is a struct of its payload, and is not a name of its own.
 void read_enum(i64 in 0..NODES n) {
+    make_types_in(n);
     i64 in 0..NODES k = node_next[node_child[n]];
     i64 in 0..SYMS e = declare(k, S_ENUM, 0, n);
     if (e == 0) { ret; }
@@ -163,11 +165,158 @@ void read_enum(i64 in 0..NODES n) {
     sym_tag_type[e] = tag;
 }
 
+// ---- option<T> and result<T, E> ----
+
+// A case of an enum made here, whose one value, if it has one, is value of type t.
+void built_case(i64 in 0..SYMS e, read u8[] name, i64 in 0..TYPES t) {
+    if (syms >= SYMS - 1 or parts >= PARTS - 1) {
+        too_big("too many names declared");
+        ret;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS c = syms;
+    sym_kind[c] = S_STRUCT;
+    i64 size = name.len;
+    if (size in 0..PAST) { sym_name[c] = name_of(name, 0, size); }
+    sym_node[c] = sym_node[e];
+    sym_enum[c] = e;
+    sym_tag[c] = sym_tag[e];
+    i64 in 0..SYMS was = sym_tag[e];
+    if (was < SYMS - 1) { sym_tag[e] = was + 1; }
+    sym_first[c] = parts;
+    sym_count[c] = 0;
+    sym_clear[c] = false;
+    sym_numbered[c] = false;
+    i64 in 0..NAMES value = name_of("value", 0, 5);
+    if (t != 0 and parts < PARTS - 1) {
+        part_name[parts] = value;
+        part_type[parts] = t;
+        part_pass[parts] = P_COPY;
+        parts = parts + 1;
+        sym_count[c] = 1;
+    }
+}
+
+// option<T> is enum { some(T), none }, and result<T, E> is enum { ok(T), err(E) }. Each is made once for its types, at its first use.
+i64 in 0..TYPES built_enum(i64 in 0..NODES at, u8 kind, i64 in 0..TYPES a, i64 in 0..TYPES b) {
+    for (i64 e = 1; e < SYMS; e++) {
+        if (e > syms) { break; }
+        if (sym_kind[e] == S_ENUM and sym_generic[e] == kind and e < SYMS - 2) {
+            bool same = part_type[sym_first[e + 1]] == a;
+            if (kind == 2 and part_type[sym_first[e + 2]] != b) { same = false; }
+            if (same) { ret sym_type[e]; }
+        }
+    }
+    if (syms >= SYMS - 3) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS e = syms;
+    sym_kind[e] = S_ENUM;
+    sym_node[e] = at;
+    sym_generic[e] = kind;
+    sym_type[e] = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, e);
+    sym_clear[e] = false;
+    sym_tag[e] = 0;
+    sym_tag_type[e] = int_type(4, M_MODULO);
+    if (kind == 1) {
+        sym_name[e] = name_of("option", 0, 6);
+        built_case(e, "some", a);
+        built_case(e, "none", 0);
+    } else {
+        sym_name[e] = name_of("result", 0, 6);
+        built_case(e, "ok", a);
+        built_case(e, "err", b);
+    }
+    if (has_range(a) or has_range(b)) { sym_ranged[e] = true; }
+    ret sym_type[e];
+}
+
+// A type argument: a type that is not an array, or one of these that is made already.
+i64 in 0..TYPES type_arg(i64 in 0..NODES k) {
+    if (is_rule(k, R_NAMED_TYPE)) { ret node_over[k]; }
+    if (is_rule(k, R_TYPE)) {
+        not_yet(k, "an array as a type's argument");
+        ret 0;
+    }
+    i64 in 0..TYPES t = read_plain(k);
+    if (t == t_void) { complain(k, "void is not a value"); }
+    ret t;
+}
+
+// The type option<T> or result<T, E> at m, whose arguments are made already
+i64 in 0..TYPES make_named(i64 in 0..NODES m) {
+    i64 in 0..NODES name = node_child[m];
+    i64 in 0..NODES args = node_next[name];
+    u8 kind = 0;
+    if (name_is(name_at_node(name), "option")) { kind = 1; }
+    if (name_is(name_at_node(name), "result")) { kind = 2; }
+    if (kind == 0 or not is_rule(args, R_TYPE_ARGS)) {
+        not_yet(m, "Fahr's own types, such as lists");
+        ret 0;
+    }
+    i64 in 0..NODES a = node_next[node_child[args]];
+    i64 in 0..NODES b = 0;
+    if (sort_of(node_next[a]) == K_COMMA) { b = node_next[node_next[a]]; }
+    if (kind == 1 and b != 0 or kind == 2 and b == 0 or b != 0 and sort_of(node_next[b]) != K_MORE) {
+        if (kind == 1) { complain(m, "option has one type: option<T>"); } else { complain(m, "result has two types: result<T, E>"); }
+        ret 0;
+    }
+    i64 in 0..TYPES ta = type_arg(a);
+    i64 in 0..TYPES tb = 0;
+    if (b != 0 and not failed) { tb = type_arg(b); }
+    if (failed) { ret 0; }
+    i64 in 0..TYPES t = built_enum(m, kind, ta, tb);
+    node_over[m] = t;
+    ret t;
+}
+
+// Makes each type named with arguments in n, as option<T>, each once those inside it are made. A declaration has them made before its fields or parameters
+// are counted, as each of these adds the fields of its cases.
+void make_types_in(i64 in 0..NODES n) {
+    for (i64 i = 0; i < NODES; i++) {
+        if (failed) { ret; }
+        i64 in 0..NODES found = 0;
+        for (i64 m = n; m < NODES; m++) {
+            if (m >= node_end[n] or found != 0) { break; }
+            if (is_rule(m, R_NAMED_TYPE) and node_over[m] == 0) {
+                bool ready = true;
+                for (i64 k = m + 1; k < NODES; k++) {
+                    if (k >= node_end[m]) { break; }
+                    if (is_rule(k, R_NAMED_TYPE) and node_over[k] == 0) { ready = false; }
+                }
+                if (ready) { found = m; }
+            }
+        }
+        if (found == 0) { ret; }
+        i64 in 0..TYPES made = make_named(found);
+        if (made == 0 and not failed) { ret; }
+    }
+}
+
+i64 in 0..TYPES read_named(i64 in 0..NODES n) {
+    if (node_over[n] == 0) { make_types_in(n); }
+    ret node_over[n];
+}
+
 // The enum of type t, or 0.
 i64 in 0..SYMS enum_of(i64 in 0..TYPES t) {
     if (ty_form[t] != F_STRUCT) { ret 0; }
     i64 in 0..SYMS s = ty_struct[t];
     if (sym_kind[s] == S_ENUM) { ret s; }
+    ret 0;
+}
+
+// The ? after a value, which is K_TRY when only a ; or a ) comes after it.
+bool is_ask(i64 in 0..NODES k) {
+    ret sort_of(k) == K_QUESTION or sort_of(k) == K_TRY;
+}
+
+// What option<T> or result<T, E> e holds: T in its first case, E in its second.
+i64 in 0..TYPES held_of(i64 in 0..SYMS e, i64 in 0..3 which) {
+    i64 c = e + which;
+    if (c in 0..SYMS) { ret part_type[sym_first[c]]; }
     ret 0;
 }
 
@@ -263,6 +412,7 @@ void read_globals(i64 in 0..NODES n) {
 }
 
 void read_host(i64 in 0..NODES n) {
+    make_types_in(n);
     i64 in 0..NODES k = node_next[node_child[n]];
     i64 in 0..TYPES t = read_type(k, false);
     if (failed) { ret; }
@@ -309,6 +459,7 @@ void read_host(i64 in 0..NODES n) {
 // A function's name, parameters and result. Its body is read once every function is known.
 void read_header(i64 in 0..NODES n) {
     i64 in 0..NODES h = node_child[n];
+    make_types_in(h);
     if (not is_rule(h, R_HEADER)) {
         not_yet(n, "parameters with their types after the parentheses");
         ret;

@@ -703,7 +703,12 @@ void do_place(i64 in 0..NODES n) {
         if (k == 0 or failed) { break; }
         i64 in 0..NODES bracket = node_child[k];
         i64 in 0..NODES x = node_next[bracket];
-        if (node_meth[k] != 0) {
+        if (is_ask(k)) {
+            // What is in some or ok was made whole.
+            of_type(n, node_type[n]);
+            part_known[n] = true;
+            ret;
+        } else if (node_meth[k] != 0) {
             t = prove_method(n, k, t, s, whole);
             if (t == 0) { ret; }
             if (node_meth[k] != SM_NAMED and node_next[k] == 0) { ret; }
