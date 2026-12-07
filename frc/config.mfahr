@@ -195,6 +195,11 @@ void write_options(i64 in 0..NODES root) {
     for (i64 i = 0; i < NODES; i++) {
         if (n == 0 or failed) { break; }
         write_option(root, n);
+        // A check of fahr.config goes on after an error, to tell all of them.
+        if (failed and asked == 'c') {
+            bool more = go_on();
+            if (not more) { break; }
+        }
         n = node_next[n];
     }
     put('\n');

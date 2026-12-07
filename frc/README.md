@@ -9,6 +9,7 @@ but cannot touch anything else on the machine. What it makes is nanoFahr bytecod
 python3 tests/check_frc.py      # builds it, and tests it. mfc is looked for in ../microFahr/build, or where MFC says
 frc/frc build examples/life.fahr    # makes a program, ./life. -o says another name
 frc/frc check examples/life.fahr    # names, types and proofs
+frc/frc check                       # every file of the project
 frc/frc prove examples/sum_to.fahr  # has HOL4 prove its contracts. HOLDIR says where HOL4 is
 frc/frc asm examples/life.fahr      # its nanoFahr assembly
 frc/frc read examples/life.fahr     # only how it is written
@@ -21,7 +22,7 @@ frc/frc fix a.fahr                  # shows a change for the first error, or the
 
 ## Errors and warnings
 
-frc says every error in a file it can find. Each error and warning says where it is, why, and what can be done about it:
+frc says every error it can find, in a file or a whole project. Each error and warning says where it is, why, and what can be done about it:
 
 ```
 line 2 in a.fahr has an error!
@@ -63,9 +64,15 @@ What you can do:
 - **The carets** are under all of what the error is about: a whole expression, as in `(a + b) * 2`, over as many lines as it takes, with the
   middle left out past four. frc gives where it ends only when the launcher asks for it, so what it prints by itself stays one place per message.
 - **What is there twice,** a name, a label, a word in front of a function, an option or a file in `fahr.config`, is shown where it is first, as a line above the error.
-- **Several errors in one run.** frc itself stops at its first error. The launcher then blanks out the statement that error is in, keeping every other byte where it
-  was, and asks frc again, up to 30 times. An error that only follows from a blanked statement, as a name that it declared and that is then not known, is not said.
-  The errors are in the order of their lines, and the long form ends with how many there are. `--first` says only the first that frc finds.
+- **Every error at once.** frc goes on after an error, up to 1000 of them. Where the file cannot be read, the statement with the mistake is taken out of its tokens,
+  and the rest is read again. A statement with a wrong name or type is passed over, and the next is checked; a function whose header is wrong is passed over
+  whole. A statement whose value is not proved is taken to do what it says, and the proof goes on after it, with what it writes having some value of its type.
+  A name in a statement that was passed over is spoiled, so an error that only follows from that one, as the name it declared being not known, is not said.
+  A function with an error is taken to do what its contracts say, for those that call it. The errors are in the order of their lines, and the long form ends with how many
+  there are. `--first` keeps only the first that frc finds.
+- **A whole project.** `frc check`, with no file, checks every `.fahr` file under the nearest folder with a `fahr.config`, from here up, and `frc check FOLDER`
+  those under that folder. Folders whose names start with a dot, and `build`, are left out. A `fahr.config` with an error is said first, and stops it.
+  Otherwise each file's errors and warnings are said, and the long form ends with how many errors the project has, and in how many files.
 
 - **`--concise`,** or `report short;` in `fahr.config`, writes each on one line, as `a.fahr:2:5: error: this does not say ...`. `report long;` is the default.
 - **`report long "logs" "frc.log";`** also writes them to `logs/frc.log`, next to `fahr.config`. If that file is there already, the next is `frc-1.log`, then `frc-2.log`.
@@ -92,7 +99,7 @@ What you can do:
 | [`report.awk`](report.awk) | Writes frc's one-line messages in the long form, with the line from the file and the table's entry |
 | [`fix.sh`](fix.sh) | `frc fix`: tries each change, checks the file again, shows it and writes it |
 | [`fixes.awk`](fixes.awk), [`fix.awk`](fix.awk) | The changes, and what runs one on a file. A new change is a function in `fixes.awk`, named in `reports.txt` after `fix` or `choose` |
-| [`mask.awk`](mask.awk) | Blanks out the statement an error is in, so that frc can be asked about the rest of the file |
+| [`project.sh`](project.sh) | `frc check` on a whole project |
 | [`token.awk`](token.awk) | Tokens, how far apart two words are, and Fahr's words, which it reads from the grammar |
 
 ## How it reads a program
@@ -265,7 +272,7 @@ every function, and on [`prove_bad.fahr`](../tests/prove_bad.fahr), whose functi
 
 **Each message has its own long form.** [`check_reports.py`](../tests/check_reports.py) has each message of the tests above in `reports.txt`, each page it names there, and runs
 the long form, `--concise`, `--pedantic`, `report` with its log, and `frc fix` with its fixes and choices on small projects: carets under whole expressions and over lines,
-misspelled names and words, several errors in one file, files with carriage returns or no last newline, and a file that cannot be written.
+misspelled names and words, every error of a file and of a whole project at once, files with carriage returns or no last newline, and a file that cannot be written.
 
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.

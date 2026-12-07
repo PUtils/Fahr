@@ -1,17 +1,18 @@
 #!/bin/sh
-# frc, the Fahr compiler. So far it compiles the core of the language, and says where a program's first mistake is.
+# frc, the Fahr compiler. So far it compiles the core of the language, and says where each of a program's mistakes is.
 #
 #   frc build FILE [-o OUT]   makes a program from FILE
 #   frc prove FILE            has HOL4 prove FILE's contracts, and that its functions never go wrong
 #   frc check FILE            checks FILE's names, types and proofs, and says nothing if they are right
+#   frc check [FOLDER]        checks every .fahr file of the project: under the folder with the nearest fahr.config, from here up, or FOLDER
 #   frc asm FILE              prints FILE as nanoFahr assembly
 #   frc read FILE             checks only how FILE is written, for all of Fahr
 #   frc tree FILE             prints FILE's tree
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
 #   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
 #
-# Each takes --concise, which writes each error and warning on one line, --pedantic, which makes warnings errors, and --first, which stops at
-# the first error.
+# Each takes --concise, which writes each error and warning on one line, --pedantic, which makes warnings errors, and --first, which keeps
+# only the first error that frc finds.
 # prove needs HOL4 in HOLDIR. What it proves is written to FILE.proved, and check and build use that as long as FILE is the same.
 # build uses microFahr's assembler and runner. MFAHR is where they are, and otherwise they are looked for in microFahr/build next to this repository.
 here=$(dirname "$0")
@@ -34,6 +35,17 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+# frc check with no file, or a folder: the whole project, which is the folder given, or the nearest one from here up with a fahr.config in it,
+# or else this one. Its files are named as from here.
+if [ "$command" = check ] && { [ -z "$file" ] || [ -d "$file" ]; }; then
+    top=${file:-.}
+    if [ -z "$file" ]; then
+        d=$(pwd -P) up=
+        while [ ! -f "$d/fahr.config" ] && [ "$d" != / ]; do d=$(dirname "$d") up=../$up; done
+        [ -f "$d/fahr.config" ] && top=${up:-.}
+    fi
+    exec "$here/project.sh" "$0" "${top%/}" "$concise" "$pedantic" "$first"
+fi
 [ -n "$file" ] || usage
 [ -n "$out" ] || out=$(basename "$file" .fahr)
 [ -f "$file" ] || { echo "frc: no such file: $file" >&2; exit 2; }
@@ -96,54 +108,21 @@ fi
 # The source is FILE, or the one given after the command.
 ask() { { printf '%s %s%sw%s\n%s\n' "$1" "$options" "$pedantic" "$proved" "$file"; cat "${2:-$file}"; } | "$exe"; }
 
-# frc stops at its first error. To find more, the statement that it is in is blanked out, with its lines kept so that every place stays where it
-# is, and frc is asked again: up to 30 times, until it says nothing more, or says the same again. An error about a name that was in what was
-# blanked out follows from the blanking, and is left out. Leaves what frc said first in $dir0/out, and the errors after it in $dir0/more.
+# frc tells every error it finds, as it goes on after each from the next statement. With --first, only the first that it found is kept.
+# Leaves what frc said in $dir0/out.
 errors() {
-    cmd=$1
-    : > "$dir0/more"
-    : > "$dir0/gone"
-    ask "$cmd" > "$dir0/out"
+    ask "$1" > "$dir0/out"
     status=$?
-    [ $status -eq 1 ] && [ -z "$first" ] || return $status
-    cp "$file" "$dir0/src"
-    line=$(grep -m 1 ': error: ' "$dir0/out")
-    i=0
-    while [ -n "$line" ] && [ $i -lt 30 ]; do
-        set -- $(printf '%s\n' "${line%%: error: *}" | awk -F : '{
-            if (NF >= 5 && $(NF - 3) ~ /^[0-9]+$/ && $(NF - 2) ~ /^[0-9]+$/) print $(NF - 3), $(NF - 2), $(NF - 1), $NF
-            else if ($(NF - 1) ~ /^[0-9]+$/) print $(NF - 1), $NF, 0, 0 }')
-        [ $# -eq 4 ] || break
-        # An error in another file, such as fahr.config, ends it.
-        case ${line%%: error: *} in "$file":*) ;; *) break ;; esac
-        LC_ALL=C awk -f "$here/token.awk" -f "$here/mask.awk" -v row="$1" -v col="$2" -v erow="$3" -v ecol="$4" -v words="$dir0/words" "$dir0/src" > "$dir0/src2" || break
-        cat "$dir0/words" >> "$dir0/gone" 2> /dev/null
-        rm -f "$dir0/words"
-        mv "$dir0/src2" "$dir0/src"
-        ask "$cmd" "$dir0/src" > "$dir0/again"
-        grep ': warning: ' "$dir0/again" | sed 's/^; //' >> "$dir0/more"
-        next=$(grep -m 1 ': error: ' "$dir0/again")
-        [ -n "$next" ] && [ "$next" != "$line" ] || break
-        if ! follows "$next"; then printf '%s\n' "$next" >> "$dir0/more"; fi
-        line=$next
-        i=$((i + 1))
-    done
-    return 1
+    if [ $status -eq 1 ] && [ -n "$first" ]; then
+        awk '/: error: / { if (seen++) next } { print }' "$dir0/out" > "$dir0/one" && mv "$dir0/one" "$dir0/out"
+    fi
+    return $status
 }
 
-# Whether an error follows from what was blanked out: it is about a name that was in it, or says that a function ends without giving back
-# a value, where a ret was in it.
-follows() {
-    name=$(printf '%s\n' "$1" | sed -E -n 's/.*(not declared|on every way to here): ([A-Za-z_][A-Za-z_0-9]*)$/\2/p; s/.*: error: [A-Za-z_][A-Za-z_0-9]* has no ([A-Za-z_][A-Za-z_0-9]*)$/\1/p')
-    [ -n "$name" ] && grep -qxF "$name" "$dir0/gone" && return 0
-    case $1 in *"can come to its end without giving anything back"*) grep -qx ret "$dir0/gone" && return 0 ;; esac
-    return 1
-}
-
-# What frc said, and the errors and warnings after it, each once and in the order of their places, and how many errors there are, where
-# there is more than one.
+# What frc said, its errors and warnings each once and in the order of their places, and how many errors there are, where there is more
+# than one.
 said() {
-    { grep -v -e ': error: ' -e ': warning: ' "$dir0/out"; grep -h -e ': error: ' -e ': warning: ' "$dir0/out" "$dir0/more" | sort -u | LC_ALL=C awk '{
+    { grep -v -e ': error: ' -e ': warning: ' "$dir0/out"; grep -h -e ': error: ' -e ': warning: ' "$dir0/out" | sed 's/^; //' | sort -u | LC_ALL=C awk '{
         p = $0; sub(/: (error|warning): .*/, "", p); n = split(p, a, ":")
         r = a[n - 1]; c = a[n]
         if (n >= 5 && a[n - 3] ~ /^[0-9]+$/ && a[n - 2] ~ /^[0-9]+$/) { r = a[n - 3]; c = a[n - 2] }

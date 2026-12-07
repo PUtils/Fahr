@@ -63,7 +63,11 @@ host void print(read u8[] text) = 1;
 host i64 scan(edit u8[] into) = 2;
 
 global {
-    bool failed;
+    bool failed;                        // what is being gone through has an error, and is given up on
+    i64 in 0..1001 errors;              // the errors told. frc goes on after each, from the next statement, up to 1000
+    bool[NAMES] spoiled;                // a name in what was set aside after an error: what is wrong with it only follows from that error
+    bool[SYMS] sym_broken;              // a function with an error in it, which is gone through no further
+    i64 in 0..TOKENS err_tok;           // the token a mistake in how the file is written is at
     u8 asked;                           // the command's first letter
 
     u8[SRC] src;

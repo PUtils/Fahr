@@ -38,7 +38,7 @@ void put(u8 c) {
 void raw_put(u8 c) {
     if (mute) { ret; }
     // An error is one line, and what comes after it is of no use.
-    if (failed) {
+    if (errors > 0) {
         if (told) { ret; }
         if (c == '\n') { told = true; }
     }
@@ -121,6 +121,7 @@ bool warned(i64 in 0..SRC1 at) {
         err_end = 0;
         ret false;
     }
+    if (errors > 0) { told = false; }
     if (asked == 'a') { say("; "); }
     say_place(at);
     say_end(at);
@@ -138,19 +139,37 @@ void say_end(i64 in 0..SRC1 at) {
     }
 }
 
-// path:line:column: error:, for a place in the source. Only the first error is told.
+// path:line:column: error:, for a place in the source. One error is told for each statement, and up to 1000 in all.
 bool error_at(i64 in 0..SRC1 at) {
-    if (failed) {
+    if (failed or errors >= 1000) {
+        failed = true;
         err_end = 0;
         ret false;
     }
     failed = true;
     mute = false;
     held = false;
-    out_len = 0;                        // what was being printed is not whole
+    // What was being printed is not whole. A check prints only messages, so the warnings before stay.
+    if (errors == 0 and asked != 'c') { out_len = 0; }
+    errors = errors + 1;
+    told = false;
     say_place(at);
     say_end(at);
     say(": error: ");
+    ret true;
+}
+
+// Gives up on what is being gone through, without a word: what is wrong there only follows from an error that is told already.
+void hush() {
+    failed = true;
+    err_end = 0;
+}
+
+// After an error, frc goes on with the next part, unless it has told 1000. Gives false then.
+bool go_on() {
+    if (errors >= 1000) { ret false; }
+    failed = false;
+    err_end = 0;
     ret true;
 }
 

@@ -222,7 +222,9 @@ void type_token(i64 in 0..NODES n) {
         i64 in 0..NAMES name = name_at_node(n);
         i64 in 0..SYMS s = name_sym[name];
         if (s == 0) {
-            if (wrong(n)) {
+            if (spoiled[name]) {
+                hush();
+            } else if (wrong(n)) {
                 say("this name is not declared: ");
                 say_name(name);
                 put('\n');
@@ -453,7 +455,9 @@ void type_place(i64 in 0..NODES n) {
                 }
             }
             if (found == 0) {
-                if (wrong(second)) {
+                if (spoiled[name]) {
+                    hush();
+                } else if (wrong(second)) {
                     say_type(t);
                     say(" has no ");
                     say_name(name);
@@ -495,7 +499,9 @@ void type_call(i64 in 0..NODES n) {
         ret;
     }
     if (s == 0) {
-        if (wrong(f)) {
+        if (spoiled[name]) {
+            hush();
+        } else if (wrong(f)) {
             say("this function is not declared: ");
             say_name(name);
             put('\n');
@@ -893,6 +899,8 @@ i64 in 0..TYPES read_base(i64 in 0..NODES n) {
         }
         if (name_type[name_at_node(n)] == 3) {
             not_yet(n, "Fahr's own types, such as lists");
+        } else if (spoiled[name_at_node(n)]) {
+            hush();
         } else {
             complain(n, "this type is not declared above here");
         }

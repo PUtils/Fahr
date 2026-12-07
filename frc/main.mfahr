@@ -8,7 +8,8 @@
 //   asm      compiles it, and prints nanoFahr assembly
 //   options  reads a fahr.config, and prints what it says about the file named after the command, for the first line of the commands above
 //
-// The exit code is 0 if all is well, and 1 if the program has an error.
+// The exit code is 0 if all is well, and 1 if the program has an error. After an error frc goes on, from the next statement, so that it tells
+// all of them at once.
 
 // Reads all the input into src, then takes the first two lines out of it. Gives the command's first letter.
 u8 read_input() {
@@ -77,30 +78,36 @@ i64 main() {
         if (c_bits) { swap_bits(); }
         mark_types();
         if (ends_with(".ifahr")) {
-            parse(START_INTERFACE);
+            parse_all(START_INTERFACE);
         } else if (ends_with("fahr.config")) {
-            parse(START_CONFIG);
+            parse_all(START_CONFIG);
         } else {
-            parse(START_PROGRAM);
+            parse_all(START_PROGRAM);
         }
     }
     if (not failed) {
         i64 in 0..NODES root = build();
-        if (command == 'o' and not failed) { write_options(root); }
-        if (command == 't' and not failed) { dump(root); }
+        if (command == 'o' and errors == 0) { write_options(root); }
+        // A check of fahr.config checks its options as they are read for a file, and prints nothing else.
+        if (command == 'c' and errors == 0 and ends_with("fahr.config")) {
+            mute = true;
+            write_options(root);
+            mute = false;
+        }
+        if (command == 't' and errors == 0) { dump(root); }
         if ((command == 'c' or command == 'h' or command == 'a' or command == 'p') and not failed) {
             make_types();
             if (is_rule(root, R_PROGRAM)) {
                 check_program(root);
                 if (not failed) { prove_program(); }
             }
-            if (command == 'h' and not failed) { hol_program(); }
-            if (command == 'p' and not failed) { write_proofs(); }
-            if (command == 'a' and not failed) { write_program(root); }
+            if (command == 'h' and errors == 0) { hol_program(); }
+            if (command == 'p' and errors == 0) { write_proofs(); }
+            if (command == 'a' and errors == 0) { write_program(root); }
         }
     }
     if (held) { write_held(); }
     flush();
-    if (failed) { ret 1; }
+    if (failed or errors > 0) { ret 1; }
     ret 0;
 }

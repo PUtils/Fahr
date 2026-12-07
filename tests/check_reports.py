@@ -262,6 +262,11 @@ PICKS = [
     ("open.fahr", "ngc void main() {\n    panic u8 c = \"ab;\n}\n", 1, "ngc void main() {\n    panic u8 c = \"ab\";\n}\n", "1. close it at the end of the line (frc then says:"),
 ]
 
+SYNTAX = """syntax.fahr:3:5: error: expected ; here, not if
+syntax.fahr:4:20: error: expected err here, not }
+syntax.fahr:8:25: error: expected ) here, not ;
+"""
+
 # Several errors in one run: the error is blanked out and frc is asked again, and what only follows from it is not said.
 MANY = """many.fahr:3:5: error: this name is not declared: cuont
 many.fahr:5:7: error: this is outside the array, whose length is 3
@@ -349,6 +354,28 @@ def check_launcher(bad):
         same("--first", launch(d, "check", "--concise", "--first", "many.fahr"), (1, MANY.splitlines(True)[2], ""))
         status, out, err = launch(d, "check", "many.fahr")
         same("several errors, long", (status, out.count("has an error!"), out.splitlines()[-1]), (1, 6, "many.fahr has 6 errors"))
+        write("proofs.fahr", "ngc i64 in 0..10 g(panic i64 x)\n    ensures ret < 10\n{\n    panic u8[3] q = 0;\n    q[3] = 1;\n    ret 5;\n}\n\n"
+              "ngc void main() {\n    panic u8[3] a = 0;\n    a[3] = 1;\n    a[4] = 2;\n    panic u8[10] b = 0;\n    b[g(1)] = 1;\n}\n")
+        same("several errors in proofs", launch(d, "check", "--concise", "proofs.fahr"), (1, "".join(
+            f"proofs.fahr:{n}:7: error: this is outside the array, whose length is 3\n" for n in (5, 11, 12)), ""))
+        write("syntax.fahr", "ngc void main() {\n    panic i64 a = 1\n    if (a == 1) a = 2;\n    whlie (true) { }\n}\n\nngc void h() {\n    panic i64 z = (1 + 2;\n}\n")
+        same("several mistakes in how a file is written", launch(d, "check", "--concise", "syntax.fahr"), (1, SYNTAX, ""))
+
+        # A whole project: from a folder below the one with fahr.config, with no file named.
+        write("w/fahr.config", "report long;\n")
+        write("w/many.fahr", read("many.fahr"))
+        write("w/sub/syntax.fahr", read("syntax.fahr"))
+        write("w/sub/ok.fahr", "ngc void main() { }\n")
+        write("w/.hidden/bad.fahr", "ngc ngc void main() { }\n")
+        write("w/build/bad.fahr", "ngc ngc void main() { }\n")
+        status, out, err = launch(os.path.join(d, "w", "sub"), "check", "--concise")
+        want = "".join("../" + line + "\n" for line in MANY.splitlines()) + SYNTAX.replace("syntax.fahr", "../sub/syntax.fahr")
+        same("frc check on a project", (status, out, err), (1, want, ""))
+        status, out, err = launch(d, "check", "w")
+        same("frc check FOLDER, long", (status, out.splitlines()[-1]), (1, "the project has 9 errors, in 2 of its 3 files"))
+        write("w/fahr.config", "report long;\nreport long;\n")
+        status, out, err = launch(os.path.join(d, "w"), "check", "--concise")
+        same("a project whose fahr.config has an error", (status, out.count(": error: "), "many.fahr" in out), (1, 1, False))
         write("mode.fahr", "ngc void main() {\n    i64 x = 3;\n}\n")
         same("a choice that is not there", launch(d, "fix", "mode.fahr", "--pick", "9"), (2, "", "frc fix: there is no choice 9: there are 5\n"))
         same("--pick 0", launch(d, "fix", "mode.fahr", "--pick", "0")[0], 2)

@@ -156,6 +156,7 @@ bool known_mistake(i64 in 0..TOKENS t, i64 in 0..KINDS kind, bool a_rule, i64 in
 // Nothing fits token t. Either one kind of token was expected there, or a rule.
 void not_expected(i64 in 0..TOKENS t, i64 in 0..KINDS kind, i64 in 0..RULES rule, bool a_rule) {
     i64 in 0..SRC1 use = tok_use[t];
+    err_tok = t;
     if (t >= tokens) { use = len; }
     if (known_mistake(t, kind, a_rule, use)) { ret; }
     if (not error_at(use)) { ret; }
@@ -212,6 +213,7 @@ void parse(i64 in 0..CODE start) {
     i64 in 0..RULES far_rule = 0;
     bool far_is_rule = false;
     logged = 0;
+    err_tok = 0;
     tok_kind[tokens] = K_END;
     tok_word[tokens] = K_END;
     while (not failed) {
@@ -311,6 +313,123 @@ void parse(i64 in 0..CODE start) {
             logged = choice_log[choices];
         }
     }
+}
+
+// Reads all the tokens, and after a mistake, takes the statement it is in out, and reads them again, until there is none.
+void parse_all(i64 in 0..CODE start) {
+    for (i64 i = 0; i < 1000; i++) {
+        parse(start);
+        if (not failed or not cut_statement()) { ret; }
+    }
+}
+
+bool opens(i64 in 0..KINDS k) { ret k == K_LPAREN or k == K_LBRACKET; }
+bool closes(i64 in 0..KINDS k) { ret k == K_RPAREN or k == K_RBRACKET; }
+
+// After a mistake at token err_tok, the statement it is in is taken out of the tokens: back to the ; { or } before it, and on to the ; after
+// it, or the } of a block that it opens. What is in parentheses or brackets around the mistake is part of it. Its names are spoiled, so that
+// a name it declares is not then said not to be. Gives false where nothing can be taken out, as at the end of the file.
+bool cut_statement() {
+    i64 in 0..TOKENS t = err_tok;
+    if (t < 1 or t >= tokens or errors >= 1000) { ret false; }
+    i64 in 0..TOKENS b = 1;
+    i64 in 0..TOKENS e = 0;
+    // Where the mistake is at the } of a block that has just opened, as in whlie (true) { }, the statement is the one the { is in.
+    for (i64 round = 0; round < 2; round++) {
+        b = 1;
+        e = 0;
+        i64 in 0..TOKENS depth = 0;
+        i64 in 0..TOKENS open = 0;
+        for (i64 j = 1; j < TOKENS; j++) {
+            i64 i = t - j;
+            if (i < 1) { break; }
+            if (i < TOKENS) {
+                i64 in 0..KINDS k = tok_kind[i];
+                if (closes(k)) {
+                    if (depth < TOKENS - 1) { depth = depth + 1; }
+                } else if (opens(k)) {
+                    if (depth > 0) { depth = depth - 1; } else if (open < TOKENS - 1) { open = open + 1; }
+                } else if (depth == 0 and (k == K_SEMI or k == K_LBRACE or k == K_RBRACE)) {
+                    if (i + 1 < TOKENS) { b = i + 1; }
+                    break;
+                }
+            }
+        }
+        depth = open;
+        i64 in 0..TOKENS brace = 0;
+        e = t;
+        if (tokens >= 1) { e = tokens - 1; }
+        for (i64 i = 1; i < TOKENS; i++) {
+            if (i >= tokens) { break; }
+            if (i >= t) {
+                i64 in 0..KINDS k = tok_kind[i];
+                if (opens(k)) {
+                    if (depth < TOKENS - 1) { depth = depth + 1; }
+                } else if (closes(k)) {
+                    if (depth > 0) {
+                        depth = depth - 1;
+                    } else if (i > t) {
+                        e = i - 1;
+                        break;
+                    }
+                } else if (k == K_LBRACE) {
+                    if (brace < TOKENS - 1) { brace = brace + 1; }
+                } else if (k == K_RBRACE) {
+                    if (brace > 0) {
+                        brace = brace - 1;
+                        if (brace == 0 and depth == 0) {
+                            e = i;
+                            break;
+                        }
+                    } else {
+                        // The } of the block the statement is in
+                        e = i - 1;
+                        break;
+                    }
+                } else if (k == K_SEMI and depth == 0 and brace == 0) {
+                    e = i;
+                    break;
+                }
+            }
+        }
+        if (e >= b) { break; }
+        i64 before = b - 1;
+        if (before < 1 or round > 0) { ret false; }
+        if (before in 0..TOKENS) {
+            if (tok_kind[before] != K_LBRACE) { ret false; }
+            t = before;
+        }
+    }
+    // A ; right after a block that ends it goes with it, as in a = f() else { ret; };
+    i64 f = e + 1;
+    if (f < tokens) {
+        if (f in 0..TOKENS) {
+            if (tok_kind[e] == K_RBRACE and tok_kind[f] == K_SEMI) { e = f; }
+        }
+    }
+    if (e < b) { ret false; }
+    for (i64 i = 1; i < TOKENS; i++) {
+        if (i > e) { break; }
+        if (i >= b and tok_kind[i] == K_NAME) { spoiled[tok_name[i]] = true; }
+    }
+    i64 count = e - b + 1;
+    for (i64 i = 1; i < TOKENS; i++) {
+        i64 from = i + count;
+        if (from > tokens) { break; }
+        if (i >= b and from in 0..TOKENS) {
+            tok_kind[i] = tok_kind[from];
+            tok_word[i] = tok_word[from];
+            tok_name[i] = tok_name[from];
+            tok_at[i] = tok_at[from];
+            tok_end[i] = tok_end[from];
+            tok_use[i] = tok_use[from];
+            tok_joined[i] = tok_joined[from];
+            tok_place[i] = tok_place[from];
+        }
+    }
+    i64 left = tokens - count;
+    if (left in 1..TOKENS) { tokens = left; }
+    ret go_on();
 }
 
 // ---- The tree ----

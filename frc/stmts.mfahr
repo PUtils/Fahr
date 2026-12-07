@@ -384,6 +384,17 @@ void check_jump(i64 in 0..NODES n) {
     complain(n, "this is not inside a loop");
 }
 
+// After an error in part n: the names in it are spoiled, and frc goes on after it. Gives false where it cannot go on.
+bool set_aside(i64 in 0..NODES n) {
+    if (n == 0) { ret false; }
+    i64 in 0..NODES end = node_end[n];
+    for (i64 k = n; k < NODES; k++) {
+        if (k >= end) { break; }
+        if (sort_of(k) == K_NAME) { spoiled[name_at_node(k)] = true; }
+    }
+    ret go_on();
+}
+
 // The statement at n. Gives the statement to go on with, and opens what is inside this one.
 i64 in 0..NODES check_statement(i64 in 0..NODES n) {
     i64 in 0..NODES after = node_next[n];
@@ -553,13 +564,22 @@ void check_body(i64 in 0..SYMS s) {
     i64 in 0..NODES c = node_child[h];
     for (i64 i = 0; i < NODES; i++) {
         if (c == 0 or failed) { break; }
-        if (is_rule(c, R_CONTRACT) and sort_of(node_child[c]) != K_DECREASES) { read_clause(c); }
+        if (is_rule(c, R_CONTRACT) and sort_of(node_child[c]) != K_DECREASES) {
+            read_clause(c);
+            if (failed) {
+                sym_broken[s] = true;
+                if (not set_aside(c)) { ret; }
+            }
+        }
         c = node_next[c];
     }
     i64 in 0..NODES m = sym_measure[s];
     if (m != 0 and not failed) {
         type_expression(m);
-        if (failed) { ret; }
+        if (failed) {
+            sym_broken[s] = true;
+            if (not set_aside(m)) { ret; }
+        }
         if (is_int(m)) {
             if (node_type[m] == t_number) { send(m, t_i64); } else { send(m, without_range(node_type[m])); }
         }
@@ -576,7 +596,14 @@ void check_body(i64 in 0..SYMS s) {
             n = open_after[deep];
             if (deep >= 1) { deep = deep - 1; }
         } else {
+            // After an error, the next statement: or the one inside this, where it has opened a block.
+            i64 in 0..NODES was = n;
             n = check_statement(n);
+            if (failed) {
+                sym_broken[s] = true;
+                if (not set_aside(was)) { break; }
+                if (n == 0) { n = node_next[was]; }
+            }
         }
     }
     sym_last[s] = syms;
@@ -598,12 +625,27 @@ void check_program(i64 in 0..NODES root) {
         } else {
             not_yet(n, "only structs, globals, hosts and functions");
         }
+        if (failed) {
+            for (i64 s = 1; s < SYMS; s++) {
+                if (s > syms) { break; }
+                if (sym_node[s] == n) { sym_broken[s] = true; }
+            }
+            if (not set_aside(n)) { ret; }
+        }
         n = node_next[n];
     }
     i64 in 0..SYMS declared = syms;
     if (syms < SYMS - 1) { globals_end = syms + 1; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s > declared or failed) { ret; }
-        if (sym_kind[s] == S_FUNCTION) { check_body(s); }
+        if (sym_kind[s] == S_FUNCTION and not sym_broken[s]) {
+            i64 in 0..SYMS mark = syms;
+            check_body(s);
+            if (failed) {
+                sym_broken[s] = true;
+                leave_scope(mark);
+                if (not go_on()) { ret; }
+            }
+        }
     }
 }
