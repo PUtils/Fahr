@@ -351,27 +351,45 @@ i64 in 0..MEM bytes_of(i64 in 0..TYPES type) {
 }
 
 // A struct's fields are in the order they are written, each where its size says it can be. A struct only has those declared before it.
+// An enum has its tag first, then the payload of any of its cases, where the most aligned of them can be.
 void lay_out_structs() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms or failed) { ret; }
-        if (sym_kind[s] == S_STRUCT) {
-            i64 in 0..MEM at = 0;
-            i64 in 0..MEM most = 1;
-            i64 in 0..PARTS from = sym_first[s];
-            for (i64 p = 0; p < PARTS; p++) {
-                if (p >= from) {
-                    if (p - from >= sym_count[s]) { break; }
-                    i64 in 0..MEM a = align_of(part_type[p]);
-                    if (a > most) { most = a; }
-                    at = round_up(at, a);
-                    part_at[p] = at;
-                    at = plus(at, bytes_of(part_type[p]));
-                }
+        if (sym_kind[s] == S_STRUCT) { lay_out(s); }
+        if (sym_kind[s] == S_ENUM) {
+            i64 in 0..MEM tag = int_size(ty_int[sym_tag_type[s]]);
+            i64 in 0..MEM most = tag;
+            i64 in 0..MEM size = 0;
+            for (i64 c = s + 1; c < SYMS; c++) {
+                if (c > syms or sym_enum[c] != s) { break; }
+                lay_out(c);
+                if (sym_align[c] > most) { most = sym_align[c]; }
+                if (sym_size[c] > size) { size = sym_size[c]; }
             }
-            sym_size[s] = round_up(at, most);
+            sym_payload[s] = round_up(tag, most);
+            if (size == 0) { sym_payload[s] = tag; }
+            sym_size[s] = round_up(plus(sym_payload[s], size), most);
             sym_align[s] = most;
         }
     }
+}
+
+void lay_out(i64 in 0..SYMS s) {
+    i64 in 0..MEM at = 0;
+    i64 in 0..MEM most = 1;
+    i64 in 0..PARTS from = sym_first[s];
+    for (i64 p = 0; p < PARTS; p++) {
+        if (p >= from) {
+            if (p - from >= sym_count[s]) { break; }
+            i64 in 0..MEM a = align_of(part_type[p]);
+            if (a > most) { most = a; }
+            at = round_up(at, a);
+            part_at[p] = at;
+            at = plus(at, bytes_of(part_type[p]));
+        }
+    }
+    sym_size[s] = round_up(at, most);
+    sym_align[s] = most;
 }
 
 // A struct, an array, or an integer of more than a word: in a register it is its address.

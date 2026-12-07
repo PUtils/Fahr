@@ -1,0 +1,45 @@
+host void print(read str text) = 1;
+enum Shape { circle(panic i64 in 0..1000 r), rect(panic i64 in 0..1000 w, panic i64 in 0..1000 h), empty }
+enum Found { some(Shape), none }
+ngc Shape make(panic i64 in 0..3 k) {
+    if (k == 0) { ret circle(5); }
+    if (k == 1) { ret Shape.rect(2, 3); }
+    ret empty;
+}
+ngc panic i64 area(read Shape s) {
+    match (s) {
+        circle c if (c.r > 10) => { ret 1000; }
+        circle c => { ret 3 * c.r * c.r; }
+        Shape.rect q => { ret q.w * q.h; }
+        empty => { ret 0; }
+    }
+}
+ngc panic i64 look(read Found f) {
+    ret match (f) {
+        some(circle c) => c.r,
+        some(rect q) => q.w + q.h,
+        some(empty) => -1,
+        none => -2,
+    };
+}
+ngc void main() {
+    Shape s = make(1);
+    Shape big = circle(20);
+    Shape a = make(0);
+    Shape e = make(2);
+    print(`${area(a)} ${area(s)} ${area(e)} ${area(big)}\n`);
+    Found f = some(circle(7));
+    Found g = none;
+    Found h = some(Shape.rect(4, 5));
+    Found k = some(empty);
+    print(`${look(f)} ${look(g)} ${look(h)} ${look(k)}\n`);
+    panic i64 n = 0;
+    for (panic i64 i = 0; i < 3; i++) {
+        match (make(i)) {
+            circle c => { n = n + c.r; }
+            rect q => { n = n + 100 * q.w; }
+            empty => { n = n + 1000; }
+        }
+    }
+    print(`${n}\n`);
+}

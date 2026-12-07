@@ -55,7 +55,7 @@ void forget_globals() {
 
 bool is_call(i64 in 0..NODES n) {
     if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret false; }
-    ret sort_of(node_child[n]) == K_NAME and node_meth[n] == 0;
+    ret sort_of(node_child[n]) == K_NAME and node_meth[n] == 0 and node_case[n] == 0;
 }
 
 // The variables a call's edit parameters can write.
@@ -410,7 +410,7 @@ i64 in 0..KINDS opposite(i64 in 0..KINDS o) {
 
 bool is_variable(i64 in 0..NODES n) {
     i64 in 0..KINDS k = sort_of(n);
-    ret k == K_NAME or (k == K_RET or k == K_RETURN) and node_sym[n] != 0;
+    ret k == K_NAME and node_case[n] == 0 or (k == K_RET or k == K_RETURN) and node_sym[n] != 0;
 }
 
 // A clause that holds never works with Undefined, so what it compares is a number.
@@ -593,6 +593,16 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     }
     if (is_keep(n)) {
         visit(first_of(node_next[first]), t_str, waiting);
+        ret;
+    }
+    if (node_case[n] != 0) {
+        // The values a case is made of
+        i64 in 0..NODES a = first_argument(n);
+        for (i64 i = 0; i < NODES; i++) {
+            if (a == 0) { ret; }
+            visit(a, on_the_way(node_want[a]), waiting);
+            a = next_argument(a);
+        }
         ret;
     }
     if (is_call(n)) {
@@ -1016,7 +1026,39 @@ void prove_choice(i64 in 0..NODES n, i64 in 0..TYPES dest) {
 
 // A value given whole, which can be a switch that gives a value.
 void prove_given(i64 in 0..NODES n, i64 in 0..TYPES dest) {
-    if (is_rule(n, R_SWITCH_VALUE)) { prove_choice(n, dest); } else { prove(n, dest); }
+    if (is_rule(n, R_SWITCH_VALUE)) {
+        prove_choice(n, dest);
+    } else if (is_rule(n, R_MATCH_VALUE)) {
+        prove_match(n, dest);
+    } else {
+        prove(n, dest);
+    }
+}
+
+// A match that gives a value: each arm from what is known before it, with its names and its guard.
+void prove_match(i64 in 0..NODES n, i64 in 0..TYPES dest) {
+    prove(kid(n, 2), node_over[n]);
+    bool known = true;
+    bool past = false;
+    i64 in LOW..HIGH from = HIGH - 1;
+    i64 in LOW..HIGH to = LOW;
+    i64 in 0..NODES a = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or failed) { break; }
+        i64 in 0..TRAIL mark = trail;
+        follow_arm(a);
+        prove(arm_body(a), dest);
+        if (not v_known) { known = false; }
+        if (v_out) { past = true; }
+        if (v_from < from) { from = v_from; }
+        if (v_to > to) { to = v_to; }
+        go_back(mark);
+        a = next_value_arm(a);
+    }
+    v_known = known;
+    v_out = past;
+    v_from = from;
+    v_to = to;
 }
 
 void prove(i64 in 0..NODES root, i64 in 0..TYPES dest) {

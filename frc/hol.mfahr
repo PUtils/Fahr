@@ -1196,6 +1196,7 @@ void hol_program() {
     i64 in 0..SYMS declared = syms;
     for (i64 s = 1; s < SYMS; s++) {
         if (s > declared or failed) { break; }
+        if (sym_kind[s] == S_ENUM) { not_yet(sym_node[s], "enums, in HOL4's form"); }
         if (sym_kind[s] == S_STRUCT) {
             say("Overload struct_");
             say_value(s);

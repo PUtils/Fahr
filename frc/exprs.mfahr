@@ -41,9 +41,11 @@ void visit_kids(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         ret;
     }
     bool call = (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and sort_of(k) == K_NAME;
+    // In E.name(values), the name is not a value.
+    bool full = is_rule(n, R_PRIMARY) and sort_of(k) == K_TYPENAME;
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0) { ret; }
-        if (starts_value(k) and not (call and i == 0)) { to_visit(k, waiting); }
+        if (starts_value(k) and not (call and i == 0) and not (full and i == 2)) { to_visit(k, waiting); }
         k = node_next[k];
     }
 }
@@ -228,6 +230,12 @@ void type_token(i64 in 0..NODES n) {
         i64 in 0..NAMES name = name_at_node(n);
         i64 in 0..SYMS s = name_sym[name];
         if (s == 0) {
+            i64 in 0..SYMS c = find_case(n);
+            if (failed) { ret; }
+            if (c != 0) {
+                made_case(n, n, c, 0);
+                ret;
+            }
             if (wrong(n)) {
                 say("this name is not declared: ");
                 say_name(name);
@@ -592,6 +600,8 @@ void type_with(i64 in 0..NODES n) {
 // The first argument of a call, and the one after another.
 i64 in 0..NODES first_argument(i64 in 0..NODES call) {
     i64 in 0..NODES args = node_next[node_child[call]];
+    if (sort_of(node_child[call]) == K_TYPENAME) { args = kid(call, 3); }
+    if (args == 0) { ret 0; }
     i64 in 0..NODES a = node_next[node_child[args]];
     if (sort_of(a) == K_RPAREN) { ret 0; }
     ret a;
@@ -603,6 +613,36 @@ i64 in 0..NODES next_argument(i64 in 0..NODES a) {
     ret 0;
 }
 
+// A value of an enum made of case c, at n, whose name is at at. args are its values, or 0.
+void made_case(i64 in 0..NODES n, i64 in 0..NODES at, i64 in 0..SYMS c, i64 in 0..NODES args) {
+    i64 in 0..PARTS count = 0;
+    i64 in 0..NODES a = 0;
+    if (args != 0) {
+        a = node_next[node_child[args]];
+        if (sort_of(a) == K_RPAREN) { a = 0; }
+    }
+    for (i64 i = 0; i < PARTS; i++) {
+        if (a == 0) { break; }
+        if (is_rule(a, R_ARG)) { not_yet(a, "an argument with a name"); }
+        if (count < PARTS - 1) { count = count + 1; }
+        a = next_argument(a);
+    }
+    if (count != sym_count[c] or args == 0 and sym_count[c] != 0) {
+        if (wrong(at)) {
+            say_name(sym_name[c]);
+            say(" has ");
+            say_value(sym_count[c]);
+            if (sym_count[c] == 1) { say(" value, and is given "); } else { say(" values, and is given "); }
+            say_value(count);
+            put('\n');
+        }
+        ret;
+    }
+    node_case[n] = c;
+    node_sym[n] = c;
+    node_type[n] = sym_type[sym_enum[c]];
+}
+
 void type_call(i64 in 0..NODES n) {
     if (type_keep(n)) { ret; }
     i64 in 0..NODES f = node_child[n];
@@ -612,6 +652,14 @@ void type_call(i64 in 0..NODES n) {
     if (sort_of(f) != K_NAME or not is_rule(args, R_CALL_ARGS) or node_next[args] != 0) {
         not_yet(n, "methods, and calling a value");
         ret;
+    }
+    if (s == 0) {
+        i64 in 0..SYMS c = find_case(f);
+        if (failed) { ret; }
+        if (c != 0) {
+            made_case(n, f, c, args);
+            ret;
+        }
     }
     if (s == 0) {
         if (wrong(f)) {
@@ -668,6 +716,18 @@ void type_part(i64 in 0..NODES n) {
             type_unary(n);
         } else if (sort_of(first) == K_NAME) {
             type_call(n);
+        } else if (sort_of(first) == K_TYPENAME and sort_of(node_next[first]) == K_DOT) {
+            // E.case, or E.case(values)
+            i64 in 0..SYMS e = name_sym[name_at_node(first)];
+            i64 in 0..NODES name = kid(n, 2);
+            i64 in 0..SYMS c = 0;
+            if (e != 0 and sym_kind[e] == S_ENUM) {
+                c = case_in(e, name_at_node(name));
+                if (c == 0) { complain(name, "this enum has no case of this name"); }
+            } else {
+                not_yet(n, "this after a type's name");
+            }
+            if (c != 0) { made_case(n, name, c, node_next[name]); }
         } else {
             not_yet(n, "lists, maps, alloc and the like");
         }
@@ -929,7 +989,7 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
     i64 in 0..TYPES t = w;
     if (node_rule[n] == 0) { ret; }
     if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX)) { ret; }
-    if ((is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and sort_of(k) == K_NAME) {
+    if ((is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and (sort_of(k) == K_NAME or node_case[n] != 0)) {
         want_arguments(n);
         ret;
     }
@@ -1100,7 +1160,7 @@ i64 in 0..TYPES read_base(i64 in 0..NODES n) {
     if (k == K_TYPENAME) {
         i64 in 0..SYMS s = name_sym[name_at_node(n)];
         if (s != 0) {
-            if (sym_kind[s] == S_STRUCT) { ret make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, s); }
+            if (sym_kind[s] == S_STRUCT or sym_kind[s] == S_ENUM) { ret make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, s); }
         }
         if (name_type[name_at_node(n)] == 3) {
             not_yet(n, "Fahr's own types, such as lists");

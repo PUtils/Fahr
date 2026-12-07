@@ -84,6 +84,7 @@
 @S_STRUCT (4)
 @S_LOCAL (5)
 @S_LOOP (6)
+@S_ENUM (7)         // an enum, whose cases are the symbols after it: each a struct of its payload, with sym_enum set
 
 // How a parameter is passed
 @P_COPY (0)
@@ -370,7 +371,15 @@ global {
     i64 in 0..STR_MOST1[SYMS] sym_incap;  // how long a str parameter can be when the function is called                     // put_by found that the code puts something in the str                     // the text of a template that was read last goes on to a value
     bool[SYMS] sym_each;                // what a for ... in is at, in turn
     bool[SYMS] sym_each_edit;           // that, for an element that is edited in its array
-    i64 in 0..MEM got_end;              // the label of a switch's end, from try_arms
+    i64 in 0..MEM got_end;
+    i64 in 0..SYMS[SYMS] sym_enum;      // a case's enum
+    i64 in 0..SYMS[SYMS] sym_tag;       // a case's number in its enum, from 0, or how many cases an enum has
+    i64 in LOW..HIGH[SYMS] sym_number;  // the number a plain case is given with =, for as
+    bool[SYMS] sym_numbered;
+    i64 in 0..TYPES[SYMS] sym_tag_type; // the integer an enum's tag is kept in
+    i64 in 0..MEM[SYMS] sym_payload;    // where an enum's payload starts, after the tag
+    i64 in 0..SYMS[NODES] node_case;    // the case a value is made of, or an arm is for
+    i64 in 0..TYPES want_type;          // the type the value being checked goes to, which says which enum a short case is of              // the label of a switch's end, from try_arms
     i64 in 0..MEM[DEEP] open_each;      // where a for ... in keeps what it walks, its length, and how far it is
     i64 in 0..DEEP[SYMS] sym_temps;     // the most values a function keeps at a time
     i64 in 0..MEM[SYMS] sym_need;       // what a function and all it calls need on the stack
