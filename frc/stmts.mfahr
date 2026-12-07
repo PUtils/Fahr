@@ -5,6 +5,7 @@
 @W_LOOP (2)         // the same, and break and continue are for it
 @W_SWITCH (3)       // a switch's cases, and break switch is for it
 @W_CASE (4)         // a case's body, which can end with fallthrough
+@W_MATCH (5)        // a match's arms
 
 // Whether = 0 can clear this type: a range inside it has to have 0 in it.
 bool clears(i64 in 0..TYPES type) {
@@ -64,6 +65,141 @@ void read_struct(i64 in 0..NODES n) {
         k = node_next[node_next[k]];
     }
     name_sym[sym_name[s]] = s;
+}
+
+// enum E { a, b(T x, U y), c = 4 }. Each case is a symbol after E's, which is a struct of its payload, and is not a name of its own.
+void read_enum(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_next[node_child[n]];
+    i64 in 0..SYMS e = declare(k, S_ENUM, 0, n);
+    if (e == 0) { ret; }
+    sym_type[e] = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, e);
+    sym_clear[e] = false;
+    k = node_next[k];
+    i64 in 0..TYPES tag = 0;
+    if (is_rule(k, R_TYPE_PARAMS)) {
+        not_yet(k, "generic enums");
+        ret;
+    }
+    if (sort_of(k) == K_COLON) {
+        i64 in 0..14 width = 0;
+        k = node_next[k];
+        if (not which_int(k, width)) { ret; }
+        if (width > 7) {
+            complain(k, "a tag is an integer of 8 to 64 bits");
+            ret;
+        }
+        tag = int_type(width, M_MODULO);
+        k = node_next[k];
+    }
+    k = node_next[k];
+    i64 in 0..SYMS count = 0;
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or failed or sort_of(k) == K_RBRACE) { break; }
+        if (sort_of(k) != K_COMMA) {
+            i64 in 0..NODES name = k;
+            if (is_rule(k, R_CASE)) { name = node_child[k]; }
+            for (i64 c = e + 1; c < SYMS; c++) {
+                if (c > syms) { break; }
+                if (sym_name[c] == name_at_node(name)) { complain(name, "this enum has a case of this name already"); }
+            }
+            if (syms >= SYMS - 1) {
+                too_big("too many names declared");
+                ret;
+            }
+            syms = syms + 1;
+            i64 in 0..SYMS c = syms;
+            sym_kind[c] = S_STRUCT;
+            sym_name[c] = name_at_node(name);
+            sym_node[c] = k;
+            sym_enum[c] = e;
+            sym_tag[c] = count;
+            sym_first[c] = parts;
+            sym_count[c] = 0;
+            sym_clear[c] = false;
+            sym_numbered[c] = false;
+            if (count < SYMS - 1) { count = count + 1; }
+            i64 in 0..NODES p = node_next[name];
+            if (sort_of(p) == K_EQUALS) {
+                p = node_next[p];
+                bool minus = sort_of(p) == K_MINUS;
+                if (minus) { p = node_next[p]; }
+                i64 in LOW..HIGH v = constant(p);
+                if (minus and v > LOW) { v = 0 - v; }
+                sym_number[c] = v;
+                sym_numbered[c] = true;
+            } else if (sort_of(p) == K_LPAREN) {
+                p = node_next[p];
+                for (i64 j = 0; j < NODES; j++) {
+                    if (p == 0 or failed or sort_of(p) == K_RPAREN) { break; }
+                    i64 in 0..TYPES t = read_type(p, false);
+                    if (failed or no_value(p, t)) { ret; }
+                    if (is_text(t) or ty_form[t] == F_ARRAY and is_text(ty_elem[t])) {
+                        not_yet(p, "a str in an enum's case");
+                        ret;
+                    }
+                    i64 in 0..NODES q = node_next[p];
+                    if (sort_of(q) == K_NAME) {
+                        add_part(c, q, t, P_COPY);
+                        q = node_next[q];
+                    } else {
+                        // A field with no name is value.
+                        add_part(c, p, t, P_COPY);
+                        if (parts > 0) { part_name[parts - 1] = name_of("value", 0, 5); }
+                        if (sym_count[c] > 1) { complain(p, "only one field of a case can be left without a name, and it is value"); }
+                    }
+                    if (has_range(t)) { sym_ranged[e] = true; }
+                    p = node_next[q];
+                }
+            }
+        }
+        k = node_next[k];
+    }
+    sym_tag[e] = count;
+    if (tag == 0) {
+        tag = int_type(4, M_MODULO);
+        if (count > 256) { tag = int_type(5, M_MODULO); }
+    }
+    if (count > highest(tag)) { complain(n, "this enum has more cases than its tag can count"); }
+    sym_tag_type[e] = tag;
+}
+
+// The enum of type t, or 0.
+i64 in 0..SYMS enum_of(i64 in 0..TYPES t) {
+    if (ty_form[t] != F_STRUCT) { ret 0; }
+    i64 in 0..SYMS s = ty_struct[t];
+    if (sym_kind[s] == S_ENUM) { ret s; }
+    ret 0;
+}
+
+// The case of enum e named name, or 0.
+i64 in 0..SYMS case_in(i64 in 0..SYMS e, i64 in 0..NAMES name) {
+    for (i64 c = e + 1; c < SYMS; c++) {
+        if (c > syms or sym_enum[c] != e) { ret 0; }
+        if (sym_name[c] == name) { ret c; }
+    }
+    ret 0;
+}
+
+// The case a name alone is: of the enum the value goes to, or of the one enum that has it. 0 if there is none, and an error if it could be of more than one.
+i64 in 0..SYMS find_case(i64 in 0..NODES n) {
+    i64 in 0..NAMES name = name_at_node(n);
+    i64 in 0..SYMS e = enum_of(want_type);
+    if (e != 0) {
+        i64 in 0..SYMS c = case_in(e, name);
+        if (c != 0) { ret c; }
+    }
+    i64 in 0..SYMS found = 0;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end and globals_end != 0 or s > syms) { break; }
+        if (sym_enum[s] != 0 and sym_name[s] == name) {
+            if (found != 0) {
+                complain(n, "more than one enum has a case of this name: write which, as E.name");
+                ret 0;
+            }
+            found = s;
+        }
+    }
+    ret found;
 }
 
 void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
@@ -237,7 +373,9 @@ void open_up(i64 in 0..NODES after, u8 what, i64 in 0..SYMS mark) {
 }
 
 void check_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    want_type = t;
     type_expression(n);
+    want_type = 0;
     send(n, t);
     goes_to = 0;
     if (not failed and node_type[n] == t_number and not clears(t) and (ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT)) {
@@ -497,6 +635,10 @@ i64 in 0..TYPES switch_type(i64 in 0..NODES n) {
 
 // A value given whole, to a variable or by ret: a switch that gives a value, or any other.
 void check_given(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (is_rule(n, R_MATCH_VALUE)) {
+        check_match_value(n, t);
+        ret;
+    }
     if (not is_rule(n, R_SWITCH_VALUE)) {
         check_value(n, t);
         ret;
@@ -565,6 +707,204 @@ i64 in 0..NODES after_case(i64 in 0..NODES c) {
 }
 
 bool is_case(i64 in 0..NODES n) { ret is_rule(n, R_SWITCH_CASE) or sort_of(n) == K_DEFAULT or sort_of(n) == K_ELSE; }
+
+// ---- match ----
+
+// An arm is a case and a name, as circle c, maybe with a case inside, as some(circle c), and a guard: if (...). Then => and its block or value.
+i64 in 0..NODES arm_of(i64 in 0..NODES a) {
+    if (is_rule(a, R_ARM_HEAD)) { ret node_child[a]; }
+    ret a;
+}
+
+i64 in 0..NODES arm_guard(i64 in 0..NODES a) {
+    if (is_rule(a, R_ARM_HEAD)) { ret kid(a, 3); }
+    ret 0;
+}
+
+i64 in 0..NODES arm_case_name(i64 in 0..NODES arm) {
+    if (not is_rule(arm, R_ARM)) { ret arm; }
+    if (sort_of(node_child[arm]) == K_TYPENAME) { ret kid(arm, 2); }
+    ret node_child[arm];
+}
+
+i64 in 0..NODES arm_binding(i64 in 0..NODES arm) {
+    if (not is_rule(arm, R_ARM)) { ret 0; }
+    i64 in 0..NODES k = node_next[arm_case_name(arm)];
+    if (sort_of(k) == K_NAME) { ret k; }
+    ret 0;
+}
+
+i64 in 0..NODES arm_inner(i64 in 0..NODES arm) {
+    if (not is_rule(arm, R_ARM)) { ret 0; }
+    i64 in 0..NODES k = node_next[arm_case_name(arm)];
+    if (sort_of(k) == K_LPAREN) { ret node_next[k]; }
+    ret 0;
+}
+
+// What comes after an arm's =>, and the arm after it in a match that gives a value, or 0.
+i64 in 0..NODES arm_body(i64 in 0..NODES a) { ret node_next[node_next[a]]; }
+
+i64 in 0..NODES next_value_arm(i64 in 0..NODES a) {
+    i64 in 0..NODES k = node_next[arm_body(a)];
+    if (sort_of(k) == K_COMMA) { k = node_next[k]; }
+    if (k == 0 or sort_of(k) == K_RBRACE) { ret 0; }
+    ret k;
+}
+
+// The enum inside case c: its only value, if that is of an enum.
+i64 in 0..SYMS inner_enum(i64 in 0..SYMS c) {
+    if (sym_count[c] != 1) { ret 0; }
+    ret enum_of(part_type[sym_first[c]]);
+}
+
+// Finds the case of arm in enum e, and the case inside it. Gives false if something is wrong.
+bool read_arm(i64 in 0..NODES first, i64 in 0..SYMS outer) {
+    i64 in 0..NODES arm = first;
+    i64 in 0..SYMS e = outer;
+    for (i64 level = 0; level < 2; level++) {
+        if (is_rule(arm, R_ARM) and sort_of(node_child[arm]) != K_TYPENAME and sort_of(node_child[arm]) != K_NAME) {
+            not_yet(arm, "a match on what type a value has");
+            ret false;
+        }
+        if (is_rule(arm, R_ARM) and sort_of(node_child[arm]) == K_TYPENAME and name_sym[name_at_node(node_child[arm])] != e) {
+            complain(node_child[arm], "this is not the enum of the value matched");
+            ret false;
+        }
+        i64 in 0..NODES name = arm_case_name(arm);
+        if (sort_of(name) != K_NAME) {
+            not_yet(arm, "this kind of arm");
+            ret false;
+        }
+        i64 in 0..SYMS c = case_in(e, name_at_node(name));
+        if (c == 0) {
+            if (wrong(name)) {
+                say_name(sym_name[e]);
+                say(" has no case ");
+                say_name(name_at_node(name));
+                put('\n');
+            }
+            ret false;
+        }
+        node_case[arm] = c;
+        if (arm_binding(arm) != 0 and sym_count[c] == 0) {
+            complain(arm_binding(arm), "this case has nothing in it to give a name to");
+            ret false;
+        }
+        i64 in 0..NODES inner = arm_inner(arm);
+        if (inner == 0) { ret true; }
+        e = inner_enum(c);
+        if (e == 0) {
+            complain(inner, "a case inside a case is for one whose only value is an enum");
+            ret false;
+        }
+        if (level == 1) {
+            not_yet(inner, "a case inside a case inside a case");
+            ret false;
+        }
+        arm = inner;
+    }
+    ret true;
+}
+
+// Whether some arm of match n, without a guard, is case c, or c with inner case ic in it, or c with anything in it when ic is 0.
+bool covered(i64 in 0..NODES n, i64 in 0..SYMS c, i64 in 0..SYMS ic, bool values) {
+    i64 in 0..NODES a = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or sort_of(a) == K_RBRACE) { ret false; }
+        i64 in 0..NODES arm = arm_of(a);
+        if (arm_guard(a) == 0 and node_case[arm] == c) {
+            i64 in 0..NODES inner = arm_inner(arm);
+            if (inner == 0) { ret true; }
+            if (ic != 0 and node_case[inner] == ic) { ret true; }
+        }
+        if (values) { a = next_value_arm(a); } else { a = node_next[arm_body(a)]; }
+    }
+    ret false;
+}
+
+// match (e) { ... } and the match that gives a value: e is an enum, each arm is one of its cases, and every case is named. Gives e's enum, or 0.
+i64 in 0..SYMS check_match(i64 in 0..NODES n, bool values) {
+    i64 in 0..NODES x = kid(n, 2);
+    type_expression(x);
+    if (failed) { ret 0; }
+    i64 in 0..TYPES t = node_type[x];
+    i64 in 0..SYMS e = enum_of(t);
+    if (e == 0) {
+        if (wrong(x)) {
+            say("a match takes an enum apart, and this is ");
+            say_type(t);
+            put('\n');
+        }
+        ret 0;
+    }
+    send(x, t);
+    node_over[n] = t;
+    i64 in 0..NODES a = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or failed or sort_of(a) == K_RBRACE) { break; }
+        if (sort_of(a) == K_ELSE) {
+            complain(a, "a match names every case, and has no else");
+            ret 0;
+        }
+        if (not read_arm(arm_of(a), e)) { ret 0; }
+        if (values) { a = next_value_arm(a); } else { a = node_next[arm_body(a)]; }
+    }
+    for (i64 c = e + 1; c < SYMS; c++) {
+        if (c > syms or sym_enum[c] != e or failed) { break; }
+        bool all = covered(n, c, 0, values);
+        i64 in 0..SYMS ie = inner_enum(c);
+        if (not all and ie != 0) {
+            all = true;
+            for (i64 ic = ie + 1; ic < SYMS; ic++) {
+                if (ic > syms or sym_enum[ic] != ie) { break; }
+                if (not covered(n, c, ic, values)) { all = false; }
+            }
+        }
+        if (not all) {
+            if (wrong(n)) {
+                say("this match does not name every case: ");
+                say_name(sym_name[c]);
+                say(" is left out, or has a guard in each arm\n");
+            }
+            ret 0;
+        }
+    }
+    ret e;
+}
+
+// The names an arm gives, which see only the case's values and cannot change them, and its guard.
+void enter_arm(i64 in 0..NODES a) {
+    i64 in 0..NODES arm = arm_of(a);
+    for (i64 i = 0; i < 2; i++) {
+        if (arm == 0 or failed) { break; }
+        i64 in 0..NODES b = arm_binding(arm);
+        if (b != 0) {
+            i64 in 0..SYMS c = node_case[arm];
+            i64 in 0..SYMS v = declare(b, S_LOCAL, make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, c), b);
+            if (v == 0) { ret; }
+            sym_pass[v] = P_READ;
+            node_sym[b] = v;
+        }
+        arm = arm_inner(arm);
+    }
+    i64 in 0..NODES g = arm_guard(a);
+    if (g != 0 and not failed) { check_condition(g); }
+}
+
+// A match that gives a value: each arm's is of type t.
+void check_match_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (check_match(n, true) == 0) { ret; }
+    i64 in 0..NODES a = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or failed) { break; }
+        i64 in 0..SYMS mark = syms;
+        enter_arm(a);
+        if (not failed) { check_value(arm_body(a), t); }
+        leave_scope(mark);
+        a = next_value_arm(a);
+    }
+    node_type[n] = t;
+}
 
 // break and continue
 void check_jump(i64 in 0..NODES n) {
@@ -668,6 +1008,18 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         check_switch(n);
         open_up(after, W_SWITCH, mark);
         ret kid(n, 5);
+    }
+    if (is_rule(n, R_MATCH)) {
+        if (check_match(n, false) == 0) { ret 0; }
+        open_up(after, W_MATCH, mark);
+        ret kid(n, 5);
+    }
+    if (deep > 0 and open_kind[deep] == W_MATCH) {
+        // An arm, with its names and guard, and its block in the same scope
+        i64 in 0..NODES block = arm_body(n);
+        enter_arm(n);
+        open_up(node_next[block], W_SCOPE, mark);
+        ret node_next[node_child[block]];
     }
     if (is_case(n)) {
         i64 in 0..NODES block = case_block(n);
@@ -938,6 +1290,8 @@ void check_program(i64 in 0..NODES root) {
         if (n == 0 or failed) { break; }
         if (is_rule(n, R_STRUCT)) {
             read_struct(n);
+        } else if (is_rule(n, R_ENUM)) {
+            read_enum(n);
         } else if (is_rule(n, R_GLOBAL)) {
             read_globals(n);
         } else if (is_rule(n, R_HOST)) {

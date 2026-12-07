@@ -151,6 +151,15 @@ WRONG = {
     "struct P { i64 in 2..3 a; } $ P p = 0; }": "leaves 0 out", "$ panic u8[3] a = 0; panic u8[4] b = a; }": "this is panic u8[3], and goes to panic u8[4]", "$ ret 1; }": "this function is void", "ngc panic i64 g() { ret; }": "so ret needs a value",
     "ngc panic i64 g() { ret true; }": "this is bool, and goes to panic i64", "ngc panic i64 g(panic i64 a) { ret if (a) 1 else 2; }": "a condition is a bool", "ngc clamp i64 g() { unbound ret if (true) 1; }": "this can give Undefined",
     "$ panic u8 a = true ? 1 : 2; }": "", "$ panic u8 a = true ? 1 : 300; }": "1:40: error: this number does not fit in panic u8", "$ panic u8 a = (true ? 1 : true ? 300 : 2); }": "does not fit in panic u8", "$ bool a = true ? 1 : 2; }": "this is a number, and goes to bool",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { match (e) { a v => { } b => { } } }": "this match does not name every case: c",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { match (e) { a v => { } b => { } c => { } else => { } } }": "a match names every case, and has no else",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { match (e) { a v => { v.x = 1; } b => { } c => { } } }": "this was lent to read, so it cannot be written",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { match (e) { a v => { } b w => { } c => { } } }": "this case has nothing in it to give a name to",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { match (e) { a v if (v.x > 1) => { } b => { } c => { } } }": "this match does not name every case: a",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { match (e) { F.z => { } } }": "this is not the enum of the value matched",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { E q = E.a(1, 2); }": "a has 1 value, and is given 2",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { panic i64 y = 1; y = a; }": "more than one enum has a case of this name",
+    "enum E { a(panic i64 in 0..9 x), b, c } enum F { a, z } ngc void g(E e) { E q = z; }": "this is F, and goes to E",
     "$ break switch; }": "this is not inside a switch", "$ fallthrough; }": "fallthrough is the last statement of a case's block",
     "$ panic i64 a = 1; switch (a) { case 1: { fallthrough; a = 2; } } }": "fallthrough is the last statement", "$ bool b = true; switch (b) { case 1..2: { } } }": "only integers have ranges",
     "$ panic i64 a = 1; panic i64 b = switch (a) { case 1 => 2 }; }": "has default or else", "$ panic i64 a = 1; switch (a) { case true: { } } }": "this is bool, and goes to panic i64",
@@ -162,7 +171,7 @@ WRONG = {
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
-    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: only integers, bool", "enum E { a }": "frc cannot compile this yet: only structs", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
+    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: only integers, bool", "trait T { }": "frc cannot compile this yet: only structs", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
 }
 
 

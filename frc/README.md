@@ -324,6 +324,11 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   `default`. The bodies follow each other, so `fallthrough;` is a jump to the next one, and after the last to the end. A switch that gives a value, as all of what a
   variable is given or of what `ret` gives, leaves each arm's value in the same place. frc proves each case from what was known before the switch, but for what the
   switch writes, and does not yet use which case holds.
+- **`enum`** is kept as a struct is: its tag first, as small as the number of cases allows, and then the payload of any case, where the most aligned of
+  them can be. Each case is a struct of its payload, and a field with no name is `value`. A case is written short, `circle(2)`, where the value goes to its enum,
+  or where only one enum has it, and `Shape.circle(2)` otherwise. `match` tries each arm's tag in turn, and the case inside it, then gives its name the address of
+  the payload, which can be read and not written, and tries the guard. Every case has to be named in an arm without a guard. A match that gives a value works as a
+  switch does. Not yet: `as` on a case, a switch on an enum, generic enums, `option` and `result`, and a str in a case.
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
   `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 
@@ -423,6 +428,6 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 
 ## What comes next
 
-1. The rest of the language, compiled before it is proved: `enum` and `match`, `option` and `result`, errors, `f64`, methods and traits, generics,
+1. The rest of the language, compiled before it is proved: `option` and `result`, errors, `f64`, methods and traits, generics,
    pointers and `gc`, lists and maps, modules, threads.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.
