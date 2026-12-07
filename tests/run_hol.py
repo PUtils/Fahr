@@ -78,6 +78,66 @@ def read(text):
 
 UNDEFINED = ("Undefined",)
 
+# A str is a Python str: its characters are its code points. upper() and lower() are Python's, which is the Unicode data hol/unicode.py writes out.
+WHITE = "\t\n\v\f\r \u00a0\ufeff\u2028\u2029\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
+
+
+def clip(i, n):
+    return max(n + i, 0) if i < 0 else min(i, n)
+
+
+def scan(p, s):
+    """Where p is found in s, each match after the one before: every place if p is empty."""
+    if not p:
+        return list(range(len(s) + 1))
+    out, i = [], 0
+    while i < len(s):
+        if s.startswith(p, i):
+            out.append(i)
+            i += len(p)
+        else:
+            i += 1
+    return out
+
+
+def swap(p, t, s, keep):
+    """Each match of p, by number, becomes t if keep says so."""
+    out, i, k = [], 0, 0
+    while True:
+        if not p:
+            out.append(t if keep(k) else "")
+            k += 1
+            if i == len(s):
+                return "".join(out)
+            out.append(s[i])
+            i += 1
+        elif i == len(s):
+            return "".join(out)
+        elif s.startswith(p, i):
+            out.append(t if keep(k) else p)
+            k += 1
+            i += len(p)
+        else:
+            out.append(s[i])
+            i += 1
+
+
+def filler(n, p, s):
+    if n <= len(s) or not p:
+        return ""
+    k = n - len(s)
+    return (p * k)[:k]
+
+
+def to_text(v):
+    if v is UNDEFINED:
+        return "Undefined"
+    if type(v) is bool:
+        return "true" if v else "false"
+    if type(v) in (int, str):
+        return str(v)
+    raise Rejected("toStr of something else")
+
 
 class Dest:
     memo = {}
@@ -185,6 +245,12 @@ class Machine:
             raise Rejected("Undefined is used")
         return v
 
+    def text(self, e):
+        v = self.eval(self.PLAIN, e)
+        if type(v) is not str:
+            raise Rejected("not a str")
+        return v
+
     def truth(self, d, e):
         v = self.eval(d, e)
         if type(v) is not bool:
@@ -260,7 +326,8 @@ class Machine:
         if op == "Field":
             return dict(self.eval(d, e[1])[1])[e[2][1]]
         if op == "Length":
-            return len(self.eval(d, e[1]))
+            v = self.eval(d, e[1])
+            return len(v.encode()) if type(v) is str else len(v)
         if op == "BoolConst":
             return e[1] == ("T",)
         if op == "Compare":
@@ -280,6 +347,53 @@ class Machine:
             return self.eval(d, e[2] if self.truth(d, e[1]) else e[3])
         if op == "Text":
             return [ord(c) for c in e[1][1]]
+        if op == "Chars":
+            return "".join(map(chr, e[1]))
+        if op == "Join":
+            return self.text(e[1]) + self.text(e[2])
+        if op == "Order":
+            a, b = self.text(e[2]), self.text(e[3])
+            return a == b if e[1] == ("Equal",) else a < b if e[1] == ("Less",) else a <= b
+        if op == "ToStr":
+            if e[1] == ("NONE",):
+                return to_text(self.eval(self.PLAIN, e[2]))
+            return to_text(self.put(Dest.of(e[1][1]), self.eval(e[1][1], e[2])))
+        if op == "SOne":
+            a, f = self.text(e[2]), e[1][0]
+            return {"Upper": a.upper, "Lower": a.lower, "Trim": lambda: a.strip(WHITE), "TrimStart": lambda: a.lstrip(WHITE),
+                    "TrimEnd": lambda: a.rstrip(WHITE), "Count": lambda: len(a)}[f]()
+        if op == "SText":
+            a, p, f = self.text(e[2]), self.text(e[3]), e[1][0]
+            return {"IndexOf": lambda: a.find(p), "LastIndexOf": lambda: a.rfind(p), "Includes": lambda: p in a,
+                    "StartsWith": lambda: a.startswith(p), "EndsWith": lambda: a.endswith(p)}[f]()
+        if op == "SNum":
+            a, i, f = self.text(e[2]), self.number(self.PLAIN, e[3]), e[1][0]
+            if f == "At":
+                j = len(a) + i if i < 0 else i
+                if not 0 <= j < len(a):
+                    raise Rejected("at() past the end")
+                return a[j]
+            if f == "SliceFrom":
+                return a[clip(i, len(a)):]
+            if i < 0:
+                raise Rejected("repeat() below 0")
+            return a * i
+        if op == "Slice":
+            a = self.text(e[1])
+            x, y = clip(self.number(self.PLAIN, e[2]), len(a)), clip(self.number(self.PLAIN, e[3]), len(a))
+            return a[x:y] if x < y else ""
+        if op == "Pad":
+            a, n, p = self.text(e[2]), self.number(self.PLAIN, e[3]), self.text(e[4])
+            return filler(n, p, a) + a if e[1] == ("T",) else a + filler(n, p, a)
+        if op == "Swap":
+            a, p, t, f = self.text(e[2]), self.text(e[3]), self.text(e[4]), e[1][0]
+            last = len(scan(p, a)) - 1
+            return swap(p, t, a, {"Replace": lambda k: True, "ReplaceFirst": lambda k: k == 0, "ReplaceLast": lambda k: k == last}[f])
+        if op == "SwapAt":
+            a, n, p, t = self.text(e[1]), self.number(self.PLAIN, e[2]), self.text(e[3]), self.text(e[4])
+            if n < 0:
+                raise Rejected("replaceIndex below 0")
+            return swap(p, t, a, lambda k: k == n)
         if op == "Clear":
             return self.zero(e[1])
         raise AssertionError(op)
@@ -296,6 +410,8 @@ class Machine:
             return False
         if k[0] == "Array":
             return [self.zero(k[2]) for _ in range(k[1][1])]
+        if k[0] == "Utf8":
+            return ""
         return ("rec", [(f[1][1], self.zero(f[2])) for f in k[1]])
 
     def has(self, k, v):
@@ -304,6 +420,8 @@ class Machine:
             return d.undefined if v is UNDEFINED else type(v) is int and d.low <= v < d.high
         if k[0] == "Truth":
             return type(v) is bool
+        if k[0] == "Utf8":
+            return type(v) is str
         if k[0] == "Array":
             return type(v) is list and (k[1] == ("NONE",) or len(v) == k[1][1]) and all(self.has(k[2], x) for x in v)
         return type(v) is tuple and v[0] == "rec" and len(v[1]) == len(k[1]) and all(n == f[1][1] and self.has(f[2], x) for (n, x), f in zip(v[1], k[1]))
@@ -384,6 +502,18 @@ class Machine:
                 if self.run(s[3]) is not None:
                     raise Rejected("a step that leaves")
             return None
+        if op == "Each":
+            name = None if s[1] == ("NONE",) else s[1][1][1]
+            for c in self.text(s[4]):
+                self.assign(("Local", s[2][1]), self.put(Dest.of(s[3]), ord(c)))
+                out = self.run(s[5])
+                if out is not None:
+                    mine = out[0] in ("break", "continue") and out[1] in (None, name)
+                    if not mine:
+                        return out
+                    if out[0] == "break":
+                        return None
+            return None
         if op in ("Break", "Continue"):
             return op.lower(), None if s[1] == ("NONE",) else s[1][1][1]
         if op == "Return":
@@ -421,6 +551,9 @@ class Machine:
         if f[0] == "Host":
             if any(v is UNDEFINED for v in local.values()):
                 raise Rejected("Undefined to a host")
+            if any(how == ("Edit",) and k == ("Utf8",) for _, _, how, k in params):
+                raise Rejected("a str lent to a host to edit")
+            local = {x: list(v.encode()) if type(v) is str else v for x, v in local.items()}
             result = self.host(f[2], [local[p[1]] for _, p, _, _ in params])
             if f[3] != ("NONE",):
                 result = self.put(Dest.of(("ty", ("Modulo",), f[3][1][1][2])), result)

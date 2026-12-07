@@ -7,6 +7,8 @@ parse.mfahr
 types.mfahr
 config.mfahr
 exprs.mfahr
+strs.mfahr
+strcode.mfahr
 stmts.mfahr
 hol.mfahr
 prove.mfahr
@@ -17,6 +19,7 @@ emit.mfahr
 circle.mfahr
 gen.mfahr
 wide.mfahr
+strgen.mfahr
 code.mfahr
 modules.mfahr
 main.mfahr

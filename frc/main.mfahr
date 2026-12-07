@@ -110,6 +110,7 @@ i64 main() {
                 if (not failed) { check_program(root); }
                 if (not failed and sig_len > 0) { read_sigs('e'); }
                 if (not failed) { prove_program(); }
+                if (not failed) { size_strings(); }
             }
             if (command == 'h' and errors == 0) { hol_program(); }
             if (command == 'p' and errors == 0) { write_proofs(); }

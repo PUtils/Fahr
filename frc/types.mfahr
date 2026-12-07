@@ -195,6 +195,7 @@ void make_types() {
     t_void = plain_type(F_VOID);
     t_number = plain_type(F_NUMBER);
     t_text = plain_type(F_TEXT);
+    t_str = plain_type(F_STR);
     t_undefined = plain_type(F_UNDEFINED);
     t_skip = plain_type(F_SKIP);
     t_i64 = int_type(3, M_PANIC);
@@ -315,6 +316,7 @@ void say_type(i64 in 0..TYPES type) {
     if (f == F_STRUCT) { say_name(sym_name[ty_struct[t]]); }
     if (f == F_NUMBER) { say("a number"); }
     if (f == F_TEXT) { say("text"); }
+    if (f == F_STR) { say("str"); }
     if (f == F_UNDEFINED) { say("Undefined"); }
     t = type;
     for (i64 i = 0; i < TYPES; i++) {
@@ -410,6 +412,8 @@ i64 in 0..SYMS declare(i64 in 0..NODES n, u8 what, i64 in 0..TYPES type, i64 in 
     sym_type[s] = type;
     sym_node[s] = node;
     sym_pass[s] = P_COPY;
+    sym_depth[s] = 0;
+    if (what == S_LOCAL) { sym_depth[s] = deep + 1; }
     name_sym[name_at_node(n)] = s;
     ret s;
 }

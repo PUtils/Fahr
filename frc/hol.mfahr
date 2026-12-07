@@ -99,6 +99,8 @@ void hol_type(i64 in 0..TYPES type) {
         say("(Int ");
         hol_dest(t);
         put(')');
+    } else if (is_text(t)) {
+        say("Utf8");
     } else if (ty_form[t] == F_STRUCT) {
         say("struct_");
         say_value(ty_struct[t]);
@@ -162,7 +164,8 @@ void hol_chain(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
             i64 in 0..KINDS o = sort_of(kid(n, i * 2 - 1));
             if (is_rule(n, R_AND)) { say("(And "); }
             if (is_rule(n, R_OR)) { say("(Or "); }
-            if (o == K_PLUS) { say("(Bin Plus "); }
+            if (o == K_PLUS and is_text(node_type[n])) { say("(Join "); }
+            if (o == K_PLUS and not is_text(node_type[n])) { say("(Bin Plus "); }
             if (o == K_MINUS) { say("(Bin Minus "); }
             if (o == K_STAR) { say("(Bin Times "); }
             if (o == K_SLASH) { say("(Bin Divide "); }
@@ -224,12 +227,14 @@ void hol_comparison(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
             say("(Not ");
             later(0, H_CLOSE, waiting);
         }
-        if (o == K_SAME or o == K_DIFFERENT) { say("(Compare Equal "); }
-        if (o == K_LESS or o == K_MORE) { say("(Compare Less "); }
-        if (o == K_AT_MOST or o == K_AT_LEAST) { say("(Compare AtMost "); }
+        if (is_text(node_over[n])) { say("(Order "); } else { say("(Compare "); }
+        if (o == K_SAME or o == K_DIFFERENT) { say("Equal "); }
+        if (o == K_LESS or o == K_MORE) { say("Less "); }
+        if (o == K_AT_MOST or o == K_AT_LEAST) { say("AtMost "); }
         if (swapped) { later(a, 0, waiting); } else { later(b, 0, waiting); }
         later(0, H_SPACE, waiting);
         if (swapped) { later(b, 0, waiting); } else { later(a, 0, waiting); }
+        if (is_text(node_over[n])) { ret; }
     }
     hol_dest(node_over[n]);
     put(' ');
@@ -250,7 +255,9 @@ void hol_place(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         if (i <= count) {
             k = kid(n, i);
             i64 in 0..NODES first = node_child[k];
-            if (is_bit_suffix(k)) {
+            if (node_meth[k] != 0) {
+                hol_method(n, k, waiting);
+            } else if (is_bit_suffix(k)) {
                 if (sort_of(first) == K_HASH) { say("(Bit F "); } else { say("(Bit T "); }
                 hol_dest(bits_of_node[k]);
                 put(' ');
@@ -296,6 +303,124 @@ void hol_text(i64 in 0..NODES n) {
     put(')');
 }
 
+// Text in quotes as a str: its code points
+void hol_chars(i64 in 0..NODES n) {
+    i64 in 0..SRC1 at = text_from(n);
+    i64 in 0..SRC1 to = text_to(n);
+    bool lead = true;
+    say("(Chars [");
+    for (i64 i = 0; i < SRC; i++) {
+        if (at >= to) { break; }
+        i64 in 0..2097152 c = point_at(at);
+        if (not lead) { say("; "); }
+        lead = false;
+        say_value(c);
+        i64 step = at + lit_used;
+        if (step in 0..SRC1) { at = step; } else { break; }
+    }
+    say("])");
+}
+
+// What the method suffix k is given, the last first: its call args, then [n] for replaceIndex. Gives how many.
+i64 in 0..5 method_values(i64 in 0..NODES k, edit i64 in 0..NODES[4] given) {
+    i64 in 0..32 m = node_meth[k];
+    if (m == 0 or m == SM_NAMED) { ret 0; }
+    i64 in 0..NODES first = node_child[k];
+    i64 in 0..NODES args = node_next[node_next[first]];
+    if (m == SM_REPLACE_INDEX) { args = node_next[node_next[node_next[first]]]; }
+    i64 in 0..NODES[4] ahead = 0;
+    i64 in 0..5 count = 0;
+    if (m == SM_REPLACE_INDEX) {
+        ahead[0] = node_next[first];
+        count = 1;
+    }
+    i64 in 0..NODES a = first_of(args);
+    for (i64 i = 0; i < 3; i++) {
+        if (a == 0 or count >= 4) { break; }
+        ahead[count] = a;
+        count = count + 1;
+        a = next_argument(a);
+    }
+    for (i64 i = 0; i < 4; i++) {
+        i64 j = count - 1 - i;
+        if (j in 0..4) { given[i] = ahead[j]; }
+    }
+    ret count;
+}
+
+// The type of the value that place n has before its suffix upto
+i64 in 0..TYPES type_before(i64 in 0..NODES n, i64 in 0..NODES upto) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..TYPES t = node_type[first];
+    if (sort_of(first) == K_NAME) { t = sym_type[node_sym[first]]; } else if (not is_text(t) and node_want[first] != 0) { t = node_want[first]; }
+    i64 in 0..NODES k = node_next[first];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or k == upto) { ret t; }
+        i64 in 0..NODES second = node_next[node_child[k]];
+        if (node_meth[k] != 0) {
+            if (node_meth[k] != SM_NAMED) { t = method_gives(node_meth[k]); }
+        } else if (sort_of(node_child[k]) == K_LBRACKET) {
+            t = ty_elem[t];
+        } else if (ty_form[t] == F_STRUCT) {
+            i64 in 0..NAMES name = name_at_node(second);
+            i64 in 0..SYMS s = ty_struct[t];
+            i64 in 0..PARTS from = sym_first[s];
+            for (i64 p = 0; p < PARTS; p++) {
+                if (p >= from and p - from < sym_count[s] and part_name[p] == name) { t = part_type[p]; }
+            }
+        }
+        k = node_next[k];
+    }
+    ret t;
+}
+
+// A method of str, or toStr(), on what place n has before the suffix k
+void hol_method(i64 in 0..NODES n, i64 in 0..NODES k, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..32 m = node_meth[k];
+    if (m == SM_NAMED) { ret; }
+    if (m == SM_LEN) { say("(Length "); }
+    if (m == SM_TO_STR) {
+        i64 in 0..TYPES t = type_before(n, k);
+        if (ty_form[t] == F_INT) {
+            say("(ToStr (SOME ");
+            hol_dest(t);
+            say(") ");
+        } else {
+            say("(ToStr NONE ");
+        }
+    }
+    if (m == SM_UPPER) { say("(SOne Upper "); }
+    if (m == SM_LOWER) { say("(SOne Lower "); }
+    if (m == SM_TRIM) { say("(SOne Trim "); }
+    if (m == SM_TRIM_START) { say("(SOne TrimStart "); }
+    if (m == SM_TRIM_END) { say("(SOne TrimEnd "); }
+    if (m == SM_COUNT) { say("(SOne Count "); }
+    if (m == SM_INDEX_OF) { say("(SText IndexOf "); }
+    if (m == SM_LAST_INDEX_OF) { say("(SText LastIndexOf "); }
+    if (m == SM_INCLUDES) { say("(SText Includes "); }
+    if (m == SM_STARTS_WITH) { say("(SText StartsWith "); }
+    if (m == SM_ENDS_WITH) { say("(SText EndsWith "); }
+    if (m == SM_AT) { say("(SNum At "); }
+    if (m == SM_SLICE_FROM) { say("(SNum SliceFrom "); }
+    if (m == SM_REPEAT) { say("(SNum Repeat "); }
+    if (m == SM_SLICE) { say("(Slice "); }
+    if (m == SM_PAD_START) { say("(Pad T "); }
+    if (m == SM_PAD_END) { say("(Pad F "); }
+    if (m == SM_REPLACE) { say("(Swap Replace "); }
+    if (m == SM_REPLACE_FIRST) { say("(Swap ReplaceFirst "); }
+    if (m == SM_REPLACE_LAST) { say("(Swap ReplaceLast "); }
+    if (m == SM_REPLACE_INDEX) { say("(SwapAt "); }
+    later(0, H_CLOSE, waiting);
+    i64 in 0..NODES[4] given = 0;
+    i64 in 0..5 count = method_values(k, given);
+    for (i64 i = 0; i < 4; i++) {
+        if (i < count) {
+            later(given[i], 0, waiting);
+            later(0, H_SPACE, waiting);
+        }
+    }
+}
+
 void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     i64 in 0..KINDS k = sort_of(n);
     i64 in 0..NODES first = node_child[n];
@@ -332,8 +457,12 @@ void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         say("(BoolConst T)");
     } else if (k == K_FALSE) {
         say("(BoolConst F)");
-    } else if (k == K_STRING) {
+    } else if (k == K_STRING and ty_form[node_want[n]] == F_ARRAY) {
         hol_text(n);
+    } else if (k == K_STRING) {
+        hol_chars(n);
+    } else if (is_keep(n)) {
+        later(first_of(node_next[first]), 0, waiting);
     } else if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
         later(node_next[first], 0, waiting);
     } else if (is_rule(n, R_PRIMARY)) {
@@ -569,6 +698,12 @@ void call_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     i64 in 0..NODES k = last_kid(n);
     if (is_rule(n, R_CAST) or is_rule(n, R_COMPARISON) and sort_of(node_next[first]) == K_IS) { k = first; }
     if (is_rule(n, R_SUFFIX)) {
+        i64 in 0..NODES[4] given = 0;
+        i64 in 0..5 count = method_values(n, given);
+        for (i64 i = 0; i < 4; i++) {
+            if (i < count and given[i] != 0) { call_later(given[i], 0, C_VISIT, waiting); }
+        }
+        if (count > 0) { ret; }
         if (sort_of(first) == K_LBRACKET) { call_later(node_next[first], 0, C_VISIT, waiting); }
         if (is_bit_suffix(n)) { call_later(bit_value(node_next[first]), 0, C_VISIT, waiting); }
         ret;
@@ -642,7 +777,7 @@ void hol_calls(i64 in 0..NODES root, i64 in 0..NODES skipped) {
                 hol_expression(n);
                 saved[n] = true;
             }
-            if (is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_NAME and n != skipped) {
+            if (is_call(n) and n != skipped) {
                 hol_next();
                 say("Call (SOME (");
                 hol_result(n);
@@ -693,7 +828,7 @@ i64 in 0..TYPES kept_type(i64 in 0..NODES n) {
 
 // Puts a value in a local, declared as type t or already there.
 void hol_assign(i64 in 0..SYMS s, i64 in 0..TYPES t, i64 in 0..NODES value) {
-    bool call = is_rule(value, R_PRIMARY) and sort_of(node_child[value]) == K_NAME;
+    bool call = is_call(value);
     if (call) { hol_calls(value, value); } else { hol_calls(value, 0); }
     hol_next();
     if (call) {
@@ -925,9 +1060,13 @@ i64 in 0..NODES hol_statement(i64 in 0..NODES n) {
         }
         ret node_next[node_child[kid(n, 4)]];
     }
-    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR)) {
+    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR) or is_rule(n, R_FOR_EACH)) {
         i64 in 0..NODES l = n;
         if (is_rule(n, R_LOOP)) { l = last_kid(n); }
+        if (is_rule(l, R_FOR_EACH)) {
+            not_yet(l, "for ... in, in HOL4's form");
+            ret 0;
+        }
         i64 in 0..NODES cond = kid(l, 2);
         i64 in 0..NODES step = 0;
         if (is_rule(l, R_FOR)) {

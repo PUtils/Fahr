@@ -1,0 +1,578 @@
+// What frc's code calls for str. Compiled by mfc, and made part of frc by lib/make.py.
+//
+// A str is given as its bytes, which are UTF-8, and one that is made as the room for it: each function that makes one gives how many bytes it wrote. frc has proved
+// the room is enough. Positions count code points, as hol/fahrStrScript.sml has them, which is what each function here does.
+//
+// The Unicode tables are one array, tab: the counts of upper runs, upper more, lower runs, lower more, cased ranges, ignorable ranges and white ranges, then each of them
+// in that order. A run is 4 numbers, (a, b, s, k), and maps every s-th code point from a up to b to itself plus k. A more is 4, a code point and the 3 it maps to, 0 for
+// none. A range is 2, from a up to b.
+
+@POS (16777224)     // a byte or code point position: a str is at most 16777216 bytes, and a little past that is kept
+@NEG (-16777224)
+@CP (2097152)
+
+// ---- UTF-8 ----
+
+i64 in 0..5 lead_width(i64 in 0..256 b) {
+    if (b < 128) { ret 1; }
+    if (b < 192) { ret 0; }
+    if (b < 224) { ret 2; }
+    if (b < 240) { ret 3; }
+    ret 4;
+}
+
+// The code point that starts at byte at, or 0 past the end
+i64 in 0..CP decode_at(read u8[] a, i64 in 0..POS at) {
+    if (not (at in 0..a.len)) { ret 0; }
+    i64 in 0..256 b = a[at] as i64;
+    i64 in 0..5 w = lead_width(b);
+    i64 in 0..CP c = b;
+    i64 in -256..256 low = b;
+    if (w == 2) { low = b - 192; }
+    if (w == 3) { low = b - 224; }
+    if (w == 4) { low = b - 240; }
+    if (low in 0..CP) { c = low; }
+    for (i64 i = 1; i < 4; i++) {
+        if (i >= w) { break; }
+        i64 j = at + i;
+        if (j in 0..a.len) {
+            i64 in 0..256 x = a[j] as i64;
+            i64 more = c * 64 + x - 128;
+            if (more in 0..CP) { c = more; }
+        }
+    }
+    ret c;
+}
+
+// How many bytes the code point starting at byte at takes, at least 1
+i64 in 1..5 width_at(read u8[] a, i64 in 0..POS at) {
+    if (not (at in 0..a.len)) { ret 1; }
+    i64 in 0..5 w = lead_width(a[at] as i64);
+    if (w in 1..5) { ret w; }
+    ret 1;
+}
+
+i64 in 1..5 point_width(i64 in 0..CP c) {
+    if (c < 128) { ret 1; }
+    if (c < 2048) { ret 2; }
+    if (c < 65536) { ret 3; }
+    ret 4;
+}
+
+// Writes code point c at byte at of d, and gives where the next goes.
+i64 in 0..POS put_point(edit u8[] d, i64 in 0..POS at, i64 in 0..CP c) {
+    i64 in 1..5 w = point_width(c);
+    i64 in 0..256 lead = 0;
+    if (w == 2) { lead = 192; }
+    if (w == 3) { lead = 224; }
+    if (w == 4) { lead = 240; }
+    for (i64 i = 0; i < 4; i++) {
+        if (i >= w) { break; }
+        i64 in 1..CP unit = 1;
+        for (i64 k = i + 1; k < 4; k++) {
+            if (k >= w) { break; }
+            i64 bigger = unit * 64;
+            if (bigger in 1..CP) { unit = bigger; }
+        }
+        i64 in 0..CP part = c / unit;
+        i64 in 0..4194304 v = lead + part;
+        if (i > 0) { v = 128 + part % 64; }
+        i64 j = at + i;
+        if (v in 0..256 and j in 0..d.len) { d[j] = v as u8; }
+    }
+    i64 next = at + w;
+    if (next in 0..POS) { ret next; }
+    ret POS - 1;
+}
+
+// Copies bytes from up to to of a to d at byte at, and gives where the next goes.
+i64 in 0..POS copy_bytes(read u8[] a, i64 in 0..POS from, i64 in 0..POS to, edit u8[] d, i64 in 0..POS at) {
+    i64 in 0..POS out = at;
+    for (i64 i = from; i < to; i++) {
+        if (i in 0..a.len and out in 0..d.len) { d[out] = a[i]; }
+        if (out < POS - 1) { out = out + 1; }
+    }
+    ret out;
+}
+
+// a + b, kept below POS
+i64 in 0..POS past(i64 in 0..POS a, i64 in 0..POS b) {
+    i64 c = a + b;
+    if (c in 0..POS) { ret c; }
+    ret POS - 1;
+}
+
+i64 in 0..POS len_of(read u8[] a) {
+    i64 n = a.len;
+    if (n in 0..POS) { ret n; }
+    ret 0;
+}
+
+// ---- Counting, and finding by code point ----
+
+i64 in 0..POS count_points(read u8[] a) {
+    i64 in 0..POS n = 0;
+    for (i64 i = 0; i < a.len; i++) {
+        if ((a[i] as i64 < 128 or a[i] as i64 >= 192) and n < POS - 1) { n = n + 1; }
+    }
+    ret n;
+}
+
+// The byte code point k starts at, or a.len past the end
+i64 in 0..POS byte_of(read u8[] a, i64 in 0..POS k) {
+    i64 in 0..POS n = 0;
+    for (i64 i = 0; i < a.len; i++) {
+        if (a[i] as i64 < 128 or a[i] as i64 >= 192) {
+            if (n == k and i in 0..POS) { ret i; }
+            if (n < POS - 1) { n = n + 1; }
+        }
+    }
+    i64 end = a.len;
+    if (end in 0..POS) { ret end; }
+    ret 0;
+}
+
+// Whether p is at byte at of a
+bool is_at(read u8[] a, i64 in NEG..POS at, read u8[] p) {
+    if (at < 0 or p.len > a.len - at) { ret false; }
+    for (i64 i = 0; i < p.len; i++) {
+        i64 j = at + i else { ret false; };
+        if (j in 0..a.len) {
+            if (a[j] != p[i]) { ret false; }
+        } else {
+            ret false;
+        }
+    }
+    ret true;
+}
+
+bool lead_at(read u8[] a, i64 in NEG..POS at) {
+    if (at in 0..a.len) { ret a[at] as i64 < 128 or a[at] as i64 >= 192; }
+    ret at == a.len;
+}
+
+// indexOf: the first place p is, as a code point, or -1
+i64 in -1..POS str_index_of(read u8[] a, read u8[] p) {
+    i64 in 0..POS n = 0;
+    for (i64 i = 0; i < POS; i++) {
+        if (i > a.len) { break; }
+        if (lead_at(a, i)) {
+            if (is_at(a, i, p)) { ret n; }
+            if (n < POS - 1) { n = n + 1; }
+        }
+    }
+    ret -1;
+}
+
+// lastIndexOf: the last place, matches that overlap included
+i64 in -1..POS str_last_index(read u8[] a, read u8[] p) {
+    i64 in 0..POS n = 0;
+    i64 in -1..POS found = -1;
+    for (i64 i = 0; i < POS; i++) {
+        if (i > a.len) { break; }
+        if (lead_at(a, i)) {
+            if (is_at(a, i, p)) { found = n; }
+            if (n < POS - 1) { n = n + 1; }
+        }
+    }
+    ret found;
+}
+
+bool str_starts(read u8[] a, read u8[] p) { ret is_at(a, 0, p); }
+
+bool str_ends(read u8[] a, read u8[] p) {
+    i64 at = a.len - p.len;
+    if (at in 0..POS) { ret is_at(a, at, p); }
+    ret false;
+}
+
+// How many matches there are, from the left, each after the one before
+i64 in 0..POS str_matches(read u8[] a, read u8[] p) {
+    if (p.len == 0) {
+        i64 all = count_points(a) + 1;
+        if (all in 0..POS) { ret all; }
+        ret 0;
+    }
+    i64 in 0..POS n = 0;
+    i64 in 0..POS i = 0;
+    for (i64 k = 0; k < POS; k++) {
+        if (i >= a.len) { break; }
+        if (is_at(a, i, p)) {
+            if (n < POS - 1) { n = n + 1; }
+            i64 next = i + p.len else { break; };
+            if (next in 0..POS) { i = next; } else { break; }
+        } else if (i < POS - 1) {
+            i = i + 1;
+        }
+    }
+    ret n;
+}
+
+// -1, 0 or 1, as a is before b, the same, or after: by bytes, which is by code points
+i64 in -1..2 str_compare(read u8[] a, read u8[] b) {
+    for (i64 i = 0; i < a.len; i++) {
+        i64 j = i;
+        if (not (j in 0..b.len)) { ret 1; }
+        i64 x = a[i] as i64;
+        i64 y = b[j] as i64;
+        if (x < y) { ret -1; }
+        if (x > y) { ret 1; }
+    }
+    if (a.len < b.len) { ret -1; }
+    ret 0;
+}
+
+// ---- Making a str: each writes into d, from byte at, and gives where it ended ----
+
+i64 in 0..POS str_copy(read u8[] a, edit u8[] d, i64 in 0..POS at) { ret copy_bytes(a, 0, len_of(a), d, at); }
+
+// A position as slice has it: from the end if below 0, and kept inside
+i64 in 0..POS clip(i64 in NEG..POS i, i64 in 0..POS n) {
+    i64 in NEG..POS j = i;
+    if (i < 0) { j = n + i; }
+    if (j < 0) { ret 0; }
+    if (j < n and j in 0..POS) { ret j; }
+    ret n;
+}
+
+i64 in 0..POS str_slice(read u8[] a, i64 in NEG..POS x, i64 in NEG..POS y, edit u8[] d) {
+    i64 in 0..POS n = count_points(a);
+    i64 from = clip(x, n);
+    i64 to = clip(y, n);
+    if (from >= to) { ret 0; }
+    ret copy_bytes(a, byte_of(a, from), byte_of(a, to), d, 0);
+}
+
+i64 in 0..POS str_slice_from(read u8[] a, i64 in NEG..POS x, edit u8[] d) {
+    i64 in 0..POS n = count_points(a);
+    ret copy_bytes(a, byte_of(a, clip(x, n)), len_of(a), d, 0);
+}
+
+// at(i), proved inside
+i64 in 0..POS str_at(read u8[] a, i64 in NEG..POS i, edit u8[] d) {
+    i64 in 0..POS k = clip(i, count_points(a));
+    i64 in 0..POS from = byte_of(a, k);
+    i64 to = from + width_at(a, from);
+    if (to in 0..POS) { ret copy_bytes(a, from, to, d, 0); }
+    ret 0;
+}
+
+i64 in 0..POS str_repeat(read u8[] a, i64 in 0..POS n, edit u8[] d) {
+    i64 in 0..POS at = 0;
+    for (i64 i = 0; i < n; i++) {
+        if (at > d.len) { break; }
+        at = copy_bytes(a, 0, len_of(a), d, at);
+    }
+    ret at;
+}
+
+// padStart and padEnd: p over and over in front of a or after it, to fill it out to n code points
+i64 in 0..POS str_pad(read u8[] a, i64 in 0..POS n, read u8[] p, edit u8[] d, bool start) {
+    i64 in 0..POS have = count_points(a);
+    i64 in 0..POS at = 0;
+    if (not start) { at = copy_bytes(a, 0, len_of(a), d, 0); }
+    if (n > have and p.len > 0) {
+        i64 left = n - have;
+        i64 in 0..POS j = 0;
+        for (i64 i = 0; i < left; i++) {
+            if (at > d.len) { break; }
+            if (j >= p.len) { j = 0; }
+            i64 in 1..5 w = width_at(p, j);
+            at = copy_bytes(p, j, past(j, w), d, at);
+            j = past(j, w);
+        }
+    }
+    if (start) { at = copy_bytes(a, 0, len_of(a), d, at); }
+    ret at;
+}
+
+// Each match of p becomes t: all of them if which is below 0, and otherwise only match number which
+i64 in 0..POS str_swap(read u8[] a, read u8[] p, read u8[] t, i64 in NEG..POS which, edit u8[] d) {
+    i64 in 0..POS at = 0;
+    i64 in 0..POS k = 0;
+    i64 in 0..POS i = 0;
+    for (i64 step = 0; step < POS; step++) {
+        if (i > a.len or at > d.len) { break; }
+        if (p.len == 0) {
+            if (which < 0 or k == which) { at = copy_bytes(t, 0, len_of(t), d, at); }
+            k = past(k, 1);
+            if (i == a.len) { break; }
+            i64 in 1..5 w = width_at(a, i);
+            at = copy_bytes(a, i, past(i, w), d, at);
+            i = past(i, w);
+        } else if (is_at(a, i, p)) {
+            if (which < 0 or k == which) {
+                at = copy_bytes(t, 0, len_of(t), d, at);
+            } else {
+                at = copy_bytes(p, 0, len_of(p), d, at);
+            }
+            k = past(k, 1);
+            i = past(i, len_of(p));
+        } else {
+            if (i == a.len) { break; }
+            at = copy_bytes(a, i, past(i, 1), d, at);
+            i = past(i, 1);
+        }
+    }
+    ret at;
+}
+
+i64 in 0..POS str_swap_last(read u8[] a, read u8[] p, read u8[] t, edit u8[] d) {
+    i64 n = str_matches(a, p);
+    if (n == 0) { ret copy_bytes(a, 0, len_of(a), d, 0); }
+    ret str_swap(a, p, t, n - 1, d);
+}
+
+// ---- Unicode ----
+
+i64 in 0..POS table_count(read i64[] tab, i64 in 0..8 which) {
+    if (which in 0..tab.len) {
+        i64 v = tab[which] else { ret 0; };
+        if (v in 0..POS) { ret v; }
+    }
+    ret 0;
+}
+
+// Where table which starts in tab
+i64 in 0..POS table_at(read i64[] tab, i64 in 0..8 which) {
+    i64 in 0..POS at = 7;
+    for (i64 i = 0; i < 7; i++) {
+        if (i >= which) { break; }
+        i64 in 0..POS size = 2;
+        if (i < 4) { size = 4; }
+        i64 grown = at + table_count(tab, i) * size;
+        if (grown in 0..POS) { at = grown; }
+    }
+    ret at;
+}
+
+i64 in NEG..POS entry(read i64[] tab, i64 in 0..POS at) {
+    if (at in 0..tab.len) {
+        i64 v = tab[at] else { ret 0; };
+        if (v in NEG..POS) { ret v; }
+    }
+    ret 0;
+}
+
+// Entry k of size size of table which: the place of its first number
+i64 in 0..POS place(read i64[] tab, i64 in 0..8 which, i64 in 0..POS k, i64 in 0..5 size) {
+    i64 at = table_at(tab, which) + k * size;
+    if (at in 0..POS) { ret at; }
+    ret 0;
+}
+
+bool in_table(read i64[] tab, i64 in 0..8 which, i64 in 0..CP c) {
+    i64 in 0..POS n = table_count(tab, which);
+    for (i64 i = 0; i < n; i++) {
+        i64 in 0..POS e = place(tab, which, i, 2);
+        if (entry(tab, e) <= c and c < entry(tab, past(e, 1))) { ret true; }
+    }
+    ret false;
+}
+
+// Writes what code point c maps to by the runs and the mores, tables runs and runs + 1.
+i64 in 0..POS map_point(read i64[] tab, i64 in 0..3 runs, i64 in 0..CP c, edit u8[] d, i64 in 0..POS at) {
+    i64 in 0..POS n = table_count(tab, runs + 1);
+    for (i64 i = 0; i < n; i++) {
+        i64 in 0..POS e = place(tab, runs + 1, i, 4);
+        if (entry(tab, e) == c) {
+            i64 in 0..POS out = at;
+            for (i64 j = 1; j < 4; j++) {
+                i64 x = entry(tab, past(e, j));
+                if (x in 1..CP) { out = put_point(d, out, x); }
+            }
+            ret out;
+        }
+    }
+    n = table_count(tab, runs);
+    for (i64 i = 0; i < n; i++) {
+        i64 in 0..POS e = place(tab, runs, i, 4);
+        i64 from = entry(tab, e);
+        i64 step = entry(tab, past(e, 2));
+        if (from <= c and c < entry(tab, past(e, 1)) and step in 1..POS) {
+            if ((c - from) % step == 0) {
+                i64 to = c + entry(tab, past(e, 3));
+                if (to in 0..CP) { ret put_point(d, at, to); }
+            }
+        }
+    }
+    ret put_point(d, at, c);
+}
+
+i64 in 0..POS str_upper(read u8[] a, read i64[] tab, edit u8[] d) {
+    i64 in 0..POS at = 0;
+    i64 in 0..POS i = 0;
+    for (i64 step = 0; step < a.len; step++) {
+        if (i >= a.len) { break; }
+        at = map_point(tab, 0, decode_at(a, i), d, at);
+        i = past(i, width_at(a, i));
+    }
+    ret at;
+}
+
+// Whether the nearest code point from byte i, going back or on, that is not ignorable is cased
+bool cased_near(read u8[] a, read i64[] tab, i64 in 0..POS i, bool back) {
+    i64 in 0..POS j = i;
+    for (i64 step = 0; step < a.len; step++) {
+        if (back) {
+            if (j < 1) { ret false; }
+            j = j - 1;
+            for (i64 k = 0; k < 4; k++) {
+                if (j < 1 or lead_at(a, j)) { break; }
+                j = j - 1;
+            }
+        } else if (j >= a.len) {
+            ret false;
+        }
+        i64 in 0..CP c = decode_at(a, j);
+        if (not in_table(tab, 5, c)) { ret in_table(tab, 4, c); }
+        if (not back) { j = past(j, width_at(a, j)); }
+    }
+    ret false;
+}
+
+i64 in 0..POS str_lower(read u8[] a, read i64[] tab, edit u8[] d) {
+    i64 in 0..POS at = 0;
+    i64 in 0..POS i = 0;
+    for (i64 step = 0; step < a.len; step++) {
+        if (i >= a.len) { break; }
+        i64 in 0..CP c = decode_at(a, i);
+        i64 in 1..5 w = width_at(a, i);
+        if (c == 931 and cased_near(a, tab, i, true) and not cased_near(a, tab, past(i, w), false)) {
+            at = put_point(d, at, 962);
+        } else {
+            at = map_point(tab, 2, c, d, at);
+        }
+        i = past(i, w);
+    }
+    ret at;
+}
+
+// trim, trimStart and trimEnd: which is 0, 1 or 2
+i64 in 0..POS str_trim(read u8[] a, read i64[] tab, i64 in 0..3 which, edit u8[] d) {
+    i64 in 0..POS from = 0;
+    i64 in 0..POS to = len_of(a);
+    if (which != 2) {
+        for (i64 step = 0; step < a.len; step++) {
+            if (from >= to or not in_table(tab, 6, decode_at(a, from))) { break; }
+            from = past(from, width_at(a, from));
+        }
+    }
+    if (which != 1) {
+        for (i64 step = 0; step < a.len; step++) {
+            if (to <= from) { break; }
+            i64 in 0..POS j = to - 1;
+            for (i64 k = 0; k < 4; k++) {
+                if (j <= from or lead_at(a, j)) { break; }
+                j = j - 1;
+            }
+            if (not in_table(tab, 6, decode_at(a, j))) { break; }
+            to = j;
+        }
+    }
+    ret copy_bytes(a, from, to, d, 0);
+}
+
+// ---- Values as text ----
+
+// An integer in decimal: frc gives how far it is from 0, and whether it is below 0
+i64 in 0..POS str_uint(u64 v, bool below, edit u8[] d) {
+    u8[20] digits = 0;
+    i64 in 0..POS n = 0;
+    u64 left = v;
+    for (i64 i = 0; i < 20; i++) {
+        u64 r = left % 10;
+        if (r < 10) { digits[i] = (48 + r) as u8; }
+        n = i + 1;
+        left = left / 10;
+        if (left == 0) { break; }
+    }
+    i64 in 0..POS at = 0;
+    if (below) {
+        i64 z = 0;
+        if (z in 0..d.len) { d[z] = '-'; }
+        at = 1;
+    }
+    for (i64 i = 0; i < 20; i++) {
+        if (i >= n) { break; }
+        i64 k = n - 1 - i;
+        if (k in 0..20 and at in 0..d.len) { d[at] = digits[k]; }
+        at = past(at, 1);
+    }
+    ret at;
+}
+
+// toStr() of i128 to u256. w is its words, the low one first, and minus says whether the top bit is one. It is worked in halves of a word, which a word holds
+// ten times over.
+i64 in 0..POS str_wide(read u64[] w, bool minus, edit u8[] d) {
+    i64 in 0..4294967296[8] half = 0;
+    i64 in 0..9 n = 0;
+    for (i64 i = 0; i < 4; i++) {
+        if (i < w.len and n < 7) {
+            u64 v = w[i];
+            u64 low = v % 4294967296;
+            u64 high = v / 4294967296;
+            i64 a = low as i64 else { ret 0; };
+            i64 b = high as i64 else { ret 0; };
+            if (a in 0..4294967296) { half[n] = a; }
+            if (b in 0..4294967296) { half[n + 1] = b; }
+            n = n + 2;
+        }
+    }
+    bool below = false;
+    i64 top = n - 1;
+    if (minus and top in 0..8) {
+        if (half[top] >= 2147483648) { below = true; }
+    }
+    if (below) {
+        // The number without its minus: each half flipped, and 1 added
+        i64 in 0..2 carry = 1;
+        for (i64 i = 0; i < 8; i++) {
+            if (i < n) {
+                i64 in 0..4294967297 x = 4294967295 - half[i] + carry;
+                if (x == 4294967296) {
+                    half[i] = 0;
+                    carry = 1;
+                } else {
+                    if (x in 0..4294967296) { half[i] = x; }
+                    carry = 0;
+                }
+            }
+        }
+    }
+    u8[80] digits = 0;
+    i64 in 0..81 count = 0;
+    for (i64 k = 0; k < 80; k++) {
+        // One digit off the bottom: the halves divided by 10, from the top
+        i64 in 0..10 r = 0;
+        bool left = false;
+        for (i64 j = 7; j >= 0; j--) {
+            if (j < n) {
+                i64 cur = r * 4294967296 + half[j];
+                i64 q = cur / 10;
+                i64 m = cur % 10;
+                if (q in 0..4294967296) { half[j] = q; }
+                if (m in 0..10) { r = m; }
+                if (q != 0) { left = true; }
+            }
+        }
+        digits[k] = (48 + r) as u8;
+        count = k + 1;
+        if (not left) { break; }
+    }
+    i64 in 0..POS at = 0;
+    if (below) {
+        i64 z = 0;
+        if (z in 0..d.len) { d[z] = '-'; }
+        at = 1;
+    }
+    for (i64 i = 0; i < 80; i++) {
+        if (i >= count) { break; }
+        i64 k = count - 1 - i;
+        if (k in 0..80 and at in 0..d.len) { d[at] = digits[k]; }
+        at = past(at, 1);
+    }
+    ret at;
+}
+
+i64 main() { ret 0; }
