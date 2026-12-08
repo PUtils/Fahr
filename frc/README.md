@@ -197,6 +197,11 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   anything is checked, `x.f(a)` becomes `f(x, a)` in the tree, for each name some `impl` has, and the function is found by the type of `x`, so two types can each
   have a method of a name. From there a method is a function. `trait` is a list of headers, and `impl Trait for T` has to give each one, with `T` for `self`.
   A trait is only that for now. Not yet: a method's value that is not in a variable given to `read self`, a trait with type parameters, and `T.f(x)`.
+- **Generics.** `struct Pair<A, B>` and `T max<T>(T a, T b)` are copied once for each list of types they are used with, and each copy is checked and
+  compiled as if it were written out. A call's types are written, as `max<i64>(a, b)`, or come from its arguments: a parameter of type `T`, `T[]` or
+  `G<T, U>` gives them. A bound, as `T : Shape + Named`, refuses a type with no `impl` of the trait at the use. As frc has no recursion, a body that calls
+  a copy not made yet is checked again once it is made. Not yet: generic enums and traits, a generic method, an array as a type's argument, and
+  generics in HOL4's form.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
@@ -232,7 +237,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 156 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 166 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -273,6 +278,6 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 
 ## What comes next
 
-1. The rest of the language, compiled before it is proved: generics,
+1. The rest of the language, compiled before it is proved:
    pointers and `gc`, lists and maps, modules, threads.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.
