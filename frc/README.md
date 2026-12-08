@@ -197,8 +197,14 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
   is kept. Not yet: a type in the parentheses, which the grammar has no form for, and the size of a struct, an enum or a `str`.
-- **`x as bits T`** reads an integer's bits as another integer of the same `bitSize`, with the sign or zeros above them. A `panic` type can get its
-  reserved value, which has to be proved away before use. Not yet: floats, arrays and structs, and `i128` to `u256`.
+- **`x as bits T`** reads the bits of an integer or a float as another integer or float of the same `bitSize`, with the sign or zeros above them. A `panic` type can get its
+  reserved value, which has to be proved away before use. Not yet: arrays and structs, and `i128` to `u256`.
+- **`f32` and `f64`** use nanoFahr's float instructions. An `f32` is worked out in `f64` and rounded once to `f32`, which gives the same for `+`, `-`, `*` and `/`.
+  A float written in the program is its digits as a whole number, times or over a power of ten, both held exactly, so the one operation rounds it once. Up to
+  2^53 and 10^22 for `f64`, and 2^24 and 10^10 for `f32`. An integer as `f32` keeps the bits under 2^11 as one, so it is rounded once too, and a
+  `panic` integer's `Undefined` is NaN. `round(x, way)` takes the whole part with `ftoi`, the fraction exactly, and adds or takes one by the way; a NaN, or what
+  `i64` cannot hold, is `Undefined`. A float is not refined by what the program tests. Not yet: `%` on floats, `round` to anything but `panic i64`, `f16` and the other widths, and
+  a float written with more digits than these.
 - **`over(x, mode);`** gives a variable, or every integer in an array, another mode in the code written from there to the end of its block, and
   the declared one again after it. Not yet: a field, and a whole `lazy struct`.
 - **`goto name;`** jumps to `name:` anywhere in the function. One back says `unbound`, or `decreases` and what gets smaller, which frc does not
@@ -222,7 +228,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 148 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -263,6 +269,6 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 
 ## What comes next
 
-1. The rest of the language, compiled before it is proved: `f64`, methods and traits, generics,
+1. The rest of the language, compiled before it is proved: methods and traits, generics,
    pointers and `gc`, lists and maps, modules, threads.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.

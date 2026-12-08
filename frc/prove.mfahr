@@ -56,7 +56,13 @@ void forget_globals() {
 bool is_call(i64 in 0..NODES n) {
     if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret false; }
     // bitSize(x) and the like are numbers, worked out when the program is compiled.
-    ret sort_of(node_child[n]) == K_NAME and node_meth[n] == 0 and node_case[n] == 0 and node_type[n] != t_number;
+    ret sort_of(node_child[n]) == K_NAME and node_meth[n] == 0 and node_case[n] == 0 and node_type[n] != t_number and node_sym[n] != 0;
+}
+
+// round(x, way)
+bool is_round(i64 in 0..NODES n) {
+    if (not is_rule(n, R_PRIMARY) or sort_of(node_child[n]) != K_NAME or node_sym[n] != 0 or node_case[n] != 0) { ret false; }
+    ret name_at_node(node_child[n]) == name_of("round", 0, 5);
 }
 
 // The variables a call's edit parameters can write.
@@ -606,6 +612,10 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         }
         ret;
     }
+    if (is_round(n)) {
+        visit(first_argument(n), node_type[first_argument(n)], waiting);
+        ret;
+    }
     if (is_call(n)) {
         i64 in 0..NODES args = node_next[first];
         i64 in 0..NODES k = last_kid(args);
@@ -952,6 +962,12 @@ void do_part(i64 in 0..NODES n) {
         part_len[n] = part_len[x];
     } else if (is_keep(n) or is_text(node_type[n]) and is_rule(n, R_SUM)) {
         of_type(n, t_str);
+    } else if (is_round(n)) {
+        // Undefined for a NaN
+        of_type(n, t_i64);
+    } else if (ty_form[node_type[n]] == F_FLOAT) {
+        // A float has no range, and is never Undefined.
+        of_type(n, node_type[n]);
     } else if (is_call(n)) {
         do_call(n);
     } else if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
@@ -962,7 +978,7 @@ void do_part(i64 in 0..NODES n) {
         // Any bits, but a value only if x has one
         take(first);
         put_value(first, node_type[first], false);
-        bool known = v_known;
+        bool known = v_known or ty_form[node_type[first]] == F_FLOAT;
         of_type(n, node_over[n]);
         if (not known) { part_known[n] = false; }
     } else if (is_rule(n, R_CAST) and enum_of(node_type[first]) != 0) {

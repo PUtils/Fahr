@@ -1,0 +1,20 @@
+host void print(read str text) = 1;
+ngc void main() { f64 a = 0.1; f64 b = 10000000000000000000000.0; f64 c = 123.456; f64 d = 0.000015; f64 e = -0.0; f64 f = a + 0.2;
+ modulo u64 p = a as bits modulo u64; modulo u64 q = b as bits modulo u64; modulo u64 r = c as bits modulo u64; modulo u64 s = d as bits modulo u64;
+ modulo u64 t = e as bits modulo u64; modulo u64 u = f as bits modulo u64;
+ print(`${p} ${q} ${r} ${s} ${t} ${u}\n`); small(); ways(); casts(); }
+ngc void small() { f32 a = 0.1; f32 b = a + 0.2; f32 c = 1.0; f32 d = c / 3.0; f64 e = 2.5 * 1.5 - 0.25;
+ modulo u32 p = a as bits modulo u32; modulo u32 q = b as bits modulo u32; modulo u32 r = d as bits modulo u32; modulo u64 s = e as bits modulo u64;
+ bool lt = a < b; bool le = b <= a; bool same = c == 1.0; bool differ = a != a;
+ print(`${p} ${q} ${r} ${s} ${lt} ${le} ${same} ${differ}\n`); }
+ngc void ways() { f64 x = 2.5; f64 y = -2.5; f64 z = 3.5; f64 w = -2.7; f32 v = 0.5;
+ panic i64 a = round(x, banker); panic i64 b = round(y, banker); panic i64 c = round(z, banker); panic i64 d = round(x, close); panic i64 e = round(y, close);
+ panic i64 f = round(w, ceiling); panic i64 g = round(w, floor); panic i64 h = round(w, zero); panic i64 i = round(w, away); panic i64 j = round(v, close);
+ panic i64 k = round(w, close); panic i64 l = round(x, away);
+ f64 nan = 0.0 / 0.0; panic i64 m = round(nan, floor); bool n = m is Undefined; bool o = nan == nan; f64 big = 10000000000000000000.0; panic i64 q = round(big, zero); bool r = q is Undefined;
+ print(`${a} ${b} ${c} ${d} ${e} ${f} ${g} ${h} ${i} ${j} ${k} ${l} ${n} ${o} ${r}\n`); }
+ngc void casts() { modulo u64 a = 18446744073709551615; f64 b = a as f64; modulo u64 p = b as bits modulo u64;
+ panic i64 c = 9007199254740993; f32 d = c as f32; modulo u32 q = d as bits modulo u32;
+ panic i64 e = 1152921573326323713; f32 f = e as f32; modulo u32 r = f as bits modulo u32;
+ panic i32 g = -7; f64 h = g as f64; panic i64 s = round(h, zero); f32 i = h as f32; f64 j = i as f64; panic i64 t = round(j * 3.0, zero);
+ print(`${p} ${q} ${r} ${s} ${t}\n`); }
