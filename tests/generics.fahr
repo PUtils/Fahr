@@ -1,0 +1,71 @@
+host void print(read str text) = 1;
+struct Pair<A, B> { A first; B second; }
+struct Boxed<T> { Pair<T, T> both; T[2] more; }
+struct Square { clamp i64 side; }
+struct Circle { clamp i64 r; }
+trait Area {
+    ngc clamp i64 area(read self);
+}
+impl Area for Square {
+    ngc clamp i64 area(read self) { ret self.side * self.side; }
+}
+impl Area for Circle {
+    ngc clamp i64 area(read self) { ret 3 * self.r * self.r; }
+}
+ngc T max<T>(T a, T b) {
+    if (a > b) { ret a; }
+    ret b;
+}
+ngc T biggest<T>(read T[4] xs) {
+    T best = xs[0];
+    for (panic i64 i = 1; i < xs.len; i++) { best = max(best, xs[i]); }
+    ret best;
+}
+ngc clamp i64 total<T : Area>(read T[] xs) {
+    clamp i64 sum = 0;
+    for (panic i64 i = 0; i < xs.len; i++) { sum = sum + xs[i].area(); }
+    ret sum;
+}
+ngc Pair<B, A> swap<A, B>(read Pair<A, B> p) {
+    Pair<B, A> q = 0;
+    q.first = p.second;
+    q.second = p.first;
+    ret q;
+}
+ngc Boxed<T> boxed<T>(T x) {
+    Boxed<T> b = 0;
+    b.both.first = x;
+    b.both.second = x;
+    b.more[1] = x;
+    ret b;
+}
+ngc T power<T>(T x, clamp i64 in 0..20 n) {
+    T r = 1;
+    for (clamp i64 i = 0; i < n; i++) { r = r * x; }
+    ret r;
+}
+ngc option<T> half<T>(T x) {
+    if (x % 2 == 1) { ret none; }
+    ret some(x / 2);
+}
+ngc void main() {
+    clamp u8[4] bytes = 0;
+    bytes[0] = 7; bytes[1] = 200; bytes[2] = 9; bytes[3] = 1;
+    clamp i64[4] longs = 0;
+    longs[0] = -5; longs[1] = -2; longs[2] = -9; longs[3] = -7;
+    Square[2] squares = 0;
+    squares[0].side = 2; squares[1].side = 3;
+    Circle[1] circles = 0;
+    circles[0].r = 1;
+    Pair<clamp i64, bool> p = 0;
+    p.first = 42;
+    p.second = true;
+    Pair<bool, clamp i64> q = swap(p);
+    Boxed<clamp u8> b = boxed<clamp u8>(250);
+    clamp u8 inside = b.more[1];
+    clamp i64 big = power<clamp i64>(3, 4);
+    clamp u8 small = power(bytes[2], 2);
+    clamp i64 h = match (half(big)) { some v => v.value, none => -1, };
+    clamp u8 g = match (half(small)) { some v => v.value, none => 0, };
+    print(`${h} ${g} ${biggest(bytes)} ${biggest(longs)} ${total(squares)} ${total(circles)} ${q.first} ${q.second} ${b.both.second} ${inside} ${big} ${small}\n`);
+}

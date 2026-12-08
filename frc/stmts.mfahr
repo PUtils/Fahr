@@ -39,33 +39,52 @@ bool no_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
 // ---- Declarations ----
 
 void read_struct(i64 in 0..NODES n) {
-    make_types_in(n);
+    i64 in 0..SYMS s = struct_at(n);
+}
+
+// A struct, or a generic one. Gives it.
+i64 in 0..SYMS struct_at(i64 in 0..NODES n) {
     i64 in 0..NODES k = node_child[n];
     if (sort_of(k) != K_STRUCT) { k = node_next[k]; }
     k = node_next[k];
-    i64 in 0..SYMS s = declare(k, S_STRUCT, 0, n);
-    if (s == 0) { ret; }
-    k = node_next[k];
-    if (sort_of(k) != K_LBRACE) {
-        not_yet(k, "generic structs");
-        ret;
+    i64 in 0..NODES tp = node_next[k];
+    if (is_rule(tp, R_TYPE_PARAMS)) {
+        i64 in 0..SYMS g = declare(k, S_GENERIC, 0, n);
+        if (g == 0) { ret 0; }
+        sym_tparams[g] = tp;
+        check_params(tp);
+        ret g;
     }
-    k = node_next[k];
+    make_types_in(n);
+    if (failed) { ret 0; }
+    i64 in 0..SYMS s = declare(k, S_STRUCT, 0, n);
+    if (s == 0) { ret 0; }
+    name_sym[sym_name[s]] = 0;
+    read_fields(s, node_next[node_next[k]]);
+    name_sym[sym_name[s]] = s;
+    ret s;
+}
+
+// The fields of struct s, from k on to the }
+void read_fields(i64 in 0..SYMS s, i64 in 0..NODES first) {
+    i64 in 0..NODES k = first;
     sym_first[s] = parts;
     sym_count[s] = 0;
     sym_clear[s] = true;
-    name_sym[sym_name[s]] = 0;
     for (i64 i = 0; i < NODES; i++) {
-        if (failed or sort_of(k) == K_RBRACE) { break; }
+        if (failed or k == 0 or sort_of(k) == K_RBRACE) { break; }
         i64 in 0..TYPES t = read_type(k, false);
         if (failed or no_value(k, t)) { ret; }
+        if (ty_form[t] == F_STRUCT and ty_struct[t] == s) {
+            complain(k, "a struct cannot hold itself");
+            ret;
+        }
         k = node_next[k];
         add_part(s, k, t, P_COPY);
         if (not clears(t)) { sym_clear[s] = false; }
         if (has_range(t)) { sym_ranged[s] = true; }
         k = node_next[node_next[k]];
     }
-    name_sym[sym_name[s]] = s;
 }
 
 // enum E { a, b(T x, U y), c = 4 }. Each case is a symbol after E's, which is a struct of its payload, and is not a name of its own.
@@ -249,6 +268,12 @@ i64 in 0..TYPES type_arg(i64 in 0..NODES k) {
 i64 in 0..TYPES make_named(i64 in 0..NODES m) {
     i64 in 0..NODES name = node_child[m];
     i64 in 0..NODES args = node_next[name];
+    i64 in 0..SYMS g = name_sym[name_at_node(name)];
+    if (g != 0 and sym_kind[g] == S_GENERIC and sort_of(name) == K_TYPENAME) {
+        i64 in 0..TYPES made = struct_copy(m, g, args);
+        node_over[m] = made;
+        ret made;
+    }
     u8 kind = 0;
     if (name_is(name_at_node(name), "option")) { kind = 1; }
     if (name_is(name_at_node(name), "result")) { kind = 2; }
@@ -285,12 +310,24 @@ i64 in 0..TYPES make_named(i64 in 0..NODES m) {
 
 // Makes each type named with arguments in n, as option<T>, each once those inside it are made. A declaration has them made before its fields or parameters
 // are counted, as each of these adds the fields of its cases.
+// A generic struct's copy is made in the same way: its fields are read once the types in them are made, which may need other copies first.
 void make_types_in(i64 in 0..NODES n) {
+    i64 in 0..BINDS was_from = named_from;
+    i64 in 0..BINDS was_to = named_to;
+    work_node[0] = n;
+    work_sym[0] = 0;
+    work_from[0] = named_from;
+    work_to[0] = named_to;
+    work_top = 1;
     for (i64 i = 0; i < NODES; i++) {
-        if (failed) { ret; }
+        if (failed or work_top < 1) { break; }
+        i64 in 0..64 w = work_top - 1;
+        i64 in 0..NODES root = work_node[w];
+        named_from = work_from[w];
+        named_to = work_to[w];
         i64 in 0..NODES found = 0;
-        for (i64 m = n; m < NODES; m++) {
-            if (m >= node_end[n] or found != 0) { break; }
+        for (i64 m = root; m < NODES; m++) {
+            if (m >= node_end[root] or found != 0) { break; }
             if (is_rule(m, R_NAMED_TYPE) and node_over[m] == 0) {
                 bool ready = true;
                 for (i64 k = m + 1; k < NODES; k++) {
@@ -300,14 +337,46 @@ void make_types_in(i64 in 0..NODES n) {
                 if (ready) { found = m; }
             }
         }
-        if (found == 0) { ret; }
-        i64 in 0..TYPES made = make_named(found);
-        if (made == 0 and not failed) { ret; }
+        if (found == 0) {
+            i64 in 0..SYMS c = work_sym[w];
+            if (c != 0) { read_fields(c, node_next[brace_in(root)]); }
+            work_top = w;
+        } else {
+            made_copy = 0;
+            i64 in 0..TYPES made = make_named(found);
+            if (made == 0 and not failed) { break; }
+            if (made_copy != 0) {
+                if (work_top >= 63) {
+                    too_big("generic structs inside each other too deep");
+                    break;
+                }
+                i64 in 0..64 top = work_top;
+                work_node[top] = sym_node[made_copy];
+                work_sym[top] = made_copy;
+                work_from[top] = sym_binds[made_copy];
+                i64 end = sym_binds[made_copy] + count_params(sym_tparams[sym_template[made_copy]]) else { break; };
+                if (end in 0..BINDS) { work_to[top] = end; }
+                work_top = top + 1;
+            }
+        }
     }
+    named_from = was_from;
+    named_to = was_to;
 }
 
+// The { among the parts of n
+i64 in 0..NODES brace_in(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or sort_of(k) == K_LBRACE) { ret k; }
+        k = node_next[k];
+    }
+    ret 0;
+}
+
+// A type named with arguments, which make_types_in has made
 i64 in 0..TYPES read_named(i64 in 0..NODES n) {
-    if (node_over[n] == 0) { make_types_in(n); }
+    if (node_over[n] == 0 and not failed) { not_yet(n, "a type with types after it, here"); }
     ret node_over[n];
 }
 
@@ -435,6 +504,7 @@ void add_self(i64 in 0..SYMS s, i64 in 0..NODES k, u8 pass) {
 }
 
 void read_globals(i64 in 0..NODES n) {
+    make_types_in(n);
     i64 in 0..NODES k = node_next[node_next[node_child[n]]];
     for (i64 i = 0; i < NODES; i++) {
         if (failed or sort_of(k) == K_RBRACE) { ret; }
@@ -516,10 +586,26 @@ void read_header(i64 in 0..NODES n) {
 
 // A function's header h, of n, or a trait's, which is its own n. Gives the function.
 i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
-    make_types_in(h);
     if (not is_rule(h, R_HEADER)) {
         not_yet(n, "parameters with their types after the parentheses");
         ret 0;
+    }
+    i64 in 0..NODES tp = type_params_in(h);
+    if (tp != 0 and making == 0) {
+        if (impl_type != 0) {
+            not_yet(tp, "a generic method");
+            ret 0;
+        }
+        i64 in 0..NODES name = node_child[h];
+        for (i64 i = 0; i < NODES; i++) {
+            if (name == 0 or node_next[name] == tp) { break; }
+            name = node_next[name];
+        }
+        i64 in 0..SYMS g = declare(name, S_GENERIC, 0, n);
+        if (g == 0) { ret 0; }
+        sym_tparams[g] = tp;
+        check_params(tp);
+        ret g;
     }
     read_header_body(h, n);
 }
@@ -527,6 +613,7 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
 // The header h, declared as the function whose defining node is `node` (the R_FUNCTION in a program, or
 // the header itself in an .ifahr, where a function is written with no body).
 void read_header_body(i64 in 0..NODES h, i64 in 0..NODES node) {
+    make_types_in(h);
     i64 in 0..NODES k = node_child[h];
     bool recursive = false;
     bool unbound_word = false;
@@ -551,7 +638,13 @@ void read_header_body(i64 in 0..NODES h, i64 in 0..NODES node) {
     if (failed) { ret 0; }
     k = node_next[k];
     i64 in 0..SYMS s = 0;
-    if (impl_type != 0) { s = declare_method(k, t, node); } else { s = declare(k, S_FUNCTION, t, node); }
+    if (making != 0) {
+        s = declare_copy(k, S_FUNCTION, t, node);
+    } else if (impl_type != 0) {
+        s = declare_method(k, t, node);
+    } else {
+        s = declare(k, S_FUNCTION, t, node);
+    }
     if (s == 0) { ret; }
     sym_recursive[s] = recursive;
     sym_unbound[s] = unbound_word;
@@ -567,8 +660,9 @@ void read_header_body(i64 in 0..NODES h, i64 in 0..NODES node) {
         c = node_next[c];
     }
     k = node_next[k];
+    if (is_rule(k, R_TYPE_PARAMS)) { k = node_next[k]; }
     if (sort_of(k) != K_LPAREN) {
-        not_yet(k, "generic functions");
+        not_yet(k, "parameters with their types after the parentheses");
         ret 0;
     }
     k = node_next[k];
@@ -1692,6 +1786,16 @@ void check_body(i64 in 0..SYMS s) {
     i64 in 0..SYMS mark = syms;
     i64 in 0..NODES dead = 0;           // a statement that always leaves, after which the next is never reached
     fn = s;
+    named_from = 0;
+    named_to = 0;
+    if (sym_template[s] != 0) {
+        named_from = sym_binds[s];
+        i64 end = named_from + count_params(sym_tparams[sym_template[s]]) else { ret; };
+        if (end in 0..BINDS) { named_to = end; }
+    }
+    make_types_in(sym_node[s]);
+    read_given(sym_node[s]);
+    if (failed) { ret; }
     if (syms < SYMS - 2) {
         // ret, in ensures. It has no name.
         syms = syms + 1;
@@ -1707,7 +1811,7 @@ void check_body(i64 in 0..SYMS s) {
     i64 in 0..PARTS count = sym_count[s];
     i64 in 0..NODES h = node_child[sym_node[s]];
     // A parameter's name is the last part of it.
-    i64 in 0..NODES k = node_next[node_next[node_next[node_next[node_child[h]]]]];
+    i64 in 0..NODES k = params_start(h);
     if (is_rule(k, R_PARAMS)) { k = node_child[k]; }
     for (i64 p = 0; p < PARTS; p++) {
         if (p >= from and p - from < count) {
@@ -1828,11 +1932,23 @@ void check_program(i64 in 0..NODES root) {
     }
     i64 in 0..SYMS declared = syms;
     if (syms < SYMS - 1) { globals_end = syms + 1; }
+    // A copy of a generic is declared where it is first used, and its body is checked after that.
     for (i64 s = 1; s < SYMS; s++) {
-        if (s > declared or failed) { ret; }
-        if (sym_kind[s] == S_FUNCTION and not sym_broken[s] and not sym_imported[s]) {
+        if (s > syms or failed) { break; }
+        if (sym_kind[s] == S_FUNCTION and not sym_broken[s] and not sym_imported[s] and (s <= declared or sym_template[s] != 0)) {
             i64 in 0..SYMS mark = syms;
-            check_body(s);
+            for (i64 tries = 0; tries < SYMS; tries++) {
+                mark = syms;
+                check_body(s);
+                if (not failed or copy_wanted == 0) { break; }
+                // The body calls a copy of a generic that is not made yet: it is made, and the body is checked again.
+                failed = false;
+                undo_body(s, mark);
+                i64 in 0..SYMS g = copy_wanted;
+                copy_wanted = 0;
+                i64 in 0..SYMS c = copy_of(g, wanted_types, wanted_count);
+                if (failed) { ret; }
+            }
             if (failed) {
                 sym_broken[s] = true;
                 leave_scope(mark);
@@ -1840,6 +1956,8 @@ void check_program(i64 in 0..NODES root) {
             }
         }
     }
+    // The copies of generics are declared after the globals: what comes after the checking finds them as it finds the other functions.
+    if (syms < SYMS - 1) { globals_end = syms + 1; }
 }
 
 // ---- Methods: x.f(a) is f(x, a) ----
@@ -2108,6 +2226,7 @@ void read_impl(i64 in 0..NODES n) {
         impl_trait = tr;
         k = node_next[node_next[k]];
     }
+    make_types_in(k);
     i64 in 0..TYPES t = read_type(k, false);
     if (failed) { ret; }
     if (ty_form[t] != F_STRUCT) {
@@ -2123,6 +2242,11 @@ void read_impl(i64 in 0..NODES n) {
     }
     impl_type = 0;
     if (impl_trait != 0 and not failed) { check_implements(n, impl_trait, t); }
+    if (impl_trait != 0 and not failed and impls < SYMS - 1) {
+        impl_for_type[impls] = t;
+        impl_for_trait[impls] = impl_trait;
+        impls = impls + 1;
+    }
     impl_trait = 0;
 }
 
@@ -2185,4 +2309,539 @@ void check_implements(i64 in 0..NODES n, i64 in 0..SYMS tr, i64 in 0..TYPES t) {
             sym_trait[m] = tr;
         }
     }
+}
+
+// ---- Generics: a copy for each list of types ----
+
+// A generic is not checked where it is declared. Each list of types it is used with gets a copy of its nodes, which is declared with the type
+// parameters naming those types, and is then checked and compiled as if it were written out.
+
+// Node k of the nodes from n on, as copied to the nodes from base on
+i64 in 0..NODES moved(i64 in 0..NODES k, i64 in 0..NODES n, i64 in 0..NODES base) {
+    if (k == 0) { ret 0; }
+    i64 m = k - n + base else { ret 0; };
+    if (m in 0..NODES) { ret m; }
+    ret 0;
+}
+
+// Copies the rule n and all its parts to new nodes after the others, and gives the copy.
+i64 in 0..NODES copy_tree(i64 in 0..NODES n) {
+    i64 count = node_end[n] - n else { ret 0; };
+    i64 in 0..NODES base = 0;
+    if (nodes < NODES - 1) { base = nodes + 1; }
+    i64 last = base + count else { ret 0; };
+    if (count < 1 or base == 0 or last >= NODES) {
+        too_big("too many copies of generics");
+        ret 0;
+    }
+    for (i64 i = 0; i < NODES; i++) {
+        if (i >= count) { break; }
+        i64 from = n + i else { ret 0; };
+        i64 to = base + i else { ret 0; };
+        if (from in 0..NODES and to in 0..NODES) {
+            node_rule[to] = node_rule[from];
+            node_tok[to] = node_tok[from];
+            node_child[to] = moved(node_child[from], n, base);
+            node_next[to] = moved(node_next[from], n, base);
+            node_end[to] = moved(node_end[from], n, base);
+        }
+    }
+    node_next[base] = 0;
+    i64 top = last - 1 else { ret 0; };
+    if (top in 0..NODES) { nodes = top; }
+    ret base;
+}
+
+// The name of a type parameter k, which is the parameter itself or the first part of it, with its bounds after it
+i64 in 0..NODES param_name(i64 in 0..NODES k) {
+    if (node_rule[k] != 0) { ret node_child[k]; }
+    ret k;
+}
+
+// The type parameters of tp, one after another: the first, or the one after k
+i64 in 0..NODES next_param(i64 in 0..NODES tp, i64 in 0..NODES k) {
+    i64 in 0..NODES c = node_next[node_child[tp]];
+    if (k != 0) { c = node_next[k]; }
+    if (sort_of(c) == K_COMMA) { c = node_next[c]; }
+    if (sort_of(c) == K_MORE) { ret 0; }
+    ret c;
+}
+
+i64 in 0..BINDS count_params(i64 in 0..NODES tp) {
+    i64 in 0..BINDS count = 0;
+    i64 in 0..NODES k = next_param(tp, 0);
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (count < BINDS - 1) { count = count + 1; }
+        k = next_param(tp, k);
+    }
+    ret count;
+}
+
+// The type parameters of a generic: each a name of its own, and each bound a trait.
+void check_params(i64 in 0..NODES tp) {
+    i64 in 0..NODES k = next_param(tp, 0);
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or failed) { ret; }
+        i64 in 0..NODES name = param_name(k);
+        if (sort_of(name) != K_TYPENAME) {
+            complain(name, "a type parameter is a type's name");
+            ret;
+        }
+        i64 in 0..NODES other = next_param(tp, 0);
+        for (i64 j = 0; j < NODES; j++) {
+            if (other == k or other == 0) { break; }
+            if (name_at_node(param_name(other)) == name_at_node(name)) { complain(name, "this type parameter is named twice"); }
+            other = next_param(tp, other);
+        }
+        i64 in 0..NODES b = 0;
+        if (node_rule[k] != 0) { b = node_next[name]; }
+        for (i64 j = 0; j < NODES; j++) {
+            if (b == 0) { break; }
+            if (sort_of(b) == K_TYPENAME) {
+                i64 in 0..SYMS tr = name_sym[name_at_node(b)];
+                if (tr == 0 or sym_kind[tr] != S_TRAIT) { complain(b, "a type parameter is bound by a trait, and this is not one"); }
+            }
+            b = node_next[b];
+        }
+        k = next_param(tp, k);
+    }
+}
+
+// Whether type t has an impl of trait tr
+bool implements(i64 in 0..TYPES t, i64 in 0..SYMS tr) {
+    for (i64 i = 0; i < SYMS; i++) {
+        if (i >= impls) { break; }
+        if (impl_for_type[i] == t and impl_for_trait[i] == tr) { ret true; }
+    }
+    ret false;
+}
+
+// Gives each type in got, for the type parameters of tp, as found where at is. Each has to implement the traits that bound it.
+bool check_bounds(i64 in 0..NODES at, i64 in 0..NODES tp, read i64 in 0..TYPES[16] got) {
+    i64 in 0..NODES k = next_param(tp, 0);
+    for (i64 i = 0; i < 16; i++) {
+        if (k == 0 or failed) { break; }
+        i64 in 0..NODES b = 0;
+        if (node_rule[k] != 0) { b = node_next[param_name(k)]; }
+        for (i64 j = 0; j < NODES; j++) {
+            if (b == 0) { break; }
+            i64 in 0..SYMS tr = name_sym[name_at_node(b)];
+            i64 in 0..TYPES t = got[i];
+            if (sort_of(b) == K_TYPENAME and t in 0..TYPES and not implements(t, tr)) {
+                if (wrong(at)) {
+                    say("a type given for ");
+                    say_name(name_at_node(param_name(k)));
+                    say(" does not implement ");
+                    say_name(name_at_node(b));
+                    put('\n');
+                }
+                ret false;
+            }
+            b = node_next[b];
+        }
+        k = next_param(tp, k);
+    }
+    ret not failed;
+}
+
+// The name of the number-th copy of generic g, as g<number>: no program can name it, so it is no other's.
+i64 in 0..NAMES copy_name(i64 in 0..SYMS g, i64 in 0..SYMS number) {
+    u8[80] text = 0;
+    i64 in 0..80 at = 0;
+    i64 in 0..NAMES name = sym_name[g];
+    for (i64 i = 0; i < 64; i++) {
+        if (i >= name_len[name]) { break; }
+        i64 p = name_at[name] + i else { break; };
+        if (p in 0..POOL and at < 64) {
+            text[at] = pool[p];
+            at = at + 1;
+        }
+    }
+    text[at] = '<';
+    if (at < 79) { at = at + 1; }
+    u8[8] digits = 0;
+    i64 in 0..9 count = 0;
+    i64 in 0..SYMS v = number;
+    for (i64 i = 0; i < 8; i++) {
+        if (count < 8) {
+            digits[count] = (48 + v % 10) as u8;
+            count = count + 1;
+        }
+        v = v / 10;
+        if (v == 0) { break; }
+    }
+    for (i64 i = 0; i < 8; i++) {
+        if (i >= count) { break; }
+        i64 d = count - 1 - i else { break; };
+        if (d in 0..8 and at < 78) {
+            text[at] = digits[d];
+            at = at + 1;
+        }
+    }
+    text[at] = '>';
+    if (at < 79) { at = at + 1; }
+    ret name_of(text, 0, at);
+}
+
+// Declares the copy of the generic being made, whose name is at k. It is not a name the program has.
+i64 in 0..SYMS declare_copy(i64 in 0..NODES k, u8 what, i64 in 0..TYPES t, i64 in 0..NODES n) {
+    if (syms >= SYMS - 1) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    i64 in 0..SYMS number = 1;
+    for (i64 c = 1; c < SYMS; c++) {
+        if (c > syms) { break; }
+        if (sym_template[c] == making and number < SYMS - 1) { number = number + 1; }
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS s = syms;
+    sym_kind[s] = what;
+    sym_name[s] = copy_name(making, number);
+    sym_type[s] = t;
+    sym_node[s] = n;
+    sym_pass[s] = P_COPY;
+    sym_depth[s] = 0;
+    ret s;
+}
+
+// The copy of generic g made for the count types in got, or 0
+i64 in 0..SYMS find_copy(i64 in 0..SYMS g, read i64 in 0..TYPES[16] got, i64 in 0..17 count) {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sym_template[s] == g) {
+            bool same = true;
+            for (i64 i = 0; i < 16; i++) {
+                if (i >= count) { break; }
+                i64 b = sym_binds[s] + i else { ret 0; };
+                if (b in 0..BINDS) {
+                    if (bind_type[b] != got[i]) { same = false; }
+                }
+            }
+            if (same) { ret s; }
+        }
+    }
+    ret 0;
+}
+
+// Keeps the types in got for a copy of g, with the names of g's type parameters. Gives where they start.
+i64 in 0..BINDS keep_types(i64 in 0..SYMS g, read i64 in 0..TYPES[16] got, i64 in 0..17 count) {
+    i64 in 0..BINDS from = binds;
+    i64 end = from + count else { ret 0; };
+    if (end >= BINDS) {
+        too_big("too many copies of generics");
+        ret 0;
+    }
+    i64 in 0..NODES k = next_param(sym_tparams[g], 0);
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= count) { break; }
+        i64 b = from + i else { ret 0; };
+        if (b in 0..BINDS) {
+            bind_name[b] = name_at_node(param_name(k));
+            bind_type[b] = got[i];
+        }
+        k = next_param(sym_tparams[g], k);
+    }
+    if (end in 0..BINDS) { binds = end; }
+    ret from;
+}
+
+// The copy of generic function g for the count types in got, made if there is none yet.
+i64 in 0..SYMS copy_of(i64 in 0..SYMS g, read i64 in 0..TYPES[16] got, i64 in 0..17 count) {
+    i64 in 0..SYMS found = find_copy(g, got, count);
+    if (found != 0) { ret found; }
+    i64 in 0..BINDS from = keep_types(g, got, count);
+    if (failed) { ret 0; }
+    i64 in 0..NODES copy = copy_tree(sym_node[g]);
+    if (copy == 0) { ret 0; }
+    i64 in 0..BINDS was_from = named_from;
+    i64 in 0..BINDS was_to = named_to;
+    i64 in 0..TYPES was_impl = impl_type;
+    named_from = from;
+    i64 end = from + count else { ret 0; };
+    if (end in 0..BINDS) { named_to = end; }
+    making = g;
+    impl_type = 0;
+    i64 in 0..SYMS s = read_head(copy, node_child[copy]);
+    named_from = was_from;
+    named_to = was_to;
+    making = 0;
+    impl_type = was_impl;
+    if (s != 0) {
+        sym_template[s] = g;
+        sym_binds[s] = from;
+    }
+    ret s;
+}
+
+// What a try at checking function s left, from symbol mark on, taken back
+void undo_body(i64 in 0..SYMS s, i64 in 0..SYMS mark) {
+    leave_scope(mark);
+    for (i64 v = mark + 1; v < SYMS; v++) {
+        if (v > syms) { break; }
+        sym_kind[v] = 0;
+        sym_template[v] = 0;
+        sym_enum[v] = 0;
+    }
+    i64 in 0..NODES n = sym_node[s];
+    for (i64 p = n; p < NODES; p++) {
+        if (p >= node_end[n]) { break; }
+        node_type[p] = 0;
+        node_want[p] = 0;
+        node_over[p] = 0;
+        node_sym[p] = 0;
+        written[p] = false;
+        node_known[p] = false;
+        node_value[p] = 0;
+        order[p] = 0;
+        node_case[p] = 0;
+        node_label[p] = 0;
+        node_meth[p] = 0;
+        node_cap[p] = 0;
+        node_most[p] = 0;
+        loop_by[p] = 0;
+        loop_way[p] = 0;
+        vow[p] = 0;
+        lent[p] = false;
+        saved[p] = false;
+        is_last[p] = false;
+        bits_of_node[p] = 0;
+        part_known[p] = false;
+        part_from[p] = 0;
+        part_to[p] = 0;
+        part_below[p] = 0;
+        part_len[p] = 0;
+        part_in[p] = 0;
+    }
+}
+
+// The types written in the calls in n, as f<T>(...), each read into node_given, as a call's type is not read while its expression is.
+void read_given(i64 in 0..NODES n) {
+    for (i64 p = n; p < NODES; p++) {
+        if (p >= node_end[n] or failed) { break; }
+        if (is_rule(p, R_CALL_ARGS) and is_rule(node_child[p], R_TYPE_ARGS)) {
+            i64 in 0..NODES a = node_next[node_child[node_child[p]]];
+            for (i64 j = 0; j < NODES; j++) {
+                if (a == 0 or failed or sort_of(a) == K_MORE) { break; }
+                if (sort_of(a) != K_COMMA) {
+                    i64 in 0..TYPES t = read_type(a, false);
+                    if (failed or no_value(a, t)) { ret; }
+                    node_given[a] = t;
+                }
+                a = node_next[a];
+            }
+        }
+    }
+}
+
+// What a parameter's type q says of the type parameters of tp, given an argument of type t: a type parameter alone is t, and one with
+// [] after it is what t is an array of.
+void learn_type(i64 in 0..NODES q, i64 in 0..TYPES t, i64 in 0..NODES tp, edit i64 in 0..TYPES[16] got) {
+    if (t == 0 or t == t_number or t == t_text) { ret; }
+    i64 in 0..TYPES e = t;
+    i64 in 0..NODES base = q;
+    if (is_rule(q, R_TYPE)) {
+        base = node_child[q];
+        i64 in 0..NODES k = node_next[base];
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { break; }
+            if (sort_of(k) == K_LBRACKET) {
+                if (ty_form[e] != F_ARRAY) { ret; }
+                e = ty_elem[e];
+            }
+            k = node_next[k];
+        }
+    }
+    if (is_rule(base, R_NAMED_TYPE)) {
+        // G<T, U>, given a copy of G: each of its types, where a type parameter alone is written
+        i64 in 0..SYMS g = name_sym[name_at_node(node_child[base])];
+        i64 in 0..NODES args = node_next[node_child[base]];
+        if (g == 0 or sym_kind[g] != S_GENERIC or ty_form[e] != F_STRUCT or not is_rule(args, R_TYPE_ARGS)) { ret; }
+        i64 in 0..SYMS c = ty_struct[e];
+        if (sym_template[c] != g) { ret; }
+        i64 in 0..NODES a = node_next[node_child[args]];
+        i64 in 0..BINDS b = sym_binds[c];
+        for (i64 j = 0; j < NODES; j++) {
+            if (a == 0 or sort_of(a) == K_MORE) { break; }
+            if (sort_of(a) != K_COMMA) {
+                learn_name(a, bind_type[b], tp, got);
+                if (b < BINDS - 1) { b = b + 1; }
+            }
+            a = node_next[a];
+        }
+        ret;
+    }
+    learn_name(base, e, tp, got);
+}
+
+// A type parameter alone, at q, given type t
+void learn_name(i64 in 0..NODES q, i64 in 0..TYPES t, i64 in 0..NODES tp, edit i64 in 0..TYPES[16] got) {
+    if (sort_of(q) != K_TYPENAME or node_rule[q] != 0) { ret; }
+    i64 in 0..NODES k = next_param(tp, 0);
+    for (i64 i = 0; i < 16; i++) {
+        if (k == 0) { ret; }
+        if (name_at_node(param_name(k)) == name_at_node(q)) {
+            if (got[i] == 0) {
+                got[i] = t;
+            } else if (got[i] != t) {
+                if (wrong(q)) {
+                    say("the arguments give ");
+                    say_name(name_at_node(q));
+                    say(" two types: write which, as in f<T>(...)\n");
+                }
+            }
+            ret;
+        }
+        k = next_param(tp, k);
+    }
+}
+
+// The copy of generic function g that call n is of: for the types it writes, or else for those of its arguments.
+i64 in 0..SYMS call_copy(i64 in 0..NODES n, i64 in 0..SYMS g, i64 in 0..NODES args) {
+    i64 in 0..NODES tp = sym_tparams[g];
+    i64 in 0..BINDS count = count_params(tp);
+    if (count > 16) {
+        not_yet(tp, "more than 16 type parameters");
+        ret 0;
+    }
+    i64 in 0..TYPES[16] got = 0;
+    i64 in 0..NODES ta = node_child[args];
+    if (is_rule(ta, R_TYPE_ARGS)) {
+        i64 in 0..NODES a = node_next[node_child[ta]];
+        i64 in 0..17 i = 0;
+        for (i64 j = 0; j < NODES; j++) {
+            if (a == 0 or failed or sort_of(a) == K_MORE) { break; }
+            if (sort_of(a) != K_COMMA) {
+                if (i < 16) { got[i] = node_given[a]; }
+                if (i < 16) { i = i + 1; }
+            }
+            a = node_next[a];
+        }
+        if (i != count) {
+            if (wrong(ta)) {
+                say_name(sym_name[g]);
+                say(" takes ");
+                say_value(count);
+                if (count == 1) { say(" type\n"); } else { say(" types\n"); }
+            }
+            ret 0;
+        }
+    } else {
+        i64 in 0..NODES p = params_start(node_child[sym_node[g]]);
+        if (is_rule(p, R_PARAMS)) { p = node_child[p]; }
+        i64 in 0..NODES a = first_argument(n);
+        for (i64 j = 0; j < NODES; j++) {
+            if (p == 0 or a == 0 or failed) { break; }
+            if (is_rule(p, R_PARAM)) {
+                i64 in 0..NODES q = node_child[p];
+                if (sort_of(q) == K_READ or sort_of(q) == K_EDIT) { q = node_next[q]; }
+                learn_type(q, node_type[a], tp, got);
+                a = next_argument(a);
+            }
+            if (sort_of(p) == K_RPAREN) { break; }
+            p = node_next[p];
+        }
+        if (failed) { ret 0; }
+        i64 in 0..NODES k = next_param(tp, 0);
+        for (i64 i = 0; i < 16; i++) {
+            if (k == 0) { break; }
+            if (got[i] == 0) {
+                if (wrong(node_child[n])) {
+                    say("the arguments do not give ");
+                    say_name(name_at_node(param_name(k)));
+                    say(" a type: write the types, as in ");
+                    say_name(sym_name[g]);
+                    say("<T>(...)\n");
+                }
+                ret 0;
+            }
+            k = next_param(tp, k);
+        }
+    }
+    if (not check_bounds(node_child[n], tp, got)) { ret 0; }
+    i64 in 0..SYMS found = find_copy(g, got, count);
+    if (found != 0) { ret found; }
+    // The copy is made where the body this is in is checked from, which checks it again: copying here would come back to this.
+    copy_wanted = g;
+    wanted_types = got;
+    wanted_count = count;
+    failed = true;
+    ret 0;
+}
+
+// The type at m, a generic struct with its types after it
+i64 in 0..TYPES struct_copy(i64 in 0..NODES m, i64 in 0..SYMS g, i64 in 0..NODES args) {
+    i64 in 0..NODES tp = sym_tparams[g];
+    i64 in 0..BINDS count = count_params(tp);
+    if (count > 16) {
+        not_yet(tp, "more than 16 type parameters");
+        ret 0;
+    }
+    i64 in 0..TYPES[16] got = 0;
+    i64 in 0..17 i = 0;
+    if (is_rule(args, R_TYPE_ARGS)) {
+        i64 in 0..NODES a = node_next[node_child[args]];
+        for (i64 j = 0; j < NODES; j++) {
+            if (a == 0 or failed or sort_of(a) == K_MORE) { break; }
+            if (sort_of(a) != K_COMMA) {
+                i64 in 0..TYPES t = type_arg(a);
+                if (failed) { ret 0; }
+                if (i < 16) { got[i] = t; }
+                if (i < 16) { i = i + 1; }
+            }
+            a = node_next[a];
+        }
+    }
+    if (i != count) {
+        if (wrong(m)) {
+            say_name(sym_name[g]);
+            say(" takes ");
+            say_value(count);
+            if (count == 1) { say(" type\n"); } else { say(" types\n"); }
+        }
+        ret 0;
+    }
+    if (not check_bounds(m, tp, got)) { ret 0; }
+    i64 in 0..SYMS s = find_copy(g, got, count);
+    if (s == 0) {
+        // A new copy: its fields are read by make_types_in, once the types in them are made.
+        i64 in 0..BINDS from = keep_types(g, got, count);
+        if (failed) { ret 0; }
+        i64 in 0..NODES copy = copy_tree(sym_node[g]);
+        if (copy == 0) { ret 0; }
+        i64 in 0..SYMS was_making = making;
+        making = g;
+        s = declare_copy(node_child[copy], S_STRUCT, 0, copy);
+        making = was_making;
+        if (s == 0) { ret 0; }
+        sym_template[s] = g;
+        sym_binds[s] = from;
+        sym_first[s] = parts;
+        sym_count[s] = 0;
+        made_copy = s;
+    }
+    ret make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, s);
+}
+
+// Where a function's parameters start in its header h: after the (
+i64 in 0..NODES params_start(i64 in 0..NODES h) {
+    i64 in 0..NODES k = node_child[h];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret 0; }
+        if (sort_of(k) == K_LPAREN) { ret node_next[k]; }
+        k = node_next[k];
+    }
+    ret 0;
+}
+
+// The type parameters among the parts of h, or 0
+i64 in 0..NODES type_params_in(i64 in 0..NODES h) {
+    i64 in 0..NODES k = node_child[h];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or sort_of(k) == K_LPAREN) { ret 0; }
+        if (is_rule(k, R_TYPE_PARAMS)) { ret k; }
+        k = node_next[k];
+    }
+    ret 0;
 }
