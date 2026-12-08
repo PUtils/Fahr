@@ -424,6 +424,10 @@ void hol_method(i64 in 0..NODES n, i64 in 0..NODES k, edit i64 in 0..FRAMES wait
 void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     i64 in 0..KINDS k = sort_of(n);
     i64 in 0..NODES first = node_child[n];
+    if (ty_form[node_type[n]] == F_FLOAT or ty_form[node_over[n]] == F_FLOAT) {
+        not_yet(n, "floats, in HOL4's form");
+        ret;
+    }
     if (saved[n]) {
         say("(Var (Local ");
         hol_saved(n);

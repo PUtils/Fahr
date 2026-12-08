@@ -50,7 +50,9 @@ void visit_kids(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     bool full = is_rule(n, R_PRIMARY) and sort_of(k) == K_TYPENAME;
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0) { ret; }
-        if (starts_value(k) and not (call and i == 0) and not (full and i == 2)) { to_visit(k, waiting); }
+        // round's way is a word, not a value.
+        bool way = is_rule(n, R_CALL_ARGS) and round_way(k) != 0 and name_sym[name_at_node(k)] == 0;
+        if (starts_value(k) and not (call and i == 0) and not (full and i == 2) and not way) { to_visit(k, waiting); }
         k = node_next[k];
     }
 }
@@ -225,7 +227,10 @@ bool is_int(i64 in 0..NODES n) {
 
 void type_token(i64 in 0..NODES n) {
     i64 in 0..KINDS k = sort_of(n);
-    if (k == K_INT) {
+    if (k == K_FLOAT) {
+        // Rounded straight to the float it goes to
+        node_type[n] = t_f64;
+    } else if (k == K_INT) {
         bool known = false;
         bool fits64 = false;
         i64 in LOW..HIGH v = read_number(n, known, fits64);
@@ -291,17 +296,23 @@ void bit_cast(i64 in 0..NODES n) {
     i64 in 0..7 mode = mode_of(sort_of(m));
     if (mode != M_NONE) { m = node_next[m]; } else { mode = M_PANIC; }
     i64 in 0..14 width = 0;
-    if (sort_of(m) != K_INTTYPE) {
-        not_yet(m, "a bit cast to anything but an integer");
+    i64 in 0..TYPES t = 0;
+    if (sort_of(m) == K_FLOATTYPE) {
+        t = float_type(m);
+        if (t == 0) { ret; }
+        width = ty_int[t];
+    } else if (sort_of(m) != K_INTTYPE) {
+        complain(m, "a bit cast is to an integer or a float");
         ret;
+    } else {
+        if (not which_int(m, width)) { ret; }
+        t = int_type(width, mode);
     }
-    if (not which_int(m, width)) { ret; }
-    i64 in 0..TYPES t = int_type(width, mode);
     if (s == t_number) {
         complain(x, "a number has no bits of its own: give it a type with as first");
         ret;
     }
-    if (ty_form[s] != F_INT or ty_ranged[s]) {
+    if (ty_form[s] != F_INT and ty_form[s] != F_FLOAT or ty_ranged[s]) {
         complain(x, "a bit cast is from a type whose every bit pattern is a value, as an integer with no range is");
         ret;
     }
@@ -361,6 +372,135 @@ void enum_as(i64 in 0..NODES n, i64 in 0..SYMS e) {
     node_over[n] = t;
 }
 
+// f32 or f64, from a type's name
+i64 in 0..TYPES float_type(i64 in 0..NODES n) {
+    i64 in 0..SRC1 at = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    if (end == at + 3 and at < SRC - 2 and src[at + 1] == '3' and src[at + 2] == '2') { ret t_f32; }
+    if (end == at + 3 and at < SRC - 2 and src[at + 1] == '6' and src[at + 2] == '4') { ret t_f64; }
+    not_yet(n, "floats but f32 and f64");
+    ret 0;
+}
+
+// A float written as a number goes to the other's type. Two floats of their own have the same.
+i64 in 0..TYPES float_together(i64 in 0..NODES a, i64 in 0..NODES b) {
+    i64 in 0..TYPES s = node_type[a];
+    i64 in 0..TYPES t = node_type[b];
+    if (ty_form[s] != F_FLOAT or ty_form[t] != F_FLOAT) {
+        if (wrong(b)) {
+            say("a float and an integer are not worked out together: make the integer a float with as");
+            put('\n');
+        }
+        ret 0;
+    }
+    if (sort_of(a) == K_FLOAT) { ret t; }
+    if (sort_of(b) == K_FLOAT) { ret s; }
+    if (s != t) {
+        complain(b, "f32 and f64 are not worked out together: cast one with as");
+        ret 0;
+    }
+    ret s;
+}
+
+// + - * / of floats
+void type_float_arithmetic(i64 in 0..NODES n) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..NODES first = a;
+    i64 in 0..TYPES t = node_type[a];
+    for (i64 i = 0; i < NODES; i++) {
+        i64 in 0..NODES o = node_next[a];
+        if (o == 0 or failed) { break; }
+        i64 in 0..KINDS k = sort_of(o);
+        if (k != K_PLUS and k != K_MINUS and k != K_STAR and k != K_SLASH) {
+            not_yet(o, "this on floats");
+            ret;
+        }
+        i64 in 0..NODES b = node_next[o];
+        if (ty_form[node_type[b]] != F_FLOAT) {
+            complain(b, "a float and an integer are not worked out together: make the integer a float with as");
+            ret;
+        }
+        // A number written as a float takes the type of a float that is not.
+        if (sort_of(b) != K_FLOAT) {
+            if (t != node_type[b] and t != t_f64) { t = 0; }
+            if (t == t_f64 and node_type[b] == t_f32) {
+                bool all_written = true;
+                i64 in 0..NODES c = first;
+                for (i64 j = 0; j < NODES; j++) {
+                    if (c == b or c == 0) { break; }
+                    if (starts_value(c) and sort_of(c) != K_FLOAT) { all_written = false; }
+                    c = node_next[c];
+                }
+                if (all_written) { t = t_f32; } else { t = 0; }
+            }
+            if (t == 0) {
+                complain(b, "f32 and f64 are not worked out together: cast one with as");
+                ret;
+            }
+        }
+        a = b;
+    }
+    node_type[n] = t;
+}
+
+// x as f64, from an integer or the other float. A float becomes an integer only with round.
+void float_cast(i64 in 0..NODES n) {
+    i64 in 0..NODES x = node_child[n];
+    i64 in 0..NODES m = last_kid(n);
+    if (sort_of(m) != K_FLOATTYPE) {
+        complain(m, "a float becomes an integer with round(x, way), which says how");
+        ret;
+    }
+    i64 in 0..TYPES t = float_type(m);
+    if (t == 0) { ret; }
+    i64 in 0..TYPES s = node_type[x];
+    if (ty_form[s] != F_FLOAT and not is_int(x)) { ret; }
+    if (s == t_number) {
+        complain(x, "this number has no type: write it as a float, as 2.0");
+        ret;
+    }
+    if (is_wide(s)) {
+        not_yet(x, "i128 to u256 as a float");
+        ret;
+    }
+    node_type[n] = t;
+    node_over[n] = t;
+}
+
+// round(x, way): float x made whole, as panic i64, which is Undefined for a NaN
+void round_call(i64 in 0..NODES n) {
+    i64 in 0..NODES x = first_argument(n);
+    i64 in 0..NODES w = 0;
+    if (x != 0) { w = next_argument(x); }
+    if (x == 0 or w == 0 or next_argument(w) != 0) {
+        complain(n, "round takes a float and the way to round it: ceiling, floor, banker, close, zero or away");
+        ret;
+    }
+    if (ty_form[node_type[x]] != F_FLOAT) {
+        complain(x, "round is for a float");
+        ret;
+    }
+    if (round_way(w) == 0) {
+        complain(w, "this is not a way to round: ceiling, floor, banker, close, zero or away");
+        ret;
+    }
+    node_type[n] = t_i64;
+    node_want[w] = t_skip;
+}
+
+// 1 to 6 for ceiling, floor, banker, close, zero and away, or 0
+i64 in 0..7 round_way(i64 in 0..NODES w) {
+    if (sort_of(w) != K_NAME) { ret 0; }
+    i64 in 0..NAMES m = name_at_node(w);
+    if (m == name_of("ceiling", 0, 7)) { ret 1; }
+    if (m == name_of("floor", 0, 5)) { ret 2; }
+    if (m == name_of("banker", 0, 6)) { ret 3; }
+    if (m == name_of("close", 0, 5)) { ret 4; }
+    if (m == name_of("zero", 0, 4)) { ret 5; }
+    if (m == name_of("away", 0, 4)) { ret 6; }
+    ret 0;
+}
+
 // The type a cast says, with no mode if it says none.
 i64 in 0..TYPES cast_type(i64 in 0..NODES n) {
     i64 in 0..14 width = 0;
@@ -395,6 +535,8 @@ void type_unary(i64 in 0..NODES n) {
             ret;
         }
         if (is_int(x) and which_int(t, width)) { node_type[n] = int_type(width, mode); }
+    } else if (k == K_MINUS and ty_form[node_type[x]] == F_FLOAT) {
+        node_type[n] = node_type[x];
     } else if (k == K_MINUS) {
         if (not is_int(x)) { ret; }
         if (node_type[x] == t_number) {
@@ -416,6 +558,10 @@ void type_arithmetic(i64 in 0..NODES n) {
     i64 in 0..NODES a = node_child[n];
     if (is_text(node_type[a]) and is_rule(n, R_SUM)) {
         type_join(n);
+        ret;
+    }
+    if (ty_form[node_type[a]] == F_FLOAT) {
+        type_float_arithmetic(n);
         ret;
     }
     if (not is_int(a)) { ret; }
@@ -493,6 +639,11 @@ void type_comparison(i64 in 0..NODES n) {
         }
         node_over[n] = t_str;
         node_type[n] = t_bool;
+        ret;
+    }
+    if (k != K_IS and k != K_IN and (ty_form[t] == F_FLOAT or ty_form[node_type[b]] == F_FLOAT)) {
+        node_over[n] = float_together(a, b);
+        if (node_over[n] != 0) { node_type[n] = t_bool; }
         ret;
     }
     if (k == K_IS) {
@@ -769,6 +920,10 @@ void type_call(i64 in 0..NODES n) {
         ret;
     }
     if (s == 0 and size_call(n, name, args)) { ret; }
+    if (s == 0 and name == name_of("round", 0, 5)) {
+        round_call(n);
+        ret;
+    }
     if (s == 0) {
         i64 in 0..SYMS c = find_case(f);
         if (failed) { ret; }
@@ -1002,6 +1157,8 @@ void type_part(i64 in 0..NODES n) {
         bit_cast(n);
     } else if (is_rule(n, R_CAST) and enum_of(node_type[first]) != 0) {
         enum_as(n, enum_of(node_type[first]));
+    } else if (is_rule(n, R_CAST) and (sort_of(last_kid(n)) == K_FLOATTYPE or ty_form[node_type[first]] == F_FLOAT)) {
+        float_cast(n);
     } else if (is_rule(n, R_CAST)) {
         if (is_int(first)) { node_type[n] = cast_type(last_kid(n)); }
         if (node_next[node_next[node_next[first]]] != 0) { not_yet(n, "two casts in a row: put the first in parentheses"); }
@@ -1241,6 +1398,12 @@ i64 in 0..NODES variable_of(i64 in 0..NODES n) {
 
 void want_arguments(i64 in 0..NODES call) {
     i64 in 0..SYMS s = node_sym[call];
+    if (s == 0 and node_case[call] == 0) {
+        // round(x, way): x is its own float, and way a word.
+        i64 in 0..NODES x = first_argument(call);
+        if (x != 0) { node_want[x] = node_type[x]; }
+        ret;
+    }
     i64 in 0..NODES fb = fallback_of(call);
     if (fb != 0 and node_case[call] == 0) {
         i64 in 0..NODES v = fallback_value(fb);
@@ -1345,7 +1508,7 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
         node_want[last_kid(n)] = t_bool;
         ret;
     }
-    if (is_rule(n, R_CAST) and (enum_of(node_type[k]) != 0 or is_bit_cast(n))) {
+    if (is_rule(n, R_CAST) and (enum_of(node_type[k]) != 0 or is_bit_cast(n) or ty_form[node_type[n]] == F_FLOAT)) {
         node_want[k] = node_type[k];
         ret;
     }
@@ -1366,6 +1529,15 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
             if (ty_form[c] != F_INT) { ret; }
         }
         node_over[n] = c;
+        ret;
+    }
+    if (ty_form[node_type[n]] == F_FLOAT and (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_UNARY))) {
+        // Each part is worked out in the float of the whole.
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { ret; }
+            if (starts_value(k)) { node_want[k] = node_type[n]; }
+            k = node_next[k];
+        }
         ret;
     }
     if (is_rule(n, R_COMPARISON)) { t = node_over[n]; }
@@ -1431,6 +1603,8 @@ void send(i64 in 0..NODES root, i64 in 0..TYPES dest) {
                 }
             }
             want_skip(n);
+        } else if (sort_of(n) == K_FLOAT and ty_form[w] == F_FLOAT) {
+            // Rounded straight to w
         } else if (t == t_text and sort_of(n) == K_CSTRING) {
             if (ty_form[w] != F_ARRAY or ty_form[ty_elem[w]] != F_INT or ty_int[ty_elem[w]] != 0) {
                 if (wrong(n)) {
@@ -1499,6 +1673,7 @@ i64 in 0..TYPES read_plain(i64 in 0..NODES n) {
     if (k == K_BOOL) { ret t_bool; }
     if (k == K_VOID) { ret t_void; }
     if (k == K_STR) { ret t_str; }
+    if (k == K_FLOATTYPE) { ret float_type(n); }
     if (k == K_TYPENAME) {
         i64 in 0..SYMS s = name_sym[name_at_node(n)];
         if (s != 0) {

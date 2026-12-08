@@ -346,7 +346,7 @@ i64 in 0..MEM bytes_of(i64 in 0..TYPES type) {
     if (ty_form[t] == F_STRUCT) { ret times(count, sym_size[ty_struct[t]]); }
     if (is_text(t)) { ret times(count, round_up(plus(inner_cap, 8), 8)); }
     if (packed_int(t)) { ret count / 2 + count % 2; }
-    if (ty_form[t] == F_INT) { ret times(count, int_size(ty_int[t])); }
+    if (ty_form[t] == F_INT or ty_form[t] == F_FLOAT) { ret times(count, int_size(ty_int[t])); }
     ret count;
 }
 
@@ -457,6 +457,10 @@ void sext4(i64 in 0..16 r, i64 in 0..16 from, i64 in 0..16 scratch) {
 
 void load(i64 in 0..TYPES t, i64 in 0..16 r, i64 in 0..16 base, i64 in LOW..HIGH off) {
     i64 in 0..14 w = ty_int[t];
+    if (ty_form[t] == F_FLOAT) {
+        if (w == 2) { mem("load32", r, base, off); } else { mem("load64", r, base, off); }
+        ret;
+    }
     if (ty_form[t] != F_INT or int_size(w) == 1) { mem("load8", r, base, off); }
     if (ty_form[t] != F_INT) { ret; }
     if (int_size(w) == 2) { mem("load16", r, base, off); }
@@ -480,6 +484,10 @@ void load(i64 in 0..TYPES t, i64 in 0..16 r, i64 in 0..16 base, i64 in LOW..HIGH
 void store(i64 in 0..TYPES t, i64 in 0..16 value, i64 in 0..16 base, i64 in LOW..HIGH off, bool known) {
     i64 in 0..14 w = ty_int[t];
     i64 in 0..16 r = value;
+    if (ty_form[t] == F_FLOAT) {
+        if (w == 2) { mem("store32", r, base, off); } else { mem("store64", r, base, off); }
+        ret;
+    }
     if (ty_form[t] != F_INT) {
         mem("store8", r, base, off);
         ret;
