@@ -1,0 +1,41 @@
+host void print(read str text) = 1;
+struct Point { panic i64 x; panic i64 y; }
+struct Box { Point low; Point high; }
+enum Shape { circle(panic i64 r), square(panic i64 side) }
+trait Area {
+    ngc panic i64 area(read self);
+}
+impl Point {
+    ngc panic i64 sum(read self) { ret self.x + self.y; }
+    ngc void move(edit self, panic i64 by) { self.x = self.x + by; self.y = self.y + by; }
+    ngc Point twice(read self) { Point p = 0; p.x = self.x * 2; p.y = self.y * 2; ret p; }
+}
+impl Area for Box {
+    ngc panic i64 area(read self) { ret (self.high.x - self.low.x) * (self.high.y - self.low.y); }
+}
+impl Area for Shape {
+    ngc panic i64 area(read self) {
+        panic i64 a = match (self) { circle c => 3 * c.r * c.r, square q => q.side * q.side };
+        ret a;
+    }
+}
+impl Box {
+    ngc void grow(edit self) { self.high.move(1); }
+    ngc panic i64 width(read self) { ret self.high.x - self.low.x; }
+    ngc option<panic i64> wide(read self) { panic i64 w = self.width(); if (w is Undefined) { ret none; } if (w > 3) { ret some(w); } ret none; }
+    ngc option<panic i64> twice_wide(read self) { panic i64 w = self.wide()?; ret some(w * 2); }
+}
+ngc void main() {
+    Point p = 0; p.x = 1; p.y = 2;
+    p.move(3);
+    Box b = 0; b.high.x = 4; b.high.y = 5;
+    b.grow();
+    Point[3] ps = 0;
+    ps[1].move(7);
+    Shape s = circle(2);
+    Shape t = square(5);
+    Point q = p.twice();
+    panic i64 a = p.sum() + q.sum();
+    panic i64 w = b.twice_wide(){0};
+    print(`${p.sum()} ${a} ${b.area()} ${ps[1].sum()} ${s.area() + t.area()} ${b.high.sum()} ${w}\n`);
+}

@@ -89,6 +89,8 @@
 @S_LOCAL (5)
 @S_LOOP (6)
 @S_LABEL (8)        // a label that goto goes to, in sym_slot its label in the code
+@S_TRAIT (9)        // a trait, whose headers are the symbols after it, each an S_SIGNATURE with sym_owner the trait's own type
+@S_SIGNATURE (10)
 @S_ENUM (7)         // an enum, whose cases are the symbols after it: each a struct of its payload, with sym_enum set
 
 // How a parameter is passed
@@ -534,4 +536,10 @@ global {
     i64 in 0..SYMS imports;             // the modules bound so far
     i64 in 0..NAMES[256] import_name;   // each bound module's name as written in the import
     i64 in 0..NAMES[256] import_lib;    // and its library identity (the canonical .ifahr path, interned)
+    i64 in 0..TYPES[SYMS] sym_owner;    // the type a method is of, from impl
+    i64 in 0..SYMS[SYMS] sym_trait;     // an impl's trait, kept on each of its methods
+    i64 in 0..TYPES impl_type;          // the type of the impl being read, or 0
+    i64 in 0..SYMS impl_trait;
+    bool[NAMES] name_method;            // a name some impl gives a function
+    bool[TOKENS] tok_method;            // a function's name that was after a dot: its function is found by the type of the first argument
 }

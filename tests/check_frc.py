@@ -179,6 +179,14 @@ WRONG = {
     "ngc void f() { panic i8 a = 1; panic u16 b = a as bits u16; }": "a bit cast keeps every bit, so both types have the same bitSize",
     "ngc void f() { panic i8 in 0..9 a = 1; panic u8 b = a as bits u8; }": "a bit cast is from a type whose every bit pattern is a value",
     "ngc void f() { panic u8 b = 3 as bits u8; }": "a number has no bits of its own",
+    "struct P { panic i64 x; } trait A { ngc panic i64 f(read self); } impl A for P { } $ }": "this impl has no f, which the trait has",
+    "struct P { panic i64 x; } trait A { ngc panic i64 f(read self); } impl A for P { ngc panic i64 f(edit self) { ret 1; } } $ }": "this is not as the trait has it",
+    "struct P { panic i64 x; } impl P { ngc panic i64 f(read self) { ret 1; } } $ P p = 0; panic i64 y = p.g(); }": "P has no method g",
+    "struct P { panic i64 x; } struct Q { panic i64 x; } impl P { ngc panic i64 f(read self) { ret 1; } } $ Q q = 0; panic i64 y = q.f(); }": "Q has no method f",
+    "struct P { panic i64 x; } impl P { ngc panic i64 f(read self) { ret 1; } ngc panic i64 f(read self) { ret 2; } } $ }": "this type already has a method of this name",
+    "struct P { panic i64 x; } impl P { ngc panic i64 f(panic i64 a, read self) { ret 1; } } $ }": "self is the first parameter",
+    "ngc panic i64 g(read self) { ret 1; } $ }": "self is a parameter of a method, in an impl or a trait",
+    "struct P { panic i64 x; } impl P { ngc void g(read self) { self.x = 2; } } $ }": "this was lent to read, so it cannot be written",
     "ngc void f() { f32 a = 1.5; modulo u64 b = a as bits modulo u64; }": "a bit cast keeps every bit, so both types have the same bitSize",
     "ngc void f() { f64 a = 2.7; panic i64 b = a as panic i64; }": "a float becomes an integer with round(x, way), which says how",
     "ngc void f() { f64 a = 2.7; panic i64 b = round(a); }": "round takes a float and the way to round it",
@@ -205,7 +213,7 @@ WRONG = {
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
-    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: Fahr's own types, such as lists", "trait T { }": "frc cannot compile this yet: only structs", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
+    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ list<bool> a = []; }": "frc cannot compile this yet: Fahr's own types, such as lists", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
 }
 
 
