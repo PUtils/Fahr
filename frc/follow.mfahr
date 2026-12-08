@@ -462,6 +462,17 @@ i64 in 0..NODES follow_declaration(i64 in 0..NODES n) {
     i64 in 0..NODES name = node_next[node_child[n]];
     i64 in 0..NODES value = node_next[node_next[name]];
     i64 in 0..SYMS s = node_sym[name];
+    if (ty_form[sym_type[s]] == F_LIST) {
+        // The elements it starts with
+        i64 in 0..NODES a = first_element(value);
+        for (i64 i = 0; i < NODES; i++) {
+            if (a == 0 or failed) { break; }
+            prove_given(a, ty_elem[sym_type[s]]);
+            a = next_element(a);
+        }
+        has_value(s);
+        ret 0;
+    }
     if (value == 0) {
         i64 in 0..TYPES t = sym_type[s];
         if (ty_form[t] == F_INT) {

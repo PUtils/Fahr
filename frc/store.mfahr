@@ -42,6 +42,7 @@
 @F_SKIP (9)         // part of a number that has been worked out
 @F_STR (10)
 @F_FLOAT (11)       // f32 or f64, by ty_int: 2 or 3, as an integer of that size
+@F_LIST (12)        // list<T>, with T in ty_elem: three words, where its first and last nodes are and how many there are
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
@@ -91,6 +92,7 @@
 @S_LABEL (8)        // a label that goto goes to, in sym_slot its label in the code
 @S_TRAIT (9)        // a trait, whose headers are the symbols after it, each an S_SIGNATURE with sym_owner the trait's own type
 @S_SIGNATURE (10)
+@S_BUILTIN (12)     // a method of list<T>, made for each list type it is used with, whose code is written where it is called, by sym_op
 @S_GENERIC (11)     // a generic function or struct: a copy of it is made for each list of types it is used with, and is what is compiled
 @BINDS (4096)       // the types the copies of generics are made for
 @S_ENUM (7)         // an enum, whose cases are the symbols after it: each a struct of its payload, with sym_enum set
@@ -426,7 +428,9 @@ global {
     i64 in 0..13 lw_count;
     i64 in 0..MEM labels;
     i64 in 0..MEM most_lent;            // the most bytes that can be lent to a host at a time
-    bool[32] needs;                     // the routines that are called
+    bool[40] needs;                     // the routines that are called
+    bool heap_used;                     // whether a list is used, and so memory after the globals has its nodes
+    i64 in 0..MEM heap_at;
     u64[9] xs;                          // the words of a number of nine words
     i64 in 0..DEEP temps;
     i64 in 0..MEM frame_used;
@@ -505,6 +509,8 @@ global {
     i64 in 0..DEEP[FRAMES] do_temp;
     i64 in 0..MEM[FRAMES] do_number;
     i64 in 0..TYPES[SYMS] sym_owner;    // the type a method is of, from impl
+    u8[SYMS] sym_op;                    // which method of a list an S_BUILTIN is
+    bool[SYMS] sym_texty;               // holds_text's, for each struct so far
     i64 in 0..SYMS[SYMS] sym_trait;     // an impl's trait, kept on each of its methods
     i64 in 0..TYPES impl_type;          // the type of the impl being read, or 0
     i64 in 0..SYMS impl_trait;

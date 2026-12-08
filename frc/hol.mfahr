@@ -361,6 +361,9 @@ i64 in 0..TYPES type_before(i64 in 0..NODES n, i64 in 0..NODES upto) {
             if (node_meth[k] != SM_NAMED) { t = method_gives(node_meth[k]); }
         } else if (sort_of(node_child[k]) == K_LBRACKET) {
             t = ty_elem[t];
+        } else if (node_over[k] != 0 and (ty_form[t] == F_ARRAY or ty_form[t] == F_LIST)) {
+            // .len
+            t = t_i64;
         } else if (ty_form[t] == F_STRUCT) {
             i64 in 0..NAMES name = name_at_node(second);
             i64 in 0..SYMS s = ty_struct[t];
@@ -1210,6 +1213,7 @@ void hol_program() {
         if (s > declared or failed) { break; }
         if (sym_kind[s] == S_ENUM) { not_yet(sym_node[s], "enums, in HOL4's form"); }
         if (sym_kind[s] == S_GENERIC) { not_yet(sym_node[s], "generics, in HOL4's form"); }
+        if (sym_kind[s] == S_BUILTIN or ty_form[sym_type[s]] == F_LIST) { not_yet(sym_node[s], "lists, in HOL4's form"); }
         if (sym_kind[s] == S_FUNCTION and sym_throws[s] > 0) { not_yet(sym_node[s], "throws, in HOL4's form"); }
         if (sym_kind[s] == S_FUNCTION and sym_owner[s] != 0) { not_yet(sym_node[s], "methods, in HOL4's form"); }
         if (sym_kind[s] == S_STRUCT) {

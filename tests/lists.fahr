@@ -1,0 +1,101 @@
+host void print(read str text) = 1;
+struct Point { clamp i64 x; clamp i64 y; }
+
+ngc Point pt(clamp i64 x, clamp i64 y) {
+    Point p = 0;
+    p.x = x;
+    p.y = y;
+    ret p;
+}
+
+ngc void show(read list<panic i64> xs) {
+    for (panic i64 x in xs) {
+        print(x.toStr());
+        print(" ");
+    }
+    print(`(${xs.len})\n`);
+}
+
+ngc void double_all(edit list<panic i64> xs) {
+    for (edit panic i64 x in xs) { x = x * 2; }
+    xs.push(100);
+}
+
+ngc panic i64 at(read list<panic i64> xs, panic i64 i) {
+    ret match (xs.get(i)) { some v => v.value, none => -1, };
+}
+
+ngc void main() {
+    list<panic i64> xs = [];
+    show(xs);
+    for (panic i64 i = 0; i < 5; i++) { xs.push(i * 10); }
+    show(xs);
+    bool ok = xs.insert(2, 15);
+    bool far = xs.insert(9, 1);
+    bool last = xs.insert(xs.len, 99);
+    print(`${ok} ${far} ${last}\n`);
+    show(xs);
+    option<panic i64> r = xs.remove(0);
+    option<panic i64> gone = xs.remove(-1);
+    print(`${at(xs, 0)} ${at(xs, 5)} ${at(xs, 6)} ${at(xs, -3)}\n`);
+    show(xs);
+    double_all(xs);
+    show(xs);
+    option<panic i64> f = xs.popFront();
+    option<panic i64> b = xs.pop();
+    show(xs);
+    xs.clear();
+    show(xs);
+    option<panic i64> e = xs.pop();
+    print(`${at(xs, 0)}\n`);
+    for (panic i64 i = 0; i < 3; i++) { xs.pushFront(i); }
+    show(xs);
+
+    list<Point> ps = [pt(1, 2), pt(3, 4)];
+    ps.push(pt(5, 6));
+    for (edit Point p in ps) { p.x = p.x + 10; }
+    clamp i64 sum = 0;
+    for (Point p in ps) { sum = sum + p.x * 100 + p.y; }
+    print(`${sum} ${ps.len}\n`);
+    Point q = match (ps.popFront()) { some v => v.value, none => pt(0, 0), };
+    print(`${q.x} ${q.y} ${ps.len}\n`);
+
+    list<bool> bs = [true, false];
+    bs.push(true);
+    panic i64 n = 0;
+    for (bool v in bs) { if (v) { n++; } }
+    print(`${n}\n`);
+    others();
+}
+
+enum Shape { dot, square(clamp i64 side) }
+ngc panic i64 count<T>(read list<T> xs) {
+    panic i64 n = 0;
+    for (T x in xs) { n++; }
+    ret n;
+}
+ngc void fill<T>(edit list<T> xs, T v, i64 in 0..1000 times) {
+    for (panic i64 i = 0; i < times; i++) { xs.push(v); }
+}
+ngc void others() {
+    list<f64> fs = [1.5, 2.25];
+    fill(fs, 0.125, 3);
+    f64 s = 0.0;
+    for (f64 x in fs) { s = s + x; }
+    list<panic i128> ws = [170141183460469231731687303715884105727, -5];
+    panic i128 w = match (ws.get(0)) { some v => v.value, none => 0, };
+    list<Shape> sh = [Shape.dot, square(4)];
+    sh.push(square(7));
+    clamp i64 area = 0;
+    for (Shape x in sh) {
+        clamp i64 one = match (x) { square q => q.side * q.side, dot => 1, };
+        area = area + one;
+    }
+    list<option<panic i64>> os = [some(3), none];
+    panic i64 somes = 0;
+    for (option<panic i64> o in os) {
+        panic i64 one = match (o) { some v => v.value, none => 100, };
+        somes = somes + one;
+    }
+    print(`${count(fs)} ${s == 4.125} ${w} ${ws.len} ${area} ${count(sh)} ${somes}\n`);
+}

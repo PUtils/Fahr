@@ -202,6 +202,14 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   `G<T, U>` gives them. A bound, as `T : Shape + Named`, refuses a type with no `impl` of the trait at the use. As frc has no recursion, a body that calls
   a copy not made yet is checked again once it is made. Not yet: generic enums and traits, a generic method, an array as a type's argument, and
   generics in HOL4's form.
+- **`list<T>`** is three words where its variable is: its first node, its last, and how many there are. A node is the next one, the one before, and the element. Nodes
+  are taken from 16 MB after the globals, which a program has only if it uses a list, and one that is let go is kept for the next node of its size. A program that
+  runs out ends with 125, saying nothing, which is not decided yet. A list starts as `[a, b]` or `[]`. `push`, `pushFront` and `clear` change it, `insert(i, v)`
+  gives `false` and changes nothing if `i` is past the end, and `pop`, `popFront`, `remove(i)` and `get(i)` give an `option`. Each method is a function frc makes
+  for each list type, so its arguments are checked and proved as any call's are, and its code is written where it is called. `for (T x in xs)` walks the nodes,
+  and nothing in the loop may change how many there are: a call that could, or that is given `xs` to edit, is refused. A generic parameter `list<T>` gives `T`
+  its type. Not yet: a list given by value, given back, in a struct, in an array, of `str`, of lists, as a global or put in another with `=`, maps, `sort`, and
+  lists in HOL4's form.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
@@ -230,6 +238,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`code.mfahr`](code.mfahr) | Statements, functions and the whole program. It is gone through twice: first to see how much room everything takes, then to write it |
 | [`strs.mfahr`](strs.mfahr) | `str`: text in quotes, the methods' types, what has to be proved of them, `keep()`, and how long each `str` can be |
 | [`strgen.mfahr`](strgen.mfahr) | The code for `str`, and the calls to the library |
+| [`lists.mfahr`](lists.mfahr) | `list<T>`: its type, its methods, a loop over it, their code, and the routines for its nodes |
 | [`strcode.mfahr`](strcode.mfahr) | The library, as `lib/make.py` writes it. Not to be changed by hand |
 
 ## How it is tested
@@ -237,7 +246,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 166 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 181 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -279,5 +288,5 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 ## What comes next
 
 1. The rest of the language, compiled before it is proved:
-   pointers and `gc`, lists and maps, modules, threads.
+   pointers and `gc`, maps, modules, threads.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.

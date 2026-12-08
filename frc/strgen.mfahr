@@ -430,6 +430,7 @@ void do_str_place(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     if (sort_of(first) == K_NAME) {
         look_at(n);
         t = pl_type;
+        if (pl_length) { t = t_i64; }
     } else if (not is_text(t) and node_want[first] != 0) {
         t = node_want[first];
     }
