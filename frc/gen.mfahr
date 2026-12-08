@@ -800,7 +800,7 @@ void do_address(i64 in 0..NODES n, i64 in 0..DEEP temp) {
 void do_length(i64 in 0..NODES n, i64 in 0..DEEP temp, bool in_bytes) {
     look_at(n);
     i64 in 0..TYPES t = pl_type;
-    if (ty_form[t] == F_LIST) {
+    if (heaped(t)) {
         list_length(temp);
         ret;
     }
@@ -1194,6 +1194,10 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     i64 in 0..TYPES t = sym_type[s];
     if (sym_kind[s] == S_HOST) {
         do_host(call, temp);
+        ret;
+    }
+    if (sym_kind[s] == S_BUILTIN and ty_form[sym_owner[s]] == F_MAP) {
+        map_call(call, temp);
         ret;
     }
     if (sym_kind[s] == S_BUILTIN) {

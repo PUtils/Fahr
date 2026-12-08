@@ -208,8 +208,15 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   gives `false` and changes nothing if `i` is past the end, and `pop`, `popFront`, `remove(i)` and `get(i)` give an `option`. Each method is a function frc makes
   for each list type, so its arguments are checked and proved as any call's are, and its code is written where it is called. `for (T x in xs)` walks the nodes,
   and nothing in the loop may change how many there are: a call that could, or that is given `xs` to edit, is refused. A generic parameter `list<T>` gives `T`
-  its type. Not yet: a list given by value, given back, in a struct, in an array, of `str`, of lists, as a global or put in another with `=`, maps, `sort`, and
+  its type. Not yet: a list given by value, given back, in a struct, in an array, of `str`, of lists, as a global or put in another with `=`, `sort`, and
   lists in HOL4's form.
+- **`map<K,V>`** is five words: a list's three, its table of buckets, and the log2 of how many there are. An entry is linked in the order it was put in, so
+  `for (K k, V v in m)` walks them in that order, and is in its bucket's chain too. A key is hashed with SipHash-1-3, and the table starts with 8 buckets and
+  doubles when there are more entries than buckets. Entries and tables come from the same memory as a list's nodes. A map starts as `{ k: v, ... }`, or `= 0`
+  for none. `set(k, v)` puts a value in or replaces it, `get(k)` and `remove(k)` give an `option`, and `has(k)` a `bool`. A generic parameter `map<K, V>`
+  gives `K` and `V` their types. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
+  keys that are not integers of 64 bits or less or `bool`, values of `str`, `for (edit ...)`, a map given by value, given back, in a struct, in an array, as a
+  global or put in another with `=`, `hash(x, method)`, and maps in HOL4's form.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
@@ -239,6 +246,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`strs.mfahr`](strs.mfahr) | `str`: text in quotes, the methods' types, what has to be proved of them, `keep()`, and how long each `str` can be |
 | [`strgen.mfahr`](strgen.mfahr) | The code for `str`, and the calls to the library |
 | [`lists.mfahr`](lists.mfahr) | `list<T>`: its type, its methods, a loop over it, their code, and the routines for its nodes |
+| [`maps.mfahr`](maps.mfahr) | `map<K,V>`: its type, its methods, a loop over it, their code, SipHash-1-3, and the routines for its table |
 | [`strcode.mfahr`](strcode.mfahr) | The library, as `lib/make.py` writes it. Not to be changed by hand |
 
 ## How it is tested
@@ -246,7 +254,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 181 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 200 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -288,5 +296,5 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 ## What comes next
 
 1. The rest of the language, compiled before it is proved:
-   pointers and `gc`, maps, modules, threads.
+   pointers and `gc`, modules, threads.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.

@@ -319,7 +319,7 @@ i64 in 0..MEM align_of(i64 in 0..TYPES type) {
     if (ty_form[t] == F_STRUCT) { ret sym_align[ty_struct[t]]; }
     if (ty_form[t] == F_INT and wide_int(ty_int[t])) { ret 8; }
     if (ty_form[t] == F_INT) { ret int_size(ty_int[t]); }
-    if (is_text(t) or ty_form[t] == F_LIST) { ret 8; }
+    if (is_text(t) or heaped(t)) { ret 8; }
     ret 1;
 }
 
@@ -345,6 +345,7 @@ i64 in 0..MEM bytes_of(i64 in 0..TYPES type) {
     i64 in 0..TYPES t = innermost(type, count);
     if (ty_form[t] == F_STRUCT) { ret times(count, sym_size[ty_struct[t]]); }
     if (ty_form[t] == F_LIST) { ret times(count, 24); }
+    if (ty_form[t] == F_MAP) { ret times(count, 40); }
     if (is_text(t)) { ret times(count, round_up(plus(inner_cap, 8), 8)); }
     if (packed_int(t)) { ret count / 2 + count % 2; }
     if (ty_form[t] == F_INT or ty_form[t] == F_FLOAT) { ret times(count, int_size(ty_int[t])); }
@@ -394,7 +395,7 @@ void lay_out(i64 in 0..SYMS s) {
 }
 
 // A struct, an array, or an integer of more than a word: in a register it is its address.
-bool is_big(i64 in 0..TYPES t) { ret ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT or ty_form[t] == F_LIST or is_wide(t) or is_text(t); }
+bool is_big(i64 in 0..TYPES t) { ret ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT or heaped(t) or is_wide(t) or is_text(t); }
 
 bool is_wide(i64 in 0..TYPES t) { ret ty_form[t] == F_INT and wide_int(ty_int[t]); }
 

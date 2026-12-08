@@ -20,7 +20,7 @@ ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "strs", "strcode", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "wide", "strgen", "lists", "code", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "strs", "strcode", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "wide", "strgen", "lists", "maps", "code", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
@@ -148,6 +148,25 @@ WRONG = {
     "$ list<bool> xs = []; for (panic i64 x in xs) { } }": "the elements are bool, and this is panic i64",
     "ngc void g(read list<bool> xs) { xs.clear(); }": "this was lent to read",
     "$ list<bool> xs = []; option<bool> o = xs.get(); }": "get takes 2 arguments, and is given 1",
+    "$ map<panic i64, bool> m = 0; for (panic i64 k, bool v in m) { m.set(k, v); } }": "a loop over m walks it as it is",
+    "$ map<panic i64, bool> m = 0; for (edit panic i64 k, bool v in m) { } }": "frc cannot compile this yet: for (edit ...) over a map",
+    "$ map<panic i64, bool> m = 0; for (panic i64 k, panic i64 v in m) { } }": "the keys and values are panic i64 and bool, and these are panic i64 and panic i64",
+    "$ list<bool> xs = []; for (panic i64 k, bool v in xs) { } }": "for (K k, V v in m) walks a map, and this is list<bool>",
+    "$ map<str, bool> m = 0; }": "frc cannot compile this yet: a map whose keys are not integers of 64 bits or less, or bool",
+    "$ map<f64, bool> m = 0; }": "frc cannot compile this yet: a map whose keys are not integers",
+    "$ map<bool, str> m = 0; }": "frc cannot compile this yet: a map of str, or of what holds one",
+    "$ map<bool> m = 0; }": "map has two types: map<K, V>",
+    "$ map<bool, bool> m = [true]; }": "a map starts with its entries, as in = { 1: 2 }, or = 0 for none",
+    "$ map<bool, bool> m = { true: 1 }; }": "goes to bool",
+    "$ map<bool, bool> m = 0; m.push(true); }": "map<bool, bool> has no method push",
+    "$ map<bool, bool> m = 0; map<bool, bool> n = 0; m = n; }": "frc cannot compile this yet: giving a map the entries of another",
+    "struct S { map<bool, bool> m; }": "frc cannot compile this yet: a map in a struct",
+    "global { ngc map<bool, bool> g; }": "frc cannot compile this yet: a global map",
+    "ngc void g(map<bool, bool> m) { }": "frc cannot compile this yet: a map given by value: lend it with read or edit",
+    "ngc map<bool, bool> g() { map<bool, bool> m = 0; ret m; }": "frc cannot compile this yet: a function that gives a map",
+    "$ list<map<bool, bool>> xs = []; }": "frc cannot compile this yet: a map inside another type",
+    "ngc void g(read map<bool, bool> m) { m.set(true, false); }": "this was lent to read",
+    "$ map<bool, bool> m = 0; bool b = m.get(true); }": "goes to bool",
     "ngc void f() { f64 a = 2.7; panic i64 up = 1; panic i64 b = round(a, up); }": "this is not a way to round",
     "ngc void f() { panic i64 a = 2; panic i64 b = round(a, floor); }": "round is for a float",
     "ngc void f() { bool a = true; panic i64 b = bitSize(a, a); }": "this takes one value",
@@ -171,7 +190,7 @@ WRONG = {
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
-    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ map<bool, bool> a = 0; }": "frc cannot compile this yet: Fahr's own types, such as maps", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
+    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ chan<bool> a = 0; }": "frc cannot compile this yet: Fahr's own types, such as channels", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
 }
 
 

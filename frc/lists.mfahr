@@ -20,7 +20,7 @@
 @N_NODE_AT (31)     // the node of list r1 at index r2 in r0, or 0
 @N_EMPTY (32)       // every node of list r1, of r2 bytes, is let go
 
-@HEAP_TABLE (528)   // how much is used, and the first node let go of each size, from 8 bytes to 512
+@HEAP_TABLE (784)   // how much is used, the first node let go of each size, from 8 bytes to 512, and the first table of a map let go of each size
 @HEAP_SIZE (16777216)
 @NODE_MOST (512)
 
@@ -218,7 +218,7 @@ void list_walked(i64 in 0..NODES l, i64 in 0..NODES e) {
 // Whether the call of f could change the size of a list given as its argument at.
 bool changes_size(i64 in 0..NODES f, i64 in 0..PARTS at) {
     i64 in 0..NAMES name = name_at_node(f);
-    if (tok_method[node_tok[f]] and at == 0 and list_op(name) != 0) { ret list_op(name) != LM_GET; }
+    if (tok_method[node_tok[f]] and at == 0 and (list_op(name) != 0 or map_op(name) != 0)) { ret not name_is(name, "get") and not name_is(name, "has"); }
     i64 in 0..SYMS g = name_sym[name];
     if (g == 0 or sym_kind[g] != S_FUNCTION or tok_method[node_tok[f]]) { ret true; }
     i64 p = sym_first[g] + at else { ret true; };
@@ -421,7 +421,7 @@ void list_length(i64 in 0..DEEP temp) {
 bool lists_used() {
     for (i64 t = 1; t < TYPES; t++) {
         if (t > types) { ret false; }
-        if (ty_form[t] == F_LIST) { ret true; }
+        if (heaped(t)) { ret true; }
     }
     ret false;
 }

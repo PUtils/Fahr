@@ -43,6 +43,7 @@
 @F_STR (10)
 @F_FLOAT (11)       // f32 or f64, by ty_int: 2 or 3, as an integer of that size
 @F_LIST (12)        // list<T>, with T in ty_elem: three words, where its first and last nodes are and how many there are
+@F_MAP (13)         // map<K,V>, with V in ty_elem and K in ty_len: five words, a list's three, its table and the log2 of its size
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
