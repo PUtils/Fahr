@@ -34,6 +34,11 @@
 @V_SLEND (30)       // a str goes to a host: its bytes and its length
 @V_MAKE (31)        // a value of an enum, of its case and the values above temp
 @V_ASK (32)         // x?: what is in some or ok, or none or the err given back
+@V_FALL (33)        // a call's value tested for its fallback, which comes next if it is needed, from the label in number
+@V_FALLEN (34)      // where the two ways of a fallback meet, at the label after number
+@V_NUMBER_OF (36)   // c as T, for a case of a plain enum, whose address is in temp
+@V_BITS (37)        // x as bits T, with x in temp
+@V_ERRED (35)       // f(...){err v}: the err made, with v above temp, in the room in node_label of the fallback
 
 // What a place is in
 @PL_FRAME (0)
@@ -1239,10 +1244,76 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
         if (i < temp and temp_in[i] == 0) { mem("load64", i + 6, SP, 8 + i * 8); }
     }
     forget_kept();
+    if (sym_throws[s] > 0) { after_throwing(s); }
     if (is_big(t)) {
         frame_address(r, area);
         hold(temp, r);
     }
+}
+
+// The value in register r, or for a big one where it is, goes to the variable of catch c, and the code goes on there.
+void put_caught(i64 in 0..NODES c, i64 in 0..16 r) {
+    i64 in 0..SYMS s = node_sym[kid(c, 3)];
+    i64 in 0..TYPES t = sym_type[s];
+    if (is_text(t)) {
+        move(2, r);
+        frame_address(1, sym_slot[s]);
+        copy_str();
+    } else if (is_big(t)) {
+        move(2, r);
+        frame_address(1, sym_slot[s]);
+        copy_bytes(bytes_of(t));
+    } else if (sym_reg[s] != 0) {
+        move(reg_of(sym_reg[s]), r);
+    } else {
+        mem("store64", r, SP, sym_slot[s]);
+    }
+    jump(node_label[c]);
+}
+
+// A value of type t, in register r or where r says, is thrown: to the catch here that takes it, or out of the function, which throws it on.
+void throw_out(i64 in 0..TYPES t, i64 in 0..16 r) {
+    i64 in 0..NODES c = catch_for(t, X_TRY);
+    if (c != 0) {
+        put_caught(c, r);
+        ret;
+    }
+    i64 in 0..MEM value = plus(err_at, 8);
+    if (is_text(t) or is_big(t)) {
+        move(2, r);
+        li(1, value);
+        if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+    } else {
+        mem("store64", r, ZR, value);
+    }
+    li(SB, t);
+    mem("store64", SB, ZR, err_at);
+    leave_function();
+}
+
+// After a call to s, which can throw: what it threw goes to the catch here that takes it, and the rest goes on out, as the function throws it too.
+void after_throwing(i64 in 0..SYMS s) {
+    i64 in 0..MEM fine = new_label();
+    mem("load64", 4, ZR, err_at);
+    jump_if_not(4, fine);
+    i64 in 0..MEM value = plus(err_at, 8);
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= sym_throws[s]) { break; }
+        i64 in 0..TYPES t = thrown_by(s, i);
+        i64 in 0..NODES c = catch_for(t, X_TRY);
+        if (c != 0) {
+            i64 in 0..MEM miss = new_label();
+            li(3, t);
+            op3("eq", 3, 4, 3);
+            jump_if_not(3, miss);
+            mem("store64", ZR, ZR, err_at);
+            if (is_text(t) or is_big(t)) { li(SB, value); } else { mem("load64", SB, ZR, value); }
+            put_caught(c, SB);
+            put_label(miss);
+        }
+    }
+    leave_function();
+    put_label(fine);
 }
 
 // ---- Expressions ----
@@ -1520,11 +1591,37 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
     } else if (k == K_NAME or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
         do_next(V_LOAD, n, 0, 0, temp, 0);
         do_indexes(n, temp);
+    } else if (is_call(n) and fallback_of(n) != 0) {
+        i64 in 0..NODES fb = fallback_of(n);
+        i64 in 0..NODES v = fallback_value(fb);
+        i64 in 0..MEM miss = new_label();
+        if (new_label() != plus(miss, 1)) { too_big("labels"); }
+        i64 in 0..MEM area = 0;
+        do_next(V_FALLEN, n, 0, 0, temp, miss);
+        if (err_fallback(fb)) {
+            area = room_for(sym_size[enum_of(node_type[n])]);
+            do_next(V_ERRED, n, 0, 0, temp, 0);
+            if (is_big(node_type[v])) { do_next(V_VALUE, v, 0, node_type[v], above(temp), 0); } else { value_as(v, node_type[v], above(temp)); }
+        } else if (is_big(node_type[n]) and not is_wide(node_type[n])) {
+            do_next(V_VALUE, v, 0, node_type[n], temp, 0);
+        } else {
+            value_as(v, node_type[n], temp);
+        }
+        node_label[fb] = area;
+        do_next(V_FALL, n, 0, 0, temp, miss);
+        do_next(V_CALL, n, 0, 0, temp, 0);
+        do_next(V_ARGS, first_argument(n), n, 0, temp, 0);
     } else if (is_call(n)) {
         do_next(V_CALL, n, 0, 0, temp, 0);
         do_next(V_ARGS, first_argument(n), n, 0, temp, 0);
     } else if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
         do_next(V_VALUE, node_next[first], 0, way, temp, 0);
+    } else if (is_bit_cast(n)) {
+        do_next(V_BITS, n, 0, 0, temp, 0);
+        do_next(V_VALUE, first, 0, node_type[first], temp, 0);
+    } else if (is_rule(n, R_CAST) and enum_of(node_type[first]) != 0) {
+        do_next(V_NUMBER_OF, n, 0, 0, temp, 0);
+        do_next(V_VALUE, first, 0, node_type[first], temp, 0);
     } else if (is_rule(n, R_CAST) or is_rule(n, R_UNARY) and sort_of(first) == K_LPAREN) {
         i64 in 0..NODES x = first;
         if (is_rule(n, R_UNARY)) { x = last_kid(n); }
@@ -1779,6 +1876,14 @@ void work() {
         if (what == V_SLEND) { str_lend(temp); }
         if (what == V_MAKE) { make_case(n, temp); }
         if (what == V_ASK) { ask_value(n, temp); }
+        if (what == V_FALL) { fall_test(n, temp, number); }
+        if (what == V_FALLEN) {
+            bring_home(temp);
+            put_label(plus(number, 1));
+        }
+        if (what == V_ERRED) { err_made(n, temp); }
+        if (what == V_NUMBER_OF) { number_of_case(n, temp); }
+        if (what == V_BITS) { bits_as(node_over[n], temp); }
         if (what == V_COPY) {
             i64 in 0..MEM size = bytes_of(t);
             i64 in 0..MEM area = room_for(size);
@@ -1837,26 +1942,42 @@ void ask_value(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     i64 in 0..MEM fine = new_label();
     load(sym_tag_type[e], SB, 5, 0);
     jump_if_not(SB, fine);
-    i64 in 0..MEM area = room_for(sym_size[f]);
-    li(SB, 1);
-    store(sym_tag_type[f], SB, SP, area, true);
-    if (sym_generic[e] == 2) {
-        i64 in 0..TYPES t = held_of(e, 2);
-        i64 in 0..MEM off = plus(area, sym_payload[f]);
-        if (is_text(t) or is_big(t)) {
+    i64 in 0..NODES c = 0;
+    if (sym_generic[e] == 2) { c = catch_for(as_thrown(held_of(e, 2)), X_TRY); }
+    if (c != 0) {
+        // The err goes to the catch.
+        i64 in 0..TYPES et = held_of(e, 2);
+        if (is_text(et) or is_big(et)) {
             li(SB, sym_payload[e]);
-            op3("add", 2, 5, SB);
-            frame_address(1, off);
-            if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+            op3("add", SB, 5, SB);
         } else {
-            load(t, SB, 5, sym_payload[e]);
-            store(t, SB, SP, off, true);
+            load(et, SB, 5, sym_payload[e]);
         }
+        put_caught(c, SB);
     }
-    frame_address(2, area);
-    if (sym_size[fn] >= 8) { mem("load64", 1, SP, sym_size[fn] - 8); } else { mem("load64", 1, SP, 0); }
-    copy_bytes(bytes_of(sym_type[fn]));
-    leave_function();
+    i64 in 0..MEM area = 0;
+    if (c == 0) { area = room_for(sym_size[f]); }
+    if (c == 0) {
+        li(SB, 1);
+        store(sym_tag_type[f], SB, SP, area, true);
+        if (sym_generic[e] == 2) {
+            i64 in 0..TYPES t = held_of(e, 2);
+            i64 in 0..MEM off = plus(area, sym_payload[f]);
+            if (is_text(t) or is_big(t)) {
+                li(SB, sym_payload[e]);
+                op3("add", 2, 5, SB);
+                frame_address(1, off);
+                if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+            } else {
+                load(t, SB, 5, sym_payload[e]);
+                store(t, SB, SP, off, true);
+            }
+        }
+        frame_address(2, area);
+        if (sym_size[fn] >= 8) { mem("load64", 1, SP, sym_size[fn] - 8); } else { mem("load64", 1, SP, 0); }
+        copy_bytes(bytes_of(sym_type[fn]));
+        leave_function();
+    }
     put_label(fine);
     i64 in 0..TYPES t = node_type[n];
     i64 in 0..16 r = into(temp, SA);
@@ -1867,6 +1988,124 @@ void ask_value(i64 in 0..NODES n, i64 in 0..DEEP temp) {
         load(t, r, 5, sym_payload[e]);
     }
     hold(temp, r);
+}
+
+// The value of call n is in temp. If it is Undefined, an err or a none, the fallback is worked out next, from label miss. Otherwise temp gets what is
+// in the ok or the some, or for {err v}, an ok made of the some, in the room that do_of says, and goes to where the two ways meet.
+void fall_test(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..MEM miss) {
+    i64 in 0..NODES fb = fallback_of(n);
+    i64 in 0..TYPES r = node_over[fb];
+    i64 in 0..SYMS e = enum_of(r);
+    i64 in 0..MEM done = plus(miss, 1);
+    i64 in 0..16 x = taken(temp, SA);
+    if (e == 0) {
+        i64 in 0..16 rr = into(temp, SA);
+        move(rr, x);
+        hold(temp, rr);
+        constant_to(3, UNDEF);
+        op3("eq", 3, 3, rr);
+        jump_if_not(3, done);
+        ret;
+    }
+    move(5, x);
+    load(sym_tag_type[e], SB, 5, 0);
+    jump_if(SB, miss);
+    i64 in 0..TYPES t = held_of(e, 1);
+    if (err_fallback(fb)) {
+        i64 in 0..SYMS f = enum_of(node_type[n]);
+        i64 in 0..MEM area = node_label[fb];
+        li(SB, 0);
+        store(sym_tag_type[f], SB, SP, area, true);
+        i64 in 0..MEM off = plus(area, sym_payload[f]);
+        if (is_text(t) or is_big(t)) {
+            li(SB, sym_payload[e]);
+            op3("add", 2, 5, SB);
+            frame_address(1, off);
+            if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+        } else {
+            load(t, SB, 5, sym_payload[e]);
+            store(t, SB, SP, off, true);
+        }
+        i64 in 0..16 rr = into(temp, SA);
+        frame_address(rr, area);
+        hold(temp, rr);
+    } else {
+        i64 in 0..16 rr = into(temp, SA);
+        if (is_big(t)) {
+            li(SB, sym_payload[e]);
+            op3("add", rr, 5, SB);
+        } else {
+            load(t, rr, 5, sym_payload[e]);
+        }
+        hold(temp, rr);
+    }
+    jump(done);
+    put_label(miss);
+}
+
+// The bits of the integer in temp, of t's width, read as t: kept as they are, or with the sign or zeros above them.
+void bits_as(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    i64 in 0..16 x = taken(temp, SA);
+    i64 in 0..16 r = into(temp, SA);
+    i64 in 0..257 w = bits_of(ty_int[t]);
+    if (w >= 64) {
+        move(r, x);
+    } else if (signed_int(ty_int[t])) {
+        li(3, 64 - w);
+        op3("shl", r, x, 3);
+        op3("sra", r, r, 3);
+    } else {
+        li(3, 64 - w);
+        op3("shl", r, x, 3);
+        op3("shr", r, r, 3);
+    }
+    hold(temp, r);
+}
+
+// c as T: the number of the case whose tag is where temp says, or Undefined
+void number_of_case(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS e = enum_of(node_type[node_child[n]]);
+    i64 in 0..16 x = taken(temp, SA);
+    load(sym_tag_type[e], 4, x, 0);
+    i64 in 0..16 r = into(temp, SA);
+    constant_to(r, UNDEF);
+    i64 in 0..MEM done = new_label();
+    for (i64 c = e + 1; c < SYMS; c++) {
+        if (c > syms or sym_enum[c] != e) { break; }
+        if (sym_numbered[c]) {
+            i64 in 0..MEM other = new_label();
+            li(3, sym_tag[c]);
+            op3("eq", 3, 4, 3);
+            jump_if_not(3, other);
+            li(r, sym_number[c]);
+            jump(done);
+            put_label(other);
+        }
+    }
+    put_label(done);
+    hold(temp, r);
+}
+
+// f(...){err v} on a none: an err of v, which is above temp, in the room at area
+void err_made(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..MEM area = 0;
+    i64 in 0..SYMS f = enum_of(node_type[n]);
+    i64 in 0..TYPES et = held_of(f, 2);
+    area = node_label[fallback_of(n)];
+    li(SB, 1);
+    store(sym_tag_type[f], SB, SP, area, true);
+    i64 in 0..MEM off = plus(area, sym_payload[f]);
+    i64 in 0..16 x = taken(above(temp), SA);
+    if (is_text(et) or is_big(et)) {
+        move(2, x);
+        frame_address(1, off);
+        if (is_text(et)) { copy_str(); } else { copy_bytes(bytes_of(et)); }
+    } else {
+        store(et, x, SP, off, true);
+    }
+    i64 in 0..16 rr = into(temp, SA);
+    frame_address(rr, area);
+    hold(temp, rr);
 }
 
 // Writes n's value, as type t, into temp.

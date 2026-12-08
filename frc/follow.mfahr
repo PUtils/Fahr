@@ -54,11 +54,21 @@ bool leaves(i64 in 0..NODES code) {
                 learn_node[waiting] = arm_body(a);
                 a = node_next[arm_body(a)];
             }
+        } else if (is_rule(n, R_TRY)) {
+            // The block and every catch
+            i64 in 0..NODES c = kid(n, 1);
+            for (i64 j = 0; j < NODES; j++) {
+                if (c == 0) { break; }
+                if (waiting >= DEEP - 1) { ret false; }
+                waiting = waiting + 1;
+                if (is_rule(c, R_CATCH)) { learn_node[waiting] = kid(c, 5); } else { learn_node[waiting] = c; }
+                c = node_next[c];
+            }
         } else if (is_rule(n, R_RETURN)) {
             if (sort_of(node_child[n]) == K_UNBOUND) { ret false; }
         } else if (is_rule(n, R_STATEMENT)) {
             i64 in 0..KINDS k = sort_of(node_child[n]);
-            if (k != K_BREAK and k != K_CONTINUE) { ret false; }
+            if (k != K_BREAK and k != K_CONTINUE and k != K_THROW and k != K_GOTO and k != K_UNBOUND) { ret false; }
         } else {
             ret false;
         }
@@ -527,11 +537,42 @@ i64 in 0..NODES follow_statement(i64 in 0..NODES n) {
         go_back(mark);
         ret after_case(n);
     }
+    if (is_rule(n, R_TRY)) {
+        // A catch can be reached from anywhere in the block, so each starts from what is known before the try, but for what it writes. So does what is
+        // after it.
+        forget_written(n);
+        if (has_call(n)) { forget_globals(); }
+        follow_open(after, Q_SCOPE, 0);
+        follow_open(kid(n, 2), Q_CASE, 0);
+        ret node_next[node_child[kid(n, 1)]];
+    }
+    if (is_rule(n, R_CATCH)) {
+        follow_open(after, Q_CASE, 0);
+        if (node_sym[kid(n, 3)] != 0) { has_value(node_sym[kid(n, 3)]); }
+        ret node_next[node_child[kid(n, 5)]];
+    }
     if (is_rule(n, R_RETURN)) {
         follow_return(n);
         ret after;
     }
     i64 in 0..KINDS k = sort_of(first);
+    if (k == K_THROW) {
+        prove(node_next[first], node_over[n]);
+        ret after;
+    }
+    if (k == K_OVER or k == K_GOTO or k == K_UNBOUND) { ret after; }
+    if (k == K_NAME and sym_kind[node_sym[first]] == S_LABEL) {
+        // A goto can come here from anywhere in the function, so nothing is known of what the function writes.
+        forget_written(last_kid(sym_node[fn]));
+        if (has_call(last_kid(sym_node[fn]))) { forget_globals(); }
+        ret after;
+    }
+    if (k == K_ASSERT) {
+        // Past it, it holds, as the program stops where it does not.
+        prove(node_next[first], t_bool);
+        learn(node_next[first], true);
+        ret after;
+    }
     if (k == K_CONTINUE) { follow_continue(n); }
     if (k == K_NAME or k == K_BREAK or k == K_CONTINUE or k == K_FALLTHROUGH) { ret after; }
     i64 in 0..TRAIL mark = trail;

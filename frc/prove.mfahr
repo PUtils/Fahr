@@ -55,7 +55,8 @@ void forget_globals() {
 
 bool is_call(i64 in 0..NODES n) {
     if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret false; }
-    ret sort_of(node_child[n]) == K_NAME and node_meth[n] == 0 and node_case[n] == 0;
+    // bitSize(x) and the like are numbers, worked out when the program is compiled.
+    ret sort_of(node_child[n]) == K_NAME and node_meth[n] == 0 and node_case[n] == 0 and node_type[n] != t_number;
 }
 
 // The variables a call's edit parameters can write.
@@ -610,7 +611,12 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         i64 in 0..NODES k = last_kid(args);
         for (i64 i = 0; i < NODES; i++) {
             if (k == 0) { ret; }
-            if (starts_value(k)) { visit(k, on_the_way(node_want[k]), waiting); }
+            if (is_rule(k, R_FALLBACK)) {
+                i64 in 0..NODES v = fallback_value(k);
+                if (err_fallback(k)) { visit(v, node_type[v], waiting); } else { visit(v, on_the_way(node_type[n]), waiting); }
+            } else if (starts_value(k)) {
+                visit(k, on_the_way(node_want[k]), waiting);
+            }
             k = part_before(args, k);
         }
         ret;
@@ -801,12 +807,14 @@ void do_call(i64 in 0..NODES n) {
         a = next_argument(a);
     }
     if (sym_round[f] and sym_round[fn] and not failed) { check_circle(n, f); }
-    if (sym_kind[f] == S_FUNCTION) {
+    if (sym_kind[f] == S_FUNCTION and fallback_of(n) == 0) {
         // Its contracts come next.
         call_more = true;
         ret;
     }
     call_over(n);
+    // With its fallback, the value is never Undefined.
+    if (fallback_of(n) != 0) { part_known[n] = true; }
 }
 
 void call_over(i64 in 0..NODES n) {
@@ -950,6 +958,17 @@ void do_part(i64 in 0..NODES n) {
         do_place(n);
     } else if (is_rule(n, R_COMPARISON)) {
         do_comparison(n);
+    } else if (is_bit_cast(n)) {
+        // Any bits, but a value only if x has one
+        take(first);
+        put_value(first, node_type[first], false);
+        bool known = v_known;
+        of_type(n, node_over[n]);
+        if (not known) { part_known[n] = false; }
+    } else if (is_rule(n, R_CAST) and enum_of(node_type[first]) != 0) {
+        // A case's number, or Undefined for one with none
+        of_type(n, node_over[n]);
+        part_known[n] = all_numbered(enum_of(node_type[first]));
     } else if (is_rule(n, R_CAST) or is_rule(n, R_UNARY) and sort_of(first) == K_LPAREN) {
         i64 in 0..NODES x = first;
         if (is_rule(n, R_UNARY)) { x = last_kid(n); }

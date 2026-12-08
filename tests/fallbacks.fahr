@@ -1,0 +1,36 @@
+host void print(read str text) = 1;
+ngc option<panic i64 in 0..100> find(panic i64 in 0..10 k) {
+    if (k > 5) { ret none; }
+    ret some(k * 10);
+}
+ngc result<panic i64 in 0..100, str> numeral(panic i64 in 0..10 k) {
+    if (k == 3) { ret err("three"); }
+    ret ok(k + 1);
+}
+ngc panic i64 risky(panic i64 in 0..10 k) {
+    panic i64 big = 9223372036854775807;
+    if (k > 4) { ret big + k; }
+    ret k;
+}
+ngc option<str> word(panic i64 in 0..10 k) {
+    if (k > 1) { ret none; }
+    ret some("yes");
+}
+ngc result<panic i64 in 0..100, str> price(panic i64 in 0..10 k) {
+    panic i64 in 0..100 p = find(k){err "no such item"}?;
+    ret ok(p + 1);
+}
+ngc str said(read result<panic i64 in 0..100, str> r) {
+    ret match (r) { ok v => `ok ${v.value}`, err e => `err ${e.value}`, };
+}
+ngc void main() {
+    panic i64 a = find(2){99};
+    panic i64 b = find(7){panic i64 99};
+    panic i64 c = numeral(2){0} + numeral(3){50};
+    panic i64 d = risky(1){-1} + risky(9){-100};
+    str w = word(0){"no"};
+    str x = word(5){str "no"};
+    result<panic i64 in 0..100, str> p = price(3);
+    result<panic i64 in 0..100, str> q = price(8);
+    print(`${a} ${b} ${c} ${d} ${w} ${x} ${said(p)} ${said(q)}\n`);
+}

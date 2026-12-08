@@ -1,0 +1,17 @@
+host void print(read str text) = 1;
+ngc void main() {
+    modulo i64 n = 0;
+    modulo i64 total = 0;
+again:
+    total = total + n;
+    n = n + 1;
+    if (n < 5) { unbound goto again; }
+    if (total > 5) { goto big; }
+    print("small\n");
+big:
+    switch (n) {
+        case 5: { total = total + 100; goto shared; }
+        case 6: { shared: total = total + 1; }
+    }
+    print(`${total}\n`);
+}

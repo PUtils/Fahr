@@ -1,0 +1,54 @@
+host void print(read str text) = 1;
+struct Io { panic i64 in 0..100 code; }
+ngc throws(str, Io) panic i64 in 0..100 load(panic i64 in 0..100 k) {
+    if (k == 1) { throw "one is bad"; }
+    if (k == 2) {
+        Io e = 0;
+        e.code = 42;
+        throw e;
+    }
+    ret k * 2 % 100;
+}
+ngc throws(str) panic i64 in 0..100 twice(panic i64 in 0..100 k) {
+    try {
+        panic i64 in 0..100 a = load(k);
+        ret a;
+    } catch (Io e) {
+        ret e.code;
+    }
+}
+ngc throws(panic i64) void deep(panic i64 in 0..10 k) {
+    if (k > 5) { throw 7; }
+}
+ngc result<panic i64 in 0..100, str> check(panic i64 in 0..100 a) {
+    if (a > 50) { ret err("too big"); }
+    ret ok(a);
+}
+ngc str asked(panic i64 in 0..100 a) {
+    try {
+        panic i64 in 0..100 x = check(a)?;
+        ret `fine ${x}`;
+    } catch (str e) {
+        ret `caught ${e}`;
+    }
+}
+ngc void main() {
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < 4; i++) {
+        try {
+            total = total + twice(i);
+        } catch (str e) {
+            print(`[${e}]`);
+            total = total + 1000;
+        }
+    }
+    try {
+        deep(3);
+        print(" no throw");
+        deep(9);
+        print(" not here");
+    } catch (panic i64 n) {
+        print(` thrown ${n}`);
+    }
+    print(` ${total} ${asked(10)} ${asked(70)}\n`);
+}

@@ -1043,6 +1043,10 @@ i64 in 0..NODES hol_statement(i64 in 0..NODES n) {
         open_up(after, E_NOTHING, 0);
         ret node_next[first];
     }
+    if (is_rule(n, R_TRY)) {
+        not_yet(n, "try, in HOL4's form");
+        ret 0;
+    }
     if (is_rule(n, R_SWITCH)) {
         not_yet(n, "switch, in HOL4's form");
         ret 0;
@@ -1121,6 +1125,10 @@ i64 in 0..NODES hol_statement(i64 in 0..NODES n) {
     }
     i64 in 0..KINDS k = sort_of(first);
     if (k == K_NAME) { ret after; }
+    if (k == K_ASSERT or k == K_THROW or k == K_OVER or k == K_GOTO or k == K_UNBOUND or k == K_NAME and sym_kind[node_sym[first]] == S_LABEL) {
+        not_yet(n, "assert, throw, over and goto, in HOL4's form");
+        ret 0;
+    }
     if (k == K_BREAK or k == K_CONTINUE) {
         hol_next();
         if (k == K_BREAK) { say("Break "); } else { say("Continue "); }
@@ -1197,6 +1205,7 @@ void hol_program() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > declared or failed) { break; }
         if (sym_kind[s] == S_ENUM) { not_yet(sym_node[s], "enums, in HOL4's form"); }
+        if (sym_kind[s] == S_FUNCTION and sym_throws[s] > 0) { not_yet(sym_node[s], "throws, in HOL4's form"); }
         if (sym_kind[s] == S_STRUCT) {
             say("Overload struct_");
             say_value(s);
