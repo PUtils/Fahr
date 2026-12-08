@@ -90,7 +90,8 @@ i64 main() {
         if (command == 't' and not failed) { dump(root); }
         if ((command == 'c' or command == 'h' or command == 'a' or command == 'p') and not failed) {
             make_types();
-            if (is_rule(root, R_PROGRAM)) {
+            if (is_rule(root, R_PROGRAM)) { root = with_methods(root); }
+            if (is_rule(root, R_PROGRAM) and not failed) {
                 check_program(root);
                 if (not failed) { prove_program(); }
                 if (not failed) { size_strings(); }

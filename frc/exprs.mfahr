@@ -774,6 +774,14 @@ void type_place(i64 in 0..NODES n) {
             node_over[k] = over;
             bits_of_node[k] = t;
             t = t_bool;
+        } else if (ty_form[t] == F_STRUCT and is_rule(k, R_SUFFIX) and sort_of(node_child[k]) == K_DOT and is_rule(node_next[second], R_CALL_ARGS)) {
+            if (wrong(second)) {
+                say_type(t);
+                say(" has no method ");
+                say_name(name_at_node(second));
+                put('\n');
+            }
+            ret;
         } else {
             not_yet(k, "methods");
             ret;
@@ -899,6 +907,10 @@ void type_call(i64 in 0..NODES n) {
     if (sort_of(f) != K_NAME or not is_rule(args, R_CALL_ARGS) or node_next[args] != 0) {
         not_yet(n, "methods, and calling a value");
         ret;
+    }
+    if (tok_method[node_tok[f]]) {
+        s = method_for(n, f);
+        if (s == 0) { ret; }
     }
     if (s == 0 and size_call(n, name, args)) { ret; }
     if (s == 0 and name == name_of("round", 0, 5)) {

@@ -377,7 +377,13 @@ void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
     sym_count[s] = 0;
     for (i64 i = 0; i < NODES; i++) {
         if (failed or k == 0) { ret; }
-        if (is_rule(k, R_PARAM)) {
+        if (is_self(k)) {
+            add_self(s, k, P_COPY);
+        } else if (is_rule(k, R_PARAM) and is_self(last_kid(k)) and node_next[node_next[node_child[k]]] == 0) {
+            u8 pass = P_READ;
+            if (sort_of(node_child[k]) == K_EDIT) { pass = P_EDIT; }
+            add_self(s, last_kid(k), pass);
+        } else if (is_rule(k, R_PARAM)) {
             i64 in 0..NODES p = node_child[k];
             u8 pass = P_COPY;
             if (sort_of(p) == K_READ) { pass = P_READ; }
@@ -398,6 +404,23 @@ void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
         if (k == params) { ret; }
         k = node_next[k];
     }
+}
+
+bool is_self(i64 in 0..NODES k) {
+    ret sort_of(k) == K_NAME and name_at_node(k) == name_of("self", 0, 4);
+}
+
+// self, as a parameter: of the type of the impl, and first.
+void add_self(i64 in 0..SYMS s, i64 in 0..NODES k, u8 pass) {
+    if (impl_type == 0) {
+        complain(k, "self is a parameter of a method, in an impl or a trait");
+        ret;
+    }
+    if (sym_count[s] != 0) {
+        complain(k, "self is the first parameter");
+        ret;
+    }
+    add_part(s, k, impl_type, pass);
 }
 
 void read_globals(i64 in 0..NODES n) {
@@ -477,11 +500,15 @@ void read_host(i64 in 0..NODES n) {
 
 // A function's name, parameters and result. Its body is read once every function is known.
 void read_header(i64 in 0..NODES n) {
-    i64 in 0..NODES h = node_child[n];
+    i64 in 0..SYMS s = read_head(n, node_child[n]);
+}
+
+// A function's header h, of n, or a trait's, which is its own n. Gives the function.
+i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
     make_types_in(h);
     if (not is_rule(h, R_HEADER)) {
         not_yet(n, "parameters with their types after the parentheses");
-        ret;
+        ret 0;
     }
     i64 in 0..NODES k = node_child[h];
     bool recursive = false;
@@ -504,10 +531,11 @@ void read_header(i64 in 0..NODES n) {
     }
     k = node_next[k];
     i64 in 0..TYPES t = read_type(k, false);
-    if (failed) { ret; }
+    if (failed) { ret 0; }
     k = node_next[k];
-    i64 in 0..SYMS s = declare(k, S_FUNCTION, t, n);
-    if (s == 0) { ret; }
+    i64 in 0..SYMS s = 0;
+    if (impl_type != 0) { s = declare_method(k, t, n); } else { s = declare(k, S_FUNCTION, t, n); }
+    if (s == 0) { ret 0; }
     sym_recursive[s] = recursive;
     sym_unbound[s] = unbound_word;
     sym_throws[s] = 0;
@@ -524,10 +552,37 @@ void read_header(i64 in 0..NODES n) {
     k = node_next[k];
     if (sort_of(k) != K_LPAREN) {
         not_yet(k, "generic functions");
-        ret;
+        ret 0;
     }
     k = node_next[k];
     if (sort_of(k) != K_RPAREN) { read_params(s, k); } else { sym_first[s] = parts; }
+    ret s;
+}
+
+// A method of impl_type, kept apart from other names: two types can each have one of a name.
+i64 in 0..SYMS declare_method(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..NODES n) {
+    i64 in 0..NAMES name = name_at_node(k);
+    for (i64 m = 1; m < SYMS; m++) {
+        if (m > syms) { break; }
+        if ((sym_kind[m] == S_FUNCTION or sym_kind[m] == S_SIGNATURE) and sym_owner[m] == impl_type and sym_name[m] == name) {
+            complain(k, "this type already has a method of this name");
+            ret 0;
+        }
+    }
+    if (syms >= SYMS - 1) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS s = syms;
+    sym_kind[s] = S_FUNCTION;
+    sym_name[s] = name;
+    sym_type[s] = t;
+    sym_node[s] = n;
+    sym_pass[s] = P_COPY;
+    sym_depth[s] = 0;
+    sym_owner[s] = impl_type;
+    ret s;
 }
 
 // throws(T, U): the types function s can throw, each once.
@@ -1589,7 +1644,8 @@ void check_body(i64 in 0..SYMS s) {
     if (is_rule(k, R_PARAMS)) { k = node_child[k]; }
     for (i64 p = 0; p < PARTS; p++) {
         if (p >= from and p - from < count) {
-            i64 in 0..NODES name = last_kid(k);
+            i64 in 0..NODES name = k;
+            if (node_rule[k] != 0) { name = last_kid(k); }
             i64 in 0..SYMS v = declare(name, S_LOCAL, part_type[p], k);
             if (v == 0) { ret; }
             sym_pass[v] = part_pass[p];
@@ -1645,8 +1701,12 @@ void check_program(i64 in 0..NODES root) {
             read_host(n);
         } else if (is_rule(n, R_FUNCTION)) {
             read_header(n);
+        } else if (is_rule(n, R_TRAIT)) {
+            read_trait(n);
+        } else if (is_rule(n, R_IMPL)) {
+            read_impl(n);
         } else {
-            not_yet(n, "only structs, globals, hosts and functions");
+            not_yet(n, "only structs, enums, traits, impls, globals, hosts and functions");
         }
         n = node_next[n];
     }
@@ -1655,5 +1715,350 @@ void check_program(i64 in 0..NODES root) {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > declared or failed) { ret; }
         if (sym_kind[s] == S_FUNCTION) { check_body(s); }
+    }
+}
+
+// ---- Methods: x.f(a) is f(x, a) ----
+
+// The tree is changed before anything is checked: each call of a method becomes a call with what is in front of the dot as its first argument,
+// and its name is marked, so that the function is found by that argument's type. Then the nodes are numbered again in order, so that a rule
+// and all its parts are still the nodes from its own number up to its end.
+i64 in 0..NODES with_methods(i64 in 0..NODES root) {
+    i64 in 0..NAMES self_name = name_of("self", 0, 4);
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t > tokens) { break; }
+        if (tok_kind[t] == K_SELF) {
+            tok_kind[t] = K_NAME;
+            tok_name[t] = self_name;
+        }
+    }
+    bool any = false;
+    i64 in 0..NODES n = node_child[root];
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0) { break; }
+        if (is_rule(n, R_IMPL)) {
+            i64 in 0..NODES f = node_child[n];
+            for (i64 j = 0; j < NODES; j++) {
+                if (f == 0) { break; }
+                if (is_rule(f, R_FUNCTION) and is_rule(node_child[f], R_HEADER)) {
+                    i64 in 0..NODES k = node_next[node_next[node_child[node_child[f]]]];
+                    if (sort_of(k) == K_NAME) {
+                        name_method[name_at_node(k)] = true;
+                        any = true;
+                    }
+                }
+                f = node_next[f];
+            }
+        }
+        n = node_next[n];
+    }
+    if (not any) { ret root; }
+    for (i64 p = 1; p < NODES; p++) {
+        if (p > nodes or failed) { break; }
+        if (node_rule[p] != 0 and node_rule[p] != 255) {
+            i64 in 0..NODES before = 0;
+            i64 in 0..NODES c = node_child[p];
+            for (i64 j = 0; j < NODES; j++) {
+                if (c == 0) { break; }
+                i64 in 0..NODES after = node_next[c];
+                i64 in 0..NODES r = c;
+                if (is_rule(c, R_POSTFIX)) { r = postfix_methods(c); }
+                if (is_rule(c, R_CALL)) { call_method(c); }
+                if (r != c) {
+                    if (before == 0) { node_child[p] = r; } else { node_next[before] = r; }
+                    node_next[r] = after;
+                }
+                before = r;
+                c = after;
+            }
+        }
+    }
+    ret renumber(root);
+}
+
+// Whether suffix s is .f(...) for a name some impl has
+bool method_suffix(i64 in 0..NODES s) {
+    if (not is_rule(s, R_SUFFIX) or sort_of(node_child[s]) != K_DOT) { ret false; }
+    i64 in 0..NODES name = node_next[node_child[s]];
+    ret sort_of(name) == K_NAME and name_method[name_at_node(name)] and is_rule(node_next[name], R_CALL_ARGS);
+}
+
+// A token for the comma put after the first argument, where the dot was
+i64 in 0..TOKENS comma_for(i64 in 0..TOKENS dot) {
+    if (tokens >= TOKENS - 1) {
+        too_big("too many tokens");
+        ret dot;
+    }
+    tokens = tokens + 1;
+    i64 in 0..TOKENS t = tokens;
+    tok_kind[t] = K_COMMA;
+    tok_at[t] = tok_at[dot];
+    tok_end[t] = tok_end[dot];
+    tok_use[t] = tok_use[dot];
+    ret t;
+}
+
+// Puts x first in call arguments args, with the node dot made a comma after it if more follow.
+void put_first(i64 in 0..NODES args, i64 in 0..NODES x, i64 in 0..NODES dot) {
+    i64 in 0..NODES open = node_child[args];
+    i64 in 0..NODES rest = node_next[open];
+    node_next[open] = x;
+    if (sort_of(rest) == K_RPAREN) {
+        node_next[x] = rest;
+    } else {
+        node_tok[dot] = comma_for(node_tok[dot]);
+        node_next[x] = dot;
+        node_next[dot] = rest;
+    }
+}
+
+// head s1 ... .f(a) ... sm, with the first such suffix made f(head s1 ..., a), and so on for each after it. Gives what takes its place.
+i64 in 0..NODES postfix_methods(i64 in 0..NODES node) {
+    i64 in 0..NODES n = node;
+    for (i64 round = 0; round < NODES; round++) {
+        i64 in 0..NODES head = node_child[n];
+        if (sort_of(head) == K_TYPENAME) { ret n; }
+        i64 in 0..NODES before = head;
+        i64 in 0..NODES s = node_next[head];
+        for (i64 i = 0; i < NODES; i++) {
+            if (s == 0 or method_suffix(s)) { break; }
+            before = s;
+            s = node_next[s];
+        }
+        if (s == 0) { ret n; }
+        i64 in 0..NODES x = head;
+        if (before != head) {
+            x = new_node(R_POSTFIX + 1, node_tok[head]);
+            node_child[x] = head;
+        }
+        node_next[before] = 0;
+        i64 in 0..NODES rest = node_next[s];
+        i64 in 0..NODES dot = node_child[s];
+        i64 in 0..NODES name = node_next[dot];
+        i64 in 0..NODES args = node_next[name];
+        node_rule[s] = R_PRIMARY + 1;
+        node_tok[s] = node_tok[name];
+        node_child[s] = name;
+        node_next[args] = 0;
+        tok_method[node_tok[name]] = true;
+        put_first(args, x, dot);
+        if (rest == 0) {
+            node_next[s] = 0;
+            ret s;
+        }
+        node_child[n] = s;
+        node_next[s] = rest;
+    }
+    ret n;
+}
+
+// The statement x.f(a);
+void call_method(i64 in 0..NODES n) {
+    i64 in 0..NODES x = node_child[n];
+    i64 in 0..NODES dot = node_next[x];
+    if (sort_of(dot) != K_DOT or sort_of(x) == K_TYPENAME) { ret; }
+    i64 in 0..NODES name = node_next[dot];
+    i64 in 0..NODES args = node_next[name];
+    if (sort_of(name) != K_NAME or not name_method[name_at_node(name)] or not is_rule(args, R_CALL_ARGS)) { ret; }
+    if (is_rule(x, R_PATH)) { node_rule[x] = R_POSTFIX + 1; }
+    node_child[n] = name;
+    node_tok[n] = node_tok[name];
+    node_next[x] = 0;
+    tok_method[node_tok[name]] = true;
+    put_first(args, x, dot);
+}
+
+// Numbers the tree from root again, each rule before its parts, and gives the root's new number. order and some others are free before checking,
+// and are used to hold the old tree, then cleared.
+i64 in 0..NODES renumber(i64 in 0..NODES root) {
+    for (i64 i = 0; i < NODES; i++) {
+        if (i > nodes) { break; }
+        order[i] = 0;
+    }
+    i64 in 0..NODES count = 0;
+    i64 in 0..FRAMES depth = 0;
+    i64 in 0..NODES n = root;
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0 or failed) { break; }
+        if (count < NODES - 1) { count = count + 1; }
+        order[n] = count;
+        if (node_child[n] != 0) {
+            if (depth >= FRAMES - 1) {
+                too_big("nested too deeply");
+                ret 0;
+            }
+            depth = depth + 1;
+            open_node[depth] = n;
+            n = node_child[n];
+        } else {
+            for (i64 j = 0; j < NODES; j++) {
+                if (n == 0 or node_next[n] != 0 or depth < 1) { break; }
+                n = open_node[depth];
+                depth = depth - 1;
+            }
+            n = node_next[n];
+        }
+    }
+    for (i64 o = 1; o < NODES; o++) {
+        if (o > nodes) { break; }
+        i64 in 0..NODES m = order[o];
+        if (m != 0) {
+            part_from[m] = node_rule[o];
+            part_to[m] = node_tok[o];
+            node_value[m] = order[node_child[o]];
+            loop_by[m] = order[node_next[o]];
+        }
+    }
+    for (i64 m = 1; m < NODES; m++) {
+        if (m > nodes) { break; }
+        if (m > count) {
+            node_rule[m] = 0;
+            node_tok[m] = 0;
+            node_child[m] = 0;
+            node_next[m] = 0;
+        } else {
+            i64 rule = part_from[m];
+            i64 tok = part_to[m];
+            i64 child = node_value[m];
+            node_rule[m] = 0;
+            node_tok[m] = 0;
+            node_child[m] = 0;
+            node_next[m] = 0;
+            if (rule in 0..256) { node_rule[m] = rule; }
+            if (tok in 0..TOKENS) { node_tok[m] = tok; }
+            if (child in 0..NODES) { node_child[m] = child; }
+            node_next[m] = loop_by[m];
+        }
+        part_from[m] = 0;
+        part_to[m] = 0;
+        node_value[m] = 0;
+        loop_by[m] = 0;
+        order[m] = 0;
+    }
+    nodes = count;
+    // A rule ends where its last part does.
+    for (i64 i = 0; i < NODES; i++) {
+        i64 m = count - i;
+        if (m < 1) { break; }
+        if (m in 0..NODES - 1) {
+            node_end[m] = m + 1;
+            i64 in 0..NODES k = node_child[m];
+            for (i64 j = 0; j < NODES; j++) {
+                if (k == 0) { break; }
+                if (node_next[k] == 0) { node_end[m] = node_end[k]; }
+                k = node_next[k];
+            }
+        }
+    }
+    ret 1;
+}
+
+// The method f of the type of call n's first argument
+i64 in 0..SYMS method_for(i64 in 0..NODES n, i64 in 0..NODES f) {
+    i64 in 0..NAMES name = name_at_node(f);
+    i64 in 0..NODES a = first_argument(n);
+    i64 in 0..TYPES t = node_type[a];
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sym_kind[s] == S_FUNCTION and sym_owner[s] == t and t != 0 and sym_name[s] == name) { ret s; }
+    }
+    if (wrong(f)) {
+        say_type(t);
+        say(" has no method ");
+        say_name(name);
+        put('\n');
+    }
+    ret 0;
+}
+
+// impl T { ... } and impl Trait for T { ... }: their functions are T's methods.
+void read_impl(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_next[node_child[n]];
+    impl_trait = 0;
+    if (sort_of(node_next[k]) == K_FOR) {
+        i64 in 0..SYMS tr = name_sym[name_at_node(k)];
+        if (sort_of(k) != K_TYPENAME or tr == 0 or sym_kind[tr] != S_TRAIT) {
+            complain(k, "this is not a trait");
+            ret;
+        }
+        impl_trait = tr;
+        k = node_next[node_next[k]];
+    }
+    i64 in 0..TYPES t = read_type(k, false);
+    if (failed) { ret; }
+    if (ty_form[t] != F_STRUCT) {
+        complain(k, "methods are for a struct or an enum of the program's own");
+        ret;
+    }
+    impl_type = t;
+    i64 in 0..NODES f = node_next[k];
+    for (i64 i = 0; i < NODES; i++) {
+        if (f == 0 or failed) { break; }
+        if (is_rule(f, R_FUNCTION)) { read_header(f); }
+        f = node_next[f];
+    }
+    impl_type = 0;
+    if (impl_trait != 0 and not failed) { check_implements(n, impl_trait, t); }
+    impl_trait = 0;
+}
+
+// trait Name { headers; }: each header a signature, whose self is the trait's own type.
+void read_trait(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_next[node_child[n]];
+    if (sort_of(node_next[k]) != K_LBRACE) {
+        not_yet(k, "a trait with type parameters");
+        ret;
+    }
+    i64 in 0..SYMS tr = declare(k, S_TRAIT, 0, n);
+    if (tr == 0) { ret; }
+    impl_type = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, tr);
+    i64 in 0..NODES h = node_next[k];
+    for (i64 i = 0; i < NODES; i++) {
+        if (h == 0 or failed) { break; }
+        if (is_rule(h, R_HEADER)) {
+            i64 in 0..SYMS s = read_head(h, h);
+            if (s != 0) { sym_kind[s] = S_SIGNATURE; }
+        }
+        h = node_next[h];
+    }
+    impl_type = 0;
+}
+
+// Each header of trait tr has a method of t with the same name, parameters and result, with t for the trait's own type.
+void check_implements(i64 in 0..NODES n, i64 in 0..SYMS tr, i64 in 0..TYPES t) {
+    i64 in 0..TYPES own = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, tr);
+    for (i64 g = 1; g < SYMS; g++) {
+        if (g > syms or failed) { break; }
+        if (sym_kind[g] == S_SIGNATURE and sym_owner[g] == own) {
+            i64 in 0..SYMS m = 0;
+            for (i64 s = 1; s < SYMS; s++) {
+                if (s > syms) { break; }
+                if (sym_kind[s] == S_FUNCTION and sym_owner[s] == t and sym_name[s] == sym_name[g]) { m = s; }
+            }
+            if (m == 0) {
+                if (wrong(n)) {
+                    say("this impl has no ");
+                    say_name(sym_name[g]);
+                    say(", which the trait has\n");
+                }
+                ret;
+            }
+            bool same = sym_type[m] == sym_type[g] and sym_count[m] == sym_count[g];
+            for (i64 i = 0; i < PARTS; i++) {
+                if (not same or i >= sym_count[g]) { break; }
+                i64 a = sym_first[g] + i;
+                i64 b = sym_first[m] + i;
+                if (a in 0..PARTS and b in 0..PARTS) {
+                    i64 in 0..TYPES pt = part_type[a];
+                    if (pt == own) { pt = t; }
+                    if (part_type[b] != pt or part_pass[b] != part_pass[a]) { same = false; }
+                }
+            }
+            if (not same) {
+                complain(sym_node[m], "this is not as the trait has it: the same result, and the same parameters, with self for the trait");
+                ret;
+            }
+            sym_trait[m] = tr;
+        }
     }
 }
