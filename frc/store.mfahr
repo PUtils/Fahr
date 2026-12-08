@@ -78,12 +78,16 @@
 @M_MIXED (6)
 
 // What a name is
+@X_TRY (8)          // what the code has open for a try's block, whose catches start at open_after, after X_ARM in code.mfahr
+@X_CATCH (9)        // a catch's block: on to the end of the try, in open_label
+@W_TRY (6)          // what the checker has open for a try's block, whose catches start at open_after, after W_MATCH in stmts.mfahr
 @S_GLOBAL (1)
 @S_FUNCTION (2)
 @S_HOST (3)
 @S_STRUCT (4)
 @S_LOCAL (5)
 @S_LOOP (6)
+@S_LABEL (8)        // a label that goto goes to, in sym_slot its label in the code
 @S_ENUM (7)         // an enum, whose cases are the symbols after it: each a struct of its payload, with sym_enum set
 
 // How a parameter is passed
@@ -385,14 +389,14 @@ global {
     i64 in 0..MEM[SYMS] sym_align;
     i64 in 0..MEM[SYMS] sym_slot;       // where a global is, or a local in its function's frame
     bool[SYMS] sym_far;                 // a parameter whose slot has an address
-    bool tpl_value;
-    bool put_there;
+    bool tpl_value;                     // the text of a template that was read last goes on to a value
+    bool put_there;                     // put_by found that the code puts something in the str
     i64 in 0..STR_MOST1 inner_cap;      // the most bytes a str in an array or a struct holds: one size for all of them, so each has the same room
     bool inner_grew;
-    i64 in 0..STR_MOST1[SYMS] sym_incap;  // how long a str parameter can be when the function is called                     // put_by found that the code puts something in the str                     // the text of a template that was read last goes on to a value
+    i64 in 0..STR_MOST1[SYMS] sym_incap;  // how long a str parameter can be when the function is called
     bool[SYMS] sym_each;                // what a for ... in is at, in turn
     bool[SYMS] sym_each_edit;           // that, for an element that is edited in its array
-    i64 in 0..MEM got_end;
+    i64 in 0..MEM got_end;              // the label of a switch's end, from try_arms
     i64 in 0..SYMS[SYMS] sym_enum;      // a case's enum
     u8[SYMS] sym_generic;               // an enum that is option, 1, or result, 2, for the types of its cases
     i64 in 0..SYMS[SYMS] sym_tag;       // a case's number in its enum, from 0, or how many cases an enum has
@@ -401,7 +405,18 @@ global {
     i64 in 0..TYPES[SYMS] sym_tag_type; // the integer an enum's tag is kept in
     i64 in 0..MEM[SYMS] sym_payload;    // where an enum's payload starts, after the tag
     i64 in 0..SYMS[NODES] node_case;    // the case a value is made of, or an arm is for
-    i64 in 0..TYPES want_type;          // the type the value being checked goes to, which says which enum a short case is of              // the label of a switch's end, from try_arms
+    i64 in 0..TYPES want_type;          // the type the value being checked goes to, which says which enum a short case is of
+    i64 in 0..TYPES[PARTS] throw_type;  // the types each function says it throws, from sym_throws_at
+    i64 in 0..PARTS throws_used;
+    i64 in 0..PARTS[SYMS] sym_throws_at;
+    i64 in 0..PARTS[SYMS] sym_throws;   // how many types the function throws
+    i64 in 0..MEM[NODES] node_label;    // a catch's label, or the room a fallback makes an err in
+    i64 in 0..MEM err_room;             // the most bytes a value thrown takes
+    i64 in 0..MEM err_at;
+    i64 in 0..SYMS[SYMS] over_sym;      // each over in force: the variable, its type before, and how deep it was written
+    i64 in 0..TYPES[SYMS] over_was;
+    i64 in 0..DEEP[SYMS] over_deep;
+    i64 in 0..SYMS overs;               // the word that says which type was thrown, or 0, and after it the value
     i64 in 0..MEM[DEEP] open_each;      // where a for ... in keeps what it walks, its length, and how far it is
     i64 in 0..DEEP[SYMS] sym_temps;     // the most values a function keeps at a time
     i64 in 0..MEM[SYMS] sym_need;       // what a function and all it calls need on the stack

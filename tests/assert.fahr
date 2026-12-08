@@ -1,0 +1,3 @@
+host void print(read str text) = 1;
+ngc void check(panic i64 in 0..100 a) { assert a < 50; print("ok\n"); }
+ngc void main() { check(3); check(70); print("not here\n"); }

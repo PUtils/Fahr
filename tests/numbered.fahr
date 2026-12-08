@@ -1,0 +1,28 @@
+host void print(read str text) = 1;
+enum Http : u16 { ok = 200, not_found = 404, teapot = 418 }
+enum Color { red = -1, green, blue = 7 }
+ngc str name(read Http h) {
+    ret switch (h) {
+        case ok => "fine",
+        case not_found, teapot => "no",
+        default => "other",
+    };
+}
+ngc void main() {
+    Http a = not_found;
+    Http b = Http.teapot;
+    Http o = ok;
+    Color c = green;
+    Color d = red;
+    panic i64 n = 0;
+    switch (a) {
+        case ok: { n = 1; }
+        case not_found: { n = 2; }
+        default: { n = 3; }
+    }
+    panic u16 x = a as u16;
+    panic i64 y = c as panic i64;
+    panic i64 z = d as panic i64;
+    bool u = y is Undefined;
+    print(`${n} ${x} ${b as u16} ${u} ${z} ${name(a)} ${name(b)} ${name(o)}\n`);
+}

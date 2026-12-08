@@ -1,0 +1,6 @@
+host void print(read str text) = 1;
+ngc void main() { panic i64 a = 0; panic u4[10] b = 0; bool c = true; panic u16[3] d = 0; panic i128 e = 0;
+ panic i64 p = bitSize(a); panic i64 q = bitSize(b); panic i64 r = byteSize(b); panic i64 s = bitSize(c); panic i64 t = byteSize(d); panic i64 u = bitSize(e); panic i64 v = byteBits();
+ print(`${p} ${q} ${r} ${s} ${t} ${u} ${v}\n`); bits(); }
+ngc void bits() { panic i8 a = -1; panic u8 b = a as bits u8; modulo u32 c = 4294967295; panic i32 d = c as bits panic i32; panic u4 e = 9; panic i4 f = e as bits i4; panic i64 g = -2; modulo u64 h = g as bits modulo u64;
+ print(`${b} ${d} ${f} ${h}\n`); }
