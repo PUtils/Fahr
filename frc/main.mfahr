@@ -73,6 +73,7 @@ i64 main() {
     believe = command == 'p';
     if (not failed and command != 'o') { read_options(); }
     if (not failed) { read_tokens(); }
+    if (not failed) { join_modules(); }
     if (not failed) {
         if (c_bits) { swap_bits(); }
         mark_types();

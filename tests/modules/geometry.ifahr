@@ -1,0 +1,3 @@
+struct Point { clamp i64 x; clamp i64 y; }
+ngc Point pt(clamp i64 x, clamp i64 y);
+ngc clamp i64 area(read Point p);

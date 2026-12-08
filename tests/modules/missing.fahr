@@ -1,0 +1,2 @@
+import geometry;
+ngc void main() { clamp i64 t = geometry.nope(3); }

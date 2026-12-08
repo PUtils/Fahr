@@ -87,19 +87,35 @@ void say_source(i64 in 0..SRC1 from, i64 in 0..SRC1 end) {
 
 // path:line:column, for a place in the source
 void say_place(i64 in 0..SRC1 at) {
-    i64 in 1..(SRC + 2) line = 1;
+    i64 in 0..(SRC + 2) line = 1;
     i64 in 0..SRC1 start = 0;
+    i64 in 0..SRC1 marker = 0;          // where the line that starts the file is, and 1 after it, if the launcher gave several
     bool more = true;
     for (i64 i = 0; i < SRC; i++) {
         if (i >= at) { more = false; }
         if (not more) { break; }
+        if (src[i] == 30) {
+            line = 0;
+            marker = i + 1;
+        }
         if (src[i] == '\n') {
             if (line < SRC + 1) { line = line + 1; }
             start = i + 1;
         }
     }
-    for (i64 i = 0; i < 256; i++) {
-        if (i < path_len) { put(path[i]); }
+    if (marker == 0) {
+        for (i64 i = 0; i < 256; i++) {
+            if (i < path_len) { put(path[i]); }
+        }
+    } else {
+        // Its path, after the module's name and a space
+        bool named = false;
+        for (i64 i = 0; i < 4096; i++) {
+            i64 p = marker + i;
+            if (p >= SRC or src[p] == '\n') { break; }
+            if (named) { put(src[p]); }
+            if (src[p] == ' ') { named = true; }
+        }
     }
     put(':');
     say_number(line);

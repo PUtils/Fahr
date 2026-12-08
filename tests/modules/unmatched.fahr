@@ -1,0 +1,2 @@
+import half;
+ngc void main() { half.kept(); }

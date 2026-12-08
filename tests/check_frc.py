@@ -20,7 +20,7 @@ ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "strs", "strcode", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "wide", "strgen", "lists", "maps", "code", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "strs", "strcode", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "wide", "strgen", "lists", "maps", "modules", "code", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
@@ -292,6 +292,20 @@ class Maker:
         return [t for _ in range(self.rng.choice([0, 0, 1] if op == "opt" else [0, 1, 1, 2])) for t in self.make(arg, deep)]
 
 
+MODULES = {
+    "main.fahr": "",
+    "host.fahr": "",
+    "private.fahr": "private.fahr:2:42: error: twice is not public: geometry.ifahr does not declare it",
+    "missing.fahr": "missing.fahr:2:42: error: geometry has no nope",
+    "nowhere.fahr": "frc: no module nowhere: there is no ./nowhere.ifahr",
+    "twice.fahr": "twice.fahr:2:8: error: geometry is imported twice",
+    "circle.fahr": "frc: these modules import each other: circle.a -> circle.b -> circle.a",
+    "clash.fahr": "clash.fahr:2:16: error: area is brought in from two modules",
+    "label.fahr": "frc cannot compile this yet: a label from another module",
+    "unmatched.fahr": "half.ifahr:1:10: error: half.ifahr declares gone, and half.fahr does not",
+}
+
+
 def made_up(rules, count, rng):
     """Programs from the rules, and the same with a token left out, doubled, changed or moved."""
     maker = Maker(rules, rng)
@@ -396,9 +410,15 @@ def main():
             a, b = out.split("\n"), want.split("\n")
             d = next((d for d in range(min(len(a), len(b))) if a[d] != b[d]), min(len(a), len(b)))
             bad.append(f"{where}: part {d} of the tree differs: frc has {a[d - 3:d + 3]}, and the grammar {b[d - 3:d + 3]}")
+    # Modules, which the launcher finds: tests/modules has a program, the modules it imports, and programs that import them wrongly
+    for name, part in MODULES.items():
+        r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "check", name], cwd=os.path.join(ROOT, "tests", "modules"), capture_output=True, text=True, timeout=300)
+        out = r.stdout + r.stderr
+        if r.returncode != int(part != "") or part not in out or not part and out:
+            bad.append(f"tests/modules/{name}: should {'say ' + repr(part) if part else 'be all right'}, and gives {r.returncode} and {out!r}")
     if bad:
         sys.exit("\n".join(bad[:10] + [f"{len(bad)} of {len(cases)} are wrong"]))
-    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, and {len(OPTIONS) + len(CASES)} of fahr.config and recursion")
+    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, and {len(OPTIONS) + len(CASES)} of fahr.config and recursion, and {len(MODULES)} of modules")
 
 
 if __name__ == "__main__":

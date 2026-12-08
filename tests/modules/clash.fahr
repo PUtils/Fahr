@@ -1,0 +1,3 @@
+import geometry { area };
+import other { area };
+ngc void main() { }

@@ -1,0 +1,1 @@
+host void print(read str text) = 1;

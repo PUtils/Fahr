@@ -1,0 +1,5 @@
+import geometry { area, pt, Point };
+ngc clamp i64 scale(clamp i64 v) {
+    Point p = pt(2, 5);
+    ret v * area(p);
+}

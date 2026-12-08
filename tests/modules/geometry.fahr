@@ -1,0 +1,12 @@
+struct Point { clamp i64 x; clamp i64 y; }
+
+ngc Point pt(clamp i64 x, clamp i64 y) {
+    Point p = 0;
+    p.x = x;
+    p.y = y;
+    ret p;
+}
+
+ngc clamp i64 twice(clamp i64 v) { ret v * 2; }
+
+ngc clamp i64 area(read Point p) { ret twice(p.x * p.y) / 2; }

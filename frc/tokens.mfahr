@@ -362,6 +362,10 @@ void read_tokens() {
             i = i + 1;
             continue;
         }
+        if (c == 30) {
+            i = read_marker(i);
+            continue;
+        }
         if (c == '/' and d == '/') {
             for (i64 j = 0; j < SRC; j++) {
                 if (i >= len or byte(i) == '\n' or i >= PAST - 1) { break; }

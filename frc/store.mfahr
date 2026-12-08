@@ -153,6 +153,20 @@ global {
     i64 in 0..SRC1[TOKENS] tok_use;  // where it is in the source, which for a label's token is where the label is used
     bool[TOKENS] tok_joined;            // the first of the two > of a >>
     bool[TOKENS] tok_place;
+    bool[TOKENS] tok_gone;              // taken out as modules are joined
+
+    // Files that the launcher gave, each after a line of its own, as modules.mfahr says
+    i64 in 0..65 files;
+    i64 in 0..TOKENS[65] file_tok;      // a file's first token
+    u8[64] file_kind;                   // i for an .ifahr, f for a module's .fahr, m for the program
+    i64 in 0..NAMES[64] file_module;
+    bool[NAMES] top_here;               // a name declared at the top of the file being joined
+    i64 in 0..NAMES[4096] top_list;
+    i64 in 0..TOKENS[4096] top_tok;     // where each is declared
+    i64 in 0..4097 tops;
+    bool[NAMES] name_public;            // a qualified name that a module's .ifahr declares
+    bool[NAMES] name_owned;             // and one that a module declares
+    i64 in 0..NAMES[NAMES] brought;     // a name brought in by import m { n }, as m.n
 
     // Tokens inside labels
     i64 in 0..KEPT kept;

@@ -1,0 +1,1 @@
+ngc clamp i64 area(clamp i64 v) { ret v; }

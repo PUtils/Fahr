@@ -385,6 +385,13 @@ def programs():
             code, out, said = run_code(f.read())
         if (code, out) != (want_code, want.encode()):
             wrong.append(f"tests/{name}: gives {code} and {out!r}. {said}")
+    # A program and the modules it imports, which the launcher finds and builds
+    with tempfile.TemporaryDirectory() as d:
+        r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "build", "main.fahr", "-o", os.path.join(d, "m")], cwd=os.path.join(ROOT, "tests", "modules"),
+                           env={**os.environ, "MFAHR": TOOLS}, capture_output=True, timeout=300, check=False)
+        got = subprocess.run([os.path.join(d, "m")], capture_output=True, timeout=LIMIT, check=False) if r.returncode == 0 else r
+        if (got.returncode, got.stdout) != (0, b"12 120\n"):
+            wrong.append(f"tests/modules/main.fahr: gives {got.returncode} and {got.stdout!r} {got.stderr!r}")
     with open(os.path.join(ROOT, "tests", "recursion.fahr"), encoding="utf8") as f:
         code, out, said = run_code(f.read(), "r2u70")
     if (code, out) != (70, b"Undefined\n"):

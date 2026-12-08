@@ -1,0 +1,9 @@
+import geometry;
+import net.http as http;
+import geometry.more { scale };
+
+ngc void main() {
+    geometry.Point p = geometry.pt(3, 4);
+    clamp i64 a = geometry.area(p);
+    http.print(`${a} ${scale(a)}\n`);
+}

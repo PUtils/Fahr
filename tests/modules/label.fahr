@@ -1,0 +1,2 @@
+import geometry { @MAX };
+ngc void main() { }

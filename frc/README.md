@@ -217,6 +217,14 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   gives `K` and `V` their types. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
   keys that are not integers of 64 bits or less or `bool`, values of `str`, `for (edit ...)`, a map given by value, given back, in a struct, in an array, as a
   global or put in another with `=`, `hash(x, method)`, and maps in HOL4's form.
+- **Modules.** `import geometry;` brings in `geometry.ifahr`, and `geometry.fahr` if there is one, and `import a.b;` brings in `a/b.ifahr`. The launcher looks for
+  them from the folder of `fahr.config`, or of the program if there is none, and gives frc each file after a line of its own, with each module before those
+  that import it. Modules that import each other are refused, with the circle. A module's own names are made qualified, so `area` in `geometry` is
+  `geometry.area`, and `import net.http as http` and `import geometry { area, Point }` work as [the design](../docs/design.md#modules-and-host-calls) says.
+  A name is public exactly when the `.ifahr` declares it, and each name the `.ifahr` declares has to be declared in the `.fahr`, whose declarations are the
+  ones compiled. A module with only an `.ifahr`, of host calls and types, is compiled from it. A message names the file it is about. Not yet: a label from
+  another module, checking that a declaration in the `.fahr` is the same as the one in the `.ifahr`, the folders that `fahr.config` lists, `fahr.config`
+  options for each module's own files, and compiling a module apart.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
@@ -247,6 +255,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`strgen.mfahr`](strgen.mfahr) | The code for `str`, and the calls to the library |
 | [`lists.mfahr`](lists.mfahr) | `list<T>`: its type, its methods, a loop over it, their code, and the routines for its nodes |
 | [`maps.mfahr`](maps.mfahr) | `map<K,V>`: its type, its methods, a loop over it, their code, SipHash-1-3, and the routines for its table |
+| [`modules.mfahr`](modules.mfahr) | The files of a program and its modules, made one program, with each module's names qualified and only public ones used |
 | [`strcode.mfahr`](strcode.mfahr) | The library, as `lib/make.py` writes it. Not to be changed by hand |
 
 ## How it is tested
@@ -296,5 +305,5 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 ## What comes next
 
 1. The rest of the language, compiled before it is proved:
-   pointers and `gc`, modules, threads.
+   pointers and `gc`, threads.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.

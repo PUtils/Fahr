@@ -1,0 +1,1 @@
+ngc clamp i64 scale(clamp i64 v);
