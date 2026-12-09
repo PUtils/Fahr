@@ -1192,6 +1192,8 @@ void type_part(i64 in 0..NODES n) {
             if (c != 0) { made_case(n, name, c, node_next[name]); }
         } else if (sort_of(first) == K_ALLOC) {
             type_alloc(n);
+        } else if (sort_of(first) == K_LBRACKET and ty_form[want_type] == F_ARRAY) {
+            type_array_literal(n, want_type);
         } else {
             not_yet(n, "lists, maps and the like");
         }
@@ -1518,6 +1520,15 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
         node_want[first_argument(n)] = node_type[first_argument(n)];
         ret;
     }
+    if (is_array_literal(n)) {
+        // Each element is of the array's element type, and the brackets and commas are not values.
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { ret; }
+            if (sort_of(k) == K_LBRACKET or sort_of(k) == K_RBRACKET or sort_of(k) == K_COMMA) { node_want[k] = t_skip; } else { node_want[k] = ty_elem[w]; }
+            k = node_next[k];
+        }
+        ret;
+    }
     if (is_free(n)) {
         node_want[kid(n, 2)] = node_type[kid(n, 2)];
         ret;
@@ -1833,3 +1844,36 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
     }
     ret t;
 }
+
+// ---- An array written out ----
+
+bool is_array_literal(i64 in 0..NODES n) {
+    ret is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_LBRACKET and ty_form[node_type[n]] == F_ARRAY;
+}
+
+// [a, b, c] where an array of type t is wanted: as many elements as it has, each of its element type.
+void type_array_literal(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    i64 in 0..TYPES e = ty_elem[t];
+    i64 in 0..MEM count = 0;
+    i64 in 0..NODES a = node_next[node_child[n]];
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or sort_of(a) == K_RBRACKET or failed) { break; }
+        count = plus(count, 1);
+        a = node_next[a];
+        if (sort_of(a) == K_COMMA) { a = node_next[a]; }
+    }
+    if (failed) { ret; }
+    if (count != ty_len[t]) {
+        if (wrong(n)) {
+            say("this has ");
+            say_value(count);
+            say(" elements, and the array ");
+            say_value(ty_len[t]);
+            put('\n');
+        }
+        ret;
+    }
+    node_type[n] = t;
+    want_type = t;
+}
+

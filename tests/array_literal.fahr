@@ -1,0 +1,16 @@
+host void print(read str text) = 1;
+
+// An array written out, [a, b, c], as the value of a declaration, of = or of ret: it has as many elements as the array.
+struct P { panic i64 x; str name; }
+ngc panic i64[3] three(panic i64 a) { ret [a, 8, 9]; }
+ngc panic i64 main() {
+    panic i64[5] a = [5, 3, 9, 1, 4];
+    str[2] s = ["ab", "a longer one"];
+    panic i64[3] t = three(7);
+    a = [1, 2, 3, 4, 5];
+    for (panic i64 x in a) { print(`${x} `); }
+    for (str x in s) { print(`${x} `); }
+    for (panic i64 x in t) { print(`${x} `); }
+    print("\n");
+    ret 0;
+}
