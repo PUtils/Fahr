@@ -96,6 +96,7 @@ i64 main() {
                 check_program(root);
                 if (not failed) { check_defrag_lends(); }
                 if (not failed) { check_arena_gotos(); }
+                if (not failed) { check_given_lists(); }
                 if (not failed) { prove_program(); }
                 if (not failed) { size_strings(); }
             }

@@ -466,6 +466,7 @@ global {
     i64 in 0..DEEP[32] arena_deep;
     i64 in 0..32 arenas_open;
     bool[SYMS] sym_holds;
+    bool owned_moves;                       // the list or map being stored is a call's, so it moves instead of being copied
     i64 in 0..NODES[SYMS] sym_scope_end;    // an arena of a block: the node after its block, or the end of its function
     bool[SYMS] sym_defrags;                 // a function calls defrag, or calls one that could                   // a struct has a pointer in it, or an enum in one of its cases
     i64 in 0..TYPES[32] map_type;           // the types of blocks whose pointers defrag finds by a map: their type id is 2 and up

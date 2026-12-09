@@ -530,14 +530,7 @@ void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
                 complain(p, "an arena is lent with edit: it is not copied, and alloc and reset change it");
                 ret;
             }
-            if (ty_form[t] == F_LIST and pass == P_COPY) {
-                not_yet(p, "a list given by value: lend it with read or edit");
-                ret;
-            }
-            if (ty_form[t] == F_MAP and pass == P_COPY) {
-                not_yet(p, "a map given by value: lend it with read or edit");
-                ret;
-            }
+
             if (future_type(t)) {
                 complain(p, "a future is awaited by the function that makes it, so it is not given to another");
                 ret;
@@ -715,14 +708,6 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
     k = node_next[k];
     i64 in 0..TYPES t = read_type(k, false);
     if (failed or not global_arena(k, t)) { ret 0; }
-    if (ty_form[t] == F_LIST) {
-        not_yet(k, "a function that gives a list");
-        ret 0;
-    }
-    if (ty_form[t] == F_MAP) {
-        not_yet(k, "a function that gives a map");
-        ret 0;
-    }
     if (future_type(t)) {
         complain(k, "a function gives a future when it is async: async T f(...) gives future<T>");
         ret 0;
@@ -1150,14 +1135,6 @@ i64 in 0..NODES check_simple(i64 in 0..NODES n) {
         i64 in 0..TYPES t = check_target(a);
         i64 in 0..NODES value = node_next[b];
         if (failed) { ret 0; }
-        if (ty_form[t] == F_LIST) {
-            not_yet(a, "giving a list the elements of another: push them, or clear() it");
-            ret 0;
-        }
-        if (ty_form[t] == F_MAP) {
-            not_yet(a, "giving a map the entries of another: set them");
-            ret 0;
-        }
         if (is_rule(a, R_PLACE) and is_bit_suffix(last_kid(a))) {
             i64 in 0..NODES k = last_kid(a);
             if (ty_ranged[bits_of_node[k]]) { not_yet(a, "setting a bit of a number that has a range"); }

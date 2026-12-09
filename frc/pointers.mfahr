@@ -1127,14 +1127,9 @@ void drop_one(i64 in 0..SYMS s) {
     if (ty_form[t] == F_ARENA) {
         arena_address(1, s);
         call_routine(N_RESET);
-    } else if (ty_form[t] == F_LIST) {
+    } else if (has_nodes(t)) {
         frame_address(1, sym_slot[s]);
-        li(2, node_bytes(t, sym_node[s]));
-        call_routine(N_EMPTY);
-    } else if (ty_form[t] == F_MAP) {
-        frame_address(1, sym_slot[s]);
-        li(2, entry_bytes(t, sym_node[s]));
-        call_routine(N_MAP_DROP);
+        drop_at(t, sym_node[s]);
     }
 }
 
