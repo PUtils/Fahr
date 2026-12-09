@@ -1,0 +1,21 @@
+host void print(read str text) = 1;
+
+// A str key is kept in its entry after the value, hashed with SipHash-1-3 over its bytes, and found by its hash and then its bytes.
+ngc panic i64 main() {
+    map<str, panic i64> ages = { "ada": 36, "bob": 41 };
+    ages.set("a much longer name than eight bytes", 7);
+    ages.set("ada", 37);
+    str who = "bo";
+    ages.set(`${who}b`, 42);
+    panic i64 a = match (ages.get("ada")) { some v => v.value, none => -1, };
+    panic i64 b = match (ages.get("bob")) { some v => v.value, none => -1, };
+    panic i64 c = match (ages.get("carl")) { some v => v.value, none => -1, };
+    for (str k, panic i64 v in ages) { print(`${k}=${v} `); }
+    print(`${a} ${b} ${c} ${ages.len} ${ages.has("a much longer name than eight bytes")}\n`);
+    panic i64 r = match (ages.remove("bob")) { some v => v.value, none => -1, };
+    map<str, str> m = 0;
+    for (panic i64 i = 0; i < 100; i++) { m.set(`k${i}`, `v${i}`); }
+    str g = match (m.get("k77")) { some v => v.value, none => "?", };
+    print(`${r} ${ages.len} ${ages.has("bob")} ${m.len} ${g}\n`);
+    ret 0;
+}
