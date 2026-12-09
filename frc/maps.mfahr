@@ -13,6 +13,7 @@
 @N_HASH (33)        // SipHash-1-3 of the word in r2, in r0
 @N_FIND (34)        // the entry of map r1 with key r2 and hash r3 in r0, or 0
 @N_PLACE (35)       // entry r0, linked last in map r1, goes into its bucket, and the table grows if it has to
+@N_MAP_DROP (52)    // every entry of map r1, of r2 bytes, and its table, are let go
 @N_UNCHAIN (36)     // entry r0 comes out of its bucket in map r1
 
 @BLOCK_LISTS (528)  // where the first table let go of each size is, after the nodes'
@@ -502,6 +503,16 @@ void map_routines() {
         say("N35m:\n    store64 r0, r1, 24\n    store64 r4, r1, 32\n    li r5, 1\n    shl r5, r5, r4\n    li r12, 1\n    sub r5, r5, r12\n    load64 r2, r1, 0\n");
         say("N35n:\n    bnz r2, N35o\n    jr r15\nN35o:\n    load64 r12, r2, 24\n    and r12, r12, r5\n    li r13, 3\n    shl r12, r12, r13\n    add r12, r12, r0\n");
         say("    load64 r13, r12, 0\n    store64 r13, r2, 16\n    store64 r2, r12, 0\n    load64 r2, r2, 0\n    jmp N35n\nN35z:\n    li r1, 125\n    halt r1\n");
+    }
+    if (needs[N_MAP_DROP]) {
+        // The entries as a list's nodes, and then the table, to those let go of its size
+        say_at("N52:\n    li r12, ", heap_at);
+        say("    add r13, r12, r2\n    load64 r0, r1, 0\nN52a:\n    bnz r0, N52b\n    jmp N52c\n");
+        say("N52b:\n    load64 r3, r0, 0\n    load64 r4, r13, 8\n    store64 r4, r0, 0\n    store64 r0, r13, 8\n    mov r0, r3\n    jmp N52a\n");
+        say("N52c:\n    load64 r3, r1, 24\n    bnz r3, N52d\n    jmp N52e\nN52d:\n    load64 r4, r1, 32\n    li r5, 3\n    shl r4, r4, r5\n");
+        say_at("    li r12, ", plus(heap_at, BLOCK_LISTS));
+        say("    add r12, r12, r4\n    load64 r13, r12, 0\n    store64 r13, r3, 0\n    store64 r3, r12, 0\n");
+        say("N52e:\n    store64 r11, r1, 0\n    store64 r11, r1, 8\n    store64 r11, r1, 16\n    store64 r11, r1, 24\n    store64 r11, r1, 32\n    jr r15\n");
     }
     if (needs[N_UNCHAIN]) {
         say("N36:\n    load64 r4, r1, 24\n    load64 r3, r0, 24\n");

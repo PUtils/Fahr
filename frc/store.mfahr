@@ -462,9 +462,9 @@ global {
     bool heap_used;                     // whether a list is used, and so memory after the globals has its nodes
     i64 in 0..MEM heap_at;
     i64 in 0..MEM alloc_at;
-    i64 in 0..SYMS[16] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
-    i64 in 0..DEEP[16] arena_deep;
-    i64 in 0..16 arenas_open;
+    i64 in 0..SYMS[32] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
+    i64 in 0..DEEP[32] arena_deep;
+    i64 in 0..32 arenas_open;
     bool[SYMS] sym_holds;
     i64 in 0..NODES[SYMS] sym_scope_end;    // an arena of a block: the node after its block, or the end of its function
     bool[SYMS] sym_defrags;                 // a function calls defrag, or calls one that could                   // a struct has a pointer in it, or an enum in one of its cases

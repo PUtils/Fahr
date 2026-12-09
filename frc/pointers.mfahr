@@ -1100,35 +1100,59 @@ void arena_address(i64 in 0..16 r, i64 in 0..SYMS s) {
 
 // arena a; in a block: empty, and reset when the code leaves the block.
 void open_arena(i64 in 0..NODES n, i64 in 0..SYMS s) {
-    i64 in 0..16 at = arenas_open;
-    if (at >= 15) {
-        too_big("too many arenas open at once");
+    mem("store64", ZR, SP, sym_slot[s]);
+    own_value(n, s);
+}
+
+// A variable of the block on top that holds memory of its own, an arena, a list or a map: it lets it go when the code leaves the block.
+void own_value(i64 in 0..NODES n, i64 in 0..SYMS s) {
+    i64 in 0..32 at = arenas_open;
+    if (at >= 31) {
+        too_big("too many arenas, lists and maps open at once");
         ret;
     }
-    mem("store64", ZR, SP, sym_slot[s]);
     arena_sym[at] = s;
     arena_deep[at] = deep;
     arenas_open = at + 1;
 }
 
+// Whether a variable of type t holds memory that it lets go when its block ends.
+bool owns_memory(i64 in 0..TYPES t) {
+    ret ty_form[t] == F_ARENA or ty_form[t] == F_LIST or ty_form[t] == F_MAP;
+}
+
+// What variable s holds is let go: an arena is reset, and a list's nodes or a map's entries and table go to those let go.
+void drop_one(i64 in 0..SYMS s) {
+    i64 in 0..TYPES t = sym_type[s];
+    if (ty_form[t] == F_ARENA) {
+        arena_address(1, s);
+        call_routine(N_RESET);
+    } else if (ty_form[t] == F_LIST) {
+        frame_address(1, sym_slot[s]);
+        li(2, node_bytes(t, sym_node[s]));
+        call_routine(N_EMPTY);
+    } else if (ty_form[t] == F_MAP) {
+        frame_address(1, sym_slot[s]);
+        li(2, entry_bytes(t, sym_node[s]));
+        call_routine(N_MAP_DROP);
+    }
+}
+
 // Resets the arenas of the blocks from d in, the last opened first. They stay open: the code that jumps out does not end them.
 void reset_arenas(i64 in 0..DEEP d) {
-    for (i64 i = 0; i < 16; i++) {
+    for (i64 i = 0; i < 32; i++) {
         if (i >= arenas_open) { ret; }
         i64 j = arenas_open - 1 - i;
-        if (j in 0..16 and arena_deep[j] >= d) {
-            arena_address(1, arena_sym[j]);
-            call_routine(N_RESET);
-        }
+        if (j in 0..32 and arena_deep[j] >= d) { drop_one(arena_sym[j]); }
     }
 }
 
 // The block at d ends: its arenas are reset, and closed.
 void close_arenas(i64 in 0..DEEP d) {
     reset_arenas(d);
-    for (i64 i = 0; i < 16; i++) {
+    for (i64 i = 0; i < 32; i++) {
         if (arenas_open < 1) { ret; }
-        i64 in 0..16 j = arenas_open - 1;
+        i64 in 0..32 j = arenas_open - 1;
         if (arena_deep[j] < d) { ret; }
         arenas_open = j;
     }
@@ -1347,13 +1371,10 @@ bool in_arena_scope(i64 in 0..SYMS a, i64 in 0..NODES m) {
 // goto label l at n: the arenas open here whose block the label is not in are reset. One the label is in, and that is not open here, would not have started.
 void goto_arenas(i64 in 0..NODES n, i64 in 0..SYMS l) {
     i64 in 0..NODES at = sym_node[l];
-    for (i64 i = 0; i < 16; i++) {
+    for (i64 i = 0; i < 32; i++) {
         if (i >= arenas_open) { break; }
         i64 j = arenas_open - 1 - i;
-        if (j in 0..16 and not in_arena_scope(arena_sym[j], at)) {
-            arena_address(1, arena_sym[j]);
-            call_routine(N_RESET);
-        }
+        if (j in 0..32 and not in_arena_scope(arena_sym[j], at)) { drop_one(arena_sym[j]); }
     }
 }
 
@@ -1372,8 +1393,8 @@ void check_arena_gotos() {
                     i64 in 0..NODES at = sym_node[l];
                     for (i64 a = sym_locals[f]; a < SYMS; a++) {
                         if (a > sym_last[f]) { break; }
-                        if (sym_kind[a] == S_LOCAL and ty_form[sym_type[a]] == F_ARENA and sym_scope_end[a] != 0 and in_arena_scope(a, at) and not in_arena_scope(a, n)) {
-                            complain(n, "this goes to where an arena is, past where it starts");
+                        if (sym_kind[a] == S_LOCAL and owns_memory(sym_type[a]) and sym_scope_end[a] != 0 and in_arena_scope(a, at) and not in_arena_scope(a, n)) {
+                            complain(n, "this goes to where an arena, a list or a map is, past where it starts");
                             ret;
                         }
                     }
