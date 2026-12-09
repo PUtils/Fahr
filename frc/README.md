@@ -262,8 +262,9 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   block that a word points at, from the globals, the nodes of lists, the stack in use and every other block, and lets the rest go. A word points at a
   block only if it has the block's address and generation and the bit says a block starts there; the registers are put away first, as around a call.
   Threads take turns in one machine, so a thread can collect while the others wait; then the first stack is scanned from its top to where it is in use, or all of it from a thread, and the stacks of the
-  others are in the nodes of lists. Not yet: an arena in a struct or given back, an arena of a block left by `goto` or declared in a `try`,
-  a pointer to a list, a map or a handle, and pointers in HOL4's form, so a function that uses one is not proved.
+  others are in the nodes of lists. An arena of a block is reset when the code leaves the block, by its end, `break`, `continue`, `goto`, `ret` or a
+  throw to a `catch` outside it; a `goto` into an arena's block past where it starts is refused. Not yet: an arena in a struct or given back, a pointer
+  to a list, a map or a handle, which waits for lists in globals and structs, and pointers in HOL4's form, so a function that uses one is not proved.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
@@ -305,7 +306,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 293 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 294 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.

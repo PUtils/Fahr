@@ -95,6 +95,7 @@ i64 main() {
             if (is_rule(root, R_PROGRAM) and not failed) {
                 check_program(root);
                 if (not failed) { check_defrag_lends(); }
+                if (not failed) { check_arena_gotos(); }
                 if (not failed) { prove_program(); }
                 if (not failed) { size_strings(); }
             }
