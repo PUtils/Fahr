@@ -117,6 +117,10 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
         code_spawn(n);
         ret 0;
     }
+    if (sort_of(a) == K_AWAIT) {
+        evaluate_await(n, b);
+        ret 0;
+    }
     i64 in 0..NODES place = a;
     if (sort_of(a) == K_UP or sort_of(a) == K_DOWN) { place = b; }
     if (sort_of(b) == K_EQUALS and is_rule(place, R_PLACE) and is_bit_suffix(last_kid(place))) {
@@ -1093,7 +1097,7 @@ void write_program(i64 in 0..NODES root) {
         at = round_up(plus(at, plus(err_room, 8)), 8);
     }
     // The nodes of lists and the entries of maps
-    heap_used = lists_used() or threads_used();
+    heap_used = lists_used() or threads_used() or futures_used();
     heap_at = 0;
     if (heap_used) {
         heap_at = at;
@@ -1101,7 +1105,7 @@ void write_program(i64 in 0..NODES root) {
     }
     find_needs();
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
-    if (threads_used()) { top = plus(top, THREAD_ROOM); }
+    if (threads_used() or futures_used()) { top = plus(top, THREAD_ROOM); }
     if (main_is == 0) { top = plus(at, 64); }
     if (failed) { ret; }
     i64 in 0..CONSTS numbers = consts;
@@ -1166,6 +1170,7 @@ void write_program(i64 in 0..NODES root) {
     list_routines();
     map_routines();
     thread_routines();
+    future_routines();
     wide_routines();
     str_routines();
 }

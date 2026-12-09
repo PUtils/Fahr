@@ -36,7 +36,8 @@ bool word_value(i64 in 0..TYPES t) {
     ret ty_form[t] == F_INT and not packed(t) and not is_wide(t);
 }
 
-bool handle_type(i64 in 0..TYPES t) { ret ty_form[t] == F_CHAN or ty_form[t] == F_THREAD; }
+// A future is a word too, though it goes only where it is made.
+bool handle_type(i64 in 0..TYPES t) { ret ty_form[t] == F_CHAN or ty_form[t] == F_THREAD or ty_form[t] == F_FUTURE; }
 
 // chan<T> or thread<T>, at m, by form.
 i64 in 0..TYPES make_handle(i64 in 0..NODES m, i64 in 0..NODES args, u8 form) {
@@ -128,8 +129,17 @@ i64 in 0..NODES spawn_first(i64 in 0..NODES n) {
     ret a;
 }
 
-// A global that function f, or one it calls, uses by its name, or 0.
+// A global that function f, or one it calls, uses by its name, or 0. The marks it leaves are taken away, as the search for recursion uses them too.
 i64 in 0..SYMS global_in_thread(i64 in 0..SYMS f) {
+    i64 in 0..SYMS g = global_reached(f);
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end) { break; }
+        sym_colour[s] = 0;
+    }
+    ret g;
+}
+
+i64 in 0..SYMS global_reached(i64 in 0..SYMS f) {
     i64 in 0..SYMS top = 1;
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= globals_end) { break; }
@@ -186,6 +196,10 @@ void check_spawn(i64 in 0..NODES n, i64 in 0..TYPES want) {
     }
     if (sym_kind[s] != S_FUNCTION) {
         complain(f, "spawn starts a function of the program");
+        ret;
+    }
+    if (sym_async[s] != 0) {
+        complain(f, "spawn starts a function that is not async: an async function gives a future, which the function that makes it awaits");
         ret;
     }
     if (is_rule(node_child[node_next[f]], R_TYPE_ARGS)) {
@@ -493,7 +507,7 @@ void thread_starts() {
 }
 
 void thread_routines() {
-    if (not threads_used()) { ret; }
+    if (not threads_used() and not futures_used()) { ret; }
     i64 in 0..MEM vars = plus(heap_at, THREAD_VARS);
     thread_starts();
     // A block from the list of those let go of its size, or after what is used

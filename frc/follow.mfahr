@@ -212,6 +212,10 @@ i64 in 0..NODES follow_part(i64 in 0..NODES n) {
         prove(n, node_type[n]);
         ret 0;
     }
+    if (sort_of(a) == K_AWAIT) {
+        follow_await(b);
+        ret 0;
+    }
     i64 in 0..NODES place = a;
     if (sort_of(a) == K_UP or sort_of(a) == K_DOWN) { place = b; }
     i64 in 0..TYPES t = node_want[place];

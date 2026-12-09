@@ -40,6 +40,10 @@ void visit_kids(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         to_visit(last_kid(n), waiting);
         ret;
     }
+    if (is_rule(n, R_UNARY) and sort_of(k) == K_AWAIT) {
+        visit_awaited(last_kid(n), waiting);
+        ret;
+    }
     if (is_rule(n, R_FALLBACK)) {
         // Only its value, after any type or err
         to_visit(fallback_value(n), waiting);
@@ -254,7 +258,9 @@ void type_token(i64 in 0..NODES n) {
             ret;
         }
         node_sym[n] = s;
-        if (sym_kind[s] == S_GLOBAL or sym_kind[s] == S_LOCAL) {
+        if (sym_kind[s] == S_LOCAL and future_type(sym_type[s])) {
+            complain(n, "a future is only awaited: await x");
+        } else if (sym_kind[s] == S_GLOBAL or sym_kind[s] == S_LOCAL) {
             node_type[n] = sym_type[s];
         } else {
             complain(n, "this is not a variable");
@@ -531,8 +537,10 @@ void type_unary(i64 in 0..NODES n) {
         if (node_type[x] == t_bool) { node_type[n] = t_bool; } else { complain(x, "this has to be a bool"); }
     } else if (k == K_TILDE) {
         if (is_int(x)) { node_type[n] = without_range(node_type[x]); }
+    } else if (k == K_AWAIT) {
+        node_type[n] = type_await(n, x, false);
     } else {
-        not_yet(n, "pointers and await");
+        not_yet(n, "pointers");
     }
 }
 
@@ -979,6 +987,11 @@ void type_call(i64 in 0..NODES n) {
     node_sym[n] = s;
     node_type[n] = sym_type[s];
     i64 in 0..NODES fb = fallback_of(n);
+    if (sym_kind[s] == S_FUNCTION and sym_async[s] != 0) {
+        node_type[n] = future_of(sym_type[s]);
+        if (fb != 0) { complain(fb, "a call to an async function gives a future, which has no fallback: await it"); }
+        ret;
+    }
     if (fb != 0) { type_fallback(n, fb, s); }
 }
 
@@ -1451,6 +1464,10 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
     i64 in 0..TYPES t = w;
     if (node_rule[n] == 0) { ret; }
     if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX) or is_rule(n, R_FALLBACK)) { ret; }
+    if (is_rule(n, R_UNARY) and sort_of(k) == K_AWAIT) {
+        want_awaited(last_kid(n));
+        ret;
+    }
     if ((is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and (sort_of(k) == K_NAME or node_case[n] != 0)) {
         want_arguments(n);
         ret;

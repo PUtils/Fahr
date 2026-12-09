@@ -87,6 +87,10 @@ void read_fields(i64 in 0..SYMS s, i64 in 0..NODES first) {
             not_yet(k, "a map in a struct");
             ret;
         }
+        if (future_type(t)) {
+            complain(k, "a future is kept only in a variable of the function that makes it, so it is not in a struct");
+            ret;
+        }
         if (handle_type(t)) {
             not_yet(k, "a channel or a thread in a struct");
             ret;
@@ -312,11 +316,16 @@ i64 in 0..TYPES make_named(i64 in 0..NODES m) {
         node_over[m] = made;
         ret made;
     }
+    if (name_is(name_at_node(name), "future") and is_rule(args, R_TYPE_ARGS)) {
+        i64 in 0..TYPES made = make_future(m, args);
+        node_over[m] = made;
+        ret made;
+    }
     u8 kind = 0;
     if (name_is(name_at_node(name), "option")) { kind = 1; }
     if (name_is(name_at_node(name), "result")) { kind = 2; }
     if (kind == 0 or not is_rule(args, R_TYPE_ARGS)) {
-        not_yet(m, "Fahr's own types, such as futures");
+        not_yet(m, "Fahr's own types, such as file");
         ret 0;
     }
     i64 in 0..NODES a = node_next[node_child[args]];
@@ -510,6 +519,10 @@ void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
                 not_yet(p, "a map given by value: lend it with read or edit");
                 ret;
             }
+            if (future_type(t)) {
+                complain(p, "a future is awaited by the function that makes it, so it is not given to another");
+                ret;
+            }
             add_part(s, node_next[p], t, pass);
         } else if (sort_of(k) == K_RPAREN) {
             ret;
@@ -554,6 +567,10 @@ void read_globals(i64 in 0..NODES n) {
         }
         if (ty_form[t] == F_MAP) {
             not_yet(k, "a global map");
+            ret;
+        }
+        if (future_type(t)) {
+            complain(k, "a future is kept only in a variable of the function that makes it, so it is not a global");
             ret;
         }
         if (handle_type(t)) {
@@ -659,11 +676,18 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
     bool recursive = false;
     bool unbound_word = false;
     i64 in 0..NODES throws_word = 0;
+    i64 in 0..NODES async_at = 0;
+    u8 async_kind = 0;
     if (is_rule(k, R_WORDS)) {
         i64 in 0..NODES w = node_child[k];
         for (i64 i = 0; i < NODES; i++) {
             if (w == 0) { break; }
             i64 in 0..KINDS word = sort_of(w);
+            if (async_word(w) != 0) {
+                async_kind = async_word(w);
+                async_at = w;
+                word = K_GC;
+            }
             if (is_rule(w, R_WORD) and sort_of(node_child[w]) == K_THROWS) {
                 throws_word = w;
                 word = K_GC;
@@ -685,6 +709,10 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
         not_yet(k, "a function that gives a map");
         ret 0;
     }
+    if (future_type(t)) {
+        complain(k, "a function gives a future when it is async: async T f(...) gives future<T>");
+        ret 0;
+    }
     if (handle_type(t)) {
         not_yet(k, "a function that gives a channel or a thread");
         ret 0;
@@ -702,6 +730,7 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
     sym_recursive[s] = recursive;
     sym_unbound[s] = unbound_word;
     sym_throws[s] = 0;
+    sym_async[s] = async_kind;
     if (throws_word != 0) { read_throws(s, throws_word); }
     i64 in 0..NODES c = node_child[h];
     for (i64 i = 0; i < NODES; i++) {
@@ -720,6 +749,7 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
     }
     k = node_next[k];
     if (sort_of(k) != K_RPAREN) { read_params(s, k); } else { sym_first[s] = parts; }
+    if (async_kind != 0 and not failed) { check_async_head(s, async_at); }
     ret s;
 }
 
@@ -1033,6 +1063,10 @@ i64 in 0..NODES check_declaration(i64 in 0..NODES n) {
         i64 in 0..SYMS v = declare_local(name, t);
         ret 0;
     }
+    if (future_type(t)) {
+        check_future_start(name, value, t);
+        ret 0;
+    }
     if (handle_type(t) and makes_handle(value)) {
         if (ty_form[t] == F_CHAN) { check_chan_start(name, value); } else if (value == 0) { complain(name, "a thread starts as spawn f(...)"); } else { check_spawn(value, t); }
         if (failed) { ret 0; }
@@ -1076,6 +1110,12 @@ i64 in 0..TYPES check_target(i64 in 0..NODES n) {
 i64 in 0..NODES check_simple(i64 in 0..NODES n) {
     i64 in 0..NODES a = node_child[n];
     i64 in 0..NODES b = node_next[a];
+    if (sort_of(a) == K_AWAIT) {
+        type_awaited_calls(b);
+        if (failed) { ret 0; }
+        i64 in 0..TYPES t = type_await(n, b, true);
+        ret 0;
+    }
     if (sort_of(b) == K_EQUALS) {
         i64 in 0..TYPES t = check_target(a);
         i64 in 0..NODES value = node_next[b];
@@ -1810,6 +1850,10 @@ i64 in 0..NODES check_part(i64 in 0..NODES n) {
     }
     if (is_rule(n, R_CALL)) {
         type_expression(n);
+        if (not failed and future_type(node_type[n])) {
+            complain(n, "this future is never awaited: await f(...), or keep it as future<T> x = f(...) and await x");
+            ret 0;
+        }
         if (not failed) { send(n, node_type[n]); }
         ret 0;
     }
@@ -1888,6 +1932,7 @@ void check_body(i64 in 0..SYMS s) {
         }
     }
     sym_last[s] = syms;
+    if (not failed) { check_awaited_all(s); }
     end_overs(0);
     leave_scope(mark);
 }

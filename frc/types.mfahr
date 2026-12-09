@@ -252,8 +252,8 @@ void say_type(i64 in 0..TYPES t) {
         say("list<");
         say_plain_type(ty_elem[t]);
         put('>');
-    } else if (ty_form[t] == F_CHAN or ty_form[t] == F_THREAD) {
-        if (ty_form[t] == F_CHAN) { say("chan<"); } else { say("thread<"); }
+    } else if (ty_form[t] == F_CHAN or ty_form[t] == F_THREAD or ty_form[t] == F_FUTURE) {
+        if (ty_form[t] == F_CHAN) { say("chan<"); } else if (ty_form[t] == F_THREAD) { say("thread<"); } else { say("future<"); }
         say_plain_type(ty_elem[t]);
         put('>');
     } else if (ty_form[t] == F_MAP) {

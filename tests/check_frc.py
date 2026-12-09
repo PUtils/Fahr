@@ -20,7 +20,7 @@ ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "strs", "strcode", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "wide", "strgen", "lists", "maps", "threads", "modules", "code", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "strs", "strcode", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "wide", "strgen", "lists", "maps", "threads", "futures", "modules", "code", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
@@ -167,6 +167,37 @@ WRONG = {
     "$ list<map<bool, bool>> xs = []; }": "frc cannot compile this yet: a map inside another type",
     "ngc void g(read map<bool, bool> m) { m.set(true, false); }": "this was lent to read",
     "$ map<bool, bool> m = 0; bool b = m.get(true); }": "goes to bool",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ panic i64 y = a(1); }": "this is future<panic i64>, and goes to panic i64",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ a(1); }": "this future is never awaited: await f(...), or keep it as future<T> x = f(...) and await x",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ future<panic i64> x = a(1); }": "this future is never awaited: await it in the block it is made in",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ future<panic i64> x = a(1); panic i64 p = await x; panic i64 q = await x; }": "this future is awaited already, and a future is awaited once",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ future<panic i64> x = a(1); for (i64 in 0..3 i = 0; i < 2; i++) { panic i64 p = await x; } }": "a future is awaited in the block it is made in, not in a loop, an if or a block inside it",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ future<panic i64> x = a(1); if (true) { panic i64 p = await x; } }": "a future is awaited in the block it is made in",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ future<panic i64> x = a(1); future<panic i64> y = x; panic i64 p = await x; }": "a future starts as a call to an async function: future<T> x = f(...)",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ future<panic i64> x; }": "a future starts as a call to an async function",
+    "async ngc panic i64 a(panic i64 x) { ret x; } ngc panic i64 b(panic i64 x) { ret x; } $ future<panic i64> x = b(1); }": "this is panic i64, and goes to future<panic i64>",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ future<panic i64> x = a(1) else { ret; }; panic i64 p = await x; }": "making a future cannot fail, so it needs no else",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ panic i64 p = await 3; }": "await waits for a future: a future<T> variable, or a call to an async function",
+    "async ngc panic i64 a(panic i64 x) { ret x; } ngc panic i64 b(panic i64 x) { ret x; } $ panic i64 p = await b(1); }": "await waits for a future, and this is not a call to an async function",
+    "async ngc void v() { } $ panic i64 p = await v(); }": "this future gives nothing",
+    "async ngc void v() { } async ngc panic i64 a(panic i64 x) { ret x; } $ panic i64[2] r = await all(a(1), v()); }": "all gives an array, so its futures give one type, and this gives void after panic i64",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ panic i64[2] r = await all(); }": "all waits for one future or more",
+    "async ngc panic i64 a(panic i64 x) { ret x; } struct S { future<panic i64> f; }": "a future is kept only in a variable of the function that makes it, so it is not in a struct",
+    "async ngc panic i64 a(panic i64 x) { ret x; } global { ngc future<panic i64> g; }": "so it is not a global",
+    "async ngc panic i64 a(panic i64 x) { ret x; } ngc future<panic i64> g() { ret a(1); }": "a function gives a future when it is async: async T f(...) gives future<T>",
+    "async ngc panic i64 a(panic i64 x) { ret x; } ngc void g(future<panic i64> f) { }": "a future is awaited by the function that makes it, so it is not given to another",
+    "$ future<panic i64, bool> x; }": "future has one type: future<T>",
+    "$ future<str> x; }": "frc cannot compile this yet: a future of what is not a word",
+    "async ngc void main() { }": "main is not async: the program ends when main does",
+    "async ngc throws(bool) void g() { throw true; }": "an async function that throws says wait async",
+    "wait async ngc void g() { }": "wait and err say where a throw comes out, and this function throws nothing: say async alone",
+    'wait async ngc throws(str) void g() { throw "a"; }': "frc cannot compile this yet: an async function that throws what is not a word",
+    'async ngc str g() { ret "a"; }': "frc cannot compile this yet: an async function that gives what is not a word",
+    "async ngc void g(read str s) { }": "frc cannot compile this yet: an async function given more than words",
+    "async ngc void v() { } $ spawn v(); }": "spawn starts a function that is not async",
+    "wait async ngc throws(bool) void g() { throw true; } $ await g(); }": "this can throw bool, which nothing catches",
+    "err async ngc throws(bool) void g() { throw true; } async ngc void v() { } $ future<void> x = g(); await v(); await x; }": "1:108: error: this can throw bool",
+    "async ngc panic i64 a(panic i64 x) { ret x; } $ panic i64 p = a(1){3}; }": "a call to an async function gives a future, which has no fallback: await it",
     "$ chan<bool> a = 0; }": "this is a number, and goes to chan<bool>",
     "$ chan<bool> a; }": "a channel starts as channel(n), which holds n values, or channel(), which holds none",
     "$ chan<str> a = channel(1); }": "frc cannot compile this yet: a channel of what is not a word",
@@ -217,7 +248,7 @@ WRONG = {
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
-    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ future<bool> a = 0; }": "frc cannot compile this yet: Fahr's own types, such as futures", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
+    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ future<bool> a = 0; }": "a future starts as a call to an async function", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
 }
 
 

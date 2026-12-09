@@ -39,6 +39,7 @@ GIVES = {
     "lists.fahr": (0, "(0)\n0 10 20 30 40 (5)\ntrue false true\n0 10 15 20 30 40 99 (7)\n10 99 -1 -1\n10 15 20 30 40 99 (6)\n20 30 40 60 80 198 100 (7)\n30 40 60 80 198 (5)\n(0)\n-1\n2 1 0 (3)\n3912 3\n11 2 2\n2\n5 true 170141183460469231731687303715884105727 2 66 3 103\n"),
     "stuck.fahr": (124, "waiting\n"),
     "threads.fahr": (0, "total 190\nmain sends 0\nping 0\nmain sends 10\nping 10\nmain sends 110\nping 110\nx 1110\ntrue false 1\n100 1100 2100 3100 4100 \nsquares 285\n"),
+    "futures.fahr": (0, "note 1\nouter 1 starts\nouter 2 starts\ninner 1\ninner 2\nouter 2 got 102\nouter 1 got 101\nx 204 y 202\ninner 1\ninner 2\ninner 3\nall 101 102 103\nnote 7\nnote 8\nodd and half\ntotal 14950\nload 3\nv 4\nload 7\ncaught 70\nbefore\ncheck 0\nload 2\ntick 1\ncheck threw true\ncheck 1\nload 9\ntick 2\ntick done\ncheck done\nload threw 90\nload 8\nboth threw 80\nworker 530 main 103\n"),
     "maps.fahr": (0, "1:10 3:30 (2)\n1:11 3:30 2:20 (3)\n30 -1 true false\n3:31 2:20 9:0 (3)\n0 false 0\n20000 199990000\n10000 10000 0 true false\n-3=(1,2) 100=(3,4) -128=(5,6) 3 2\ntrue=300 false=225 \n"),
     "methods.fahr": (0, "9 27 30 14 37 11 10\n"),
     "numbered.fahr": (0, "2 404 418 true -1 no no fine\n"),
