@@ -43,6 +43,7 @@ void forget(i64 in 0..SYMS s) {
     if (ty_form[t] == F_INT) {
         set_fact(s, not can_be_undefined(t), lowest(t), highest(t), 0, fact_has[s]);
     }
+    if (is_ptr(t)) { set_fact(s, false, 0, LONG, 0, fact_has[s]); }
     if (is_text(t)) { forget_below(s); }
 }
 
@@ -330,7 +331,12 @@ void keep(i64 in 0..NODES n) {
 void of_type(i64 in 0..NODES n, i64 in 0..TYPES t) {
     part_below[n] = 0;
     part_len[n] = 0;
-    part_known[n] = not can_be_undefined(t);
+    part_known[n] = not can_be_undefined(t) and not is_ptr(t);
+    if (is_ptr(t)) {
+        // A block of any length
+        part_from[n] = 0;
+        part_to[n] = LONG;
+    }
     if (ty_form[t] == F_INT) {
         part_from[n] = lowest(t);
         part_to[n] = highest(t);
@@ -358,7 +364,10 @@ i64 in 0..NODES no_parens(i64 in 0..NODES n) {
 // a o b holds, where a is a variable.
 void learn_one(i64 in 0..NODES side, i64 in 0..KINDS o, i64 in 0..NODES other) {
     i64 in 0..NODES a = no_parens(side);
-    if (not is_variable(a)) { ret; }
+    if (not is_variable(a)) {
+        if (part_len[a] != 0 and is_ptr(sym_type[part_len[a]])) { learn_length(part_len[a], o, other); }
+        ret;
+    }
     i64 in 0..SYMS s = node_sym[a];
     if (s == 0 or ty_form[sym_type[s]] != F_INT) { ret; }
     i64 in LOW..HIGH from = fact_from[s];
@@ -562,6 +571,7 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     i64 in 0..TYPES way = part_in[n];
     later(n, T_DO, waiting);
     if (node_rule[n] == 0 or node_type[n] == t_number and not chosen_number(n)) { ret; }
+    if (visit_pointer(n, waiting)) { ret; }
     if (is_rule(n, R_AND) or is_rule(n, R_OR) or is_rule(n, R_IMPLICATION)) {
         // a and b and c: c is worked out only if a and b hold.
         i64 in 0..NODES k = last_kid(n);
@@ -718,6 +728,14 @@ void do_place(i64 in 0..NODES n) {
     i64 in 0..TYPES t = node_type[first];
     i64 in 0..NODES k = node_next[first];
     i64 in 0..SYMS s = node_sym[first];
+    if (is_ptr(t) and is_rule(k, R_SUFFIX)) {
+        // Its indexes are worked out first, and a call in one could free it.
+        if (not fact_known[s]) {
+            could_be_undefined(first, "is followed");
+            ret;
+        }
+        t = ty_elem[t];
+    }
     bool whole = true;                  // nothing between the variable and this index
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0 or failed) { break; }
@@ -742,7 +760,9 @@ void do_place(i64 in 0..NODES n) {
             }
             bool inside = v_from >= 0;
             if (ty_open[t]) {
-                if (not whole or part_below[x] != s) { inside = false; }
+                // Below the length of a block that a pointer knows the least of
+                bool shorter = whole and is_ptr(sym_type[s]) and v_to < fact_from[s];
+                if ((not whole or part_below[x] != s) and not shorter) { inside = false; }
                 if (inside == false and wrong(x)) { say("this index is not proved to be inside the array. Test it first, like if (i in 0..a.len)\n"); }
             } else {
                 if (v_to >= ty_len[t]) { inside = false; }
@@ -803,6 +823,7 @@ void do_call(i64 in 0..NODES n) {
     for (i64 p = sym_first[f]; p < PARTS; p++) {
         if (a == 0 or failed) { break; }
         if (part_pass[p] == P_COPY) {
+            if (is_ptr(part_type[p])) { first_of_block(a, part_type[p]); }
             if (ty_form[part_type[p]] == F_INT) {
                 take(a);
                 put_value(a, part_type[p], false);
@@ -836,6 +857,7 @@ void do_call(i64 in 0..NODES n) {
 void call_over(i64 in 0..NODES n) {
     forget_lent(n);
     forget_globals();
+    forget_pointers();
     of_type(n, node_type[n]);
 }
 
@@ -974,6 +996,8 @@ void do_part(i64 in 0..NODES n) {
     } else if (ty_form[node_type[n]] == F_FLOAT) {
         // A float has no range, and is never Undefined.
         of_type(n, node_type[n]);
+    } else if (prove_pointer(n)) {
+        ret;
     } else if (is_call(n)) {
         do_call(n);
     } else if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
@@ -1146,6 +1170,7 @@ void prove(i64 in 0..NODES root, i64 in 0..TYPES dest) {
     }
     take(root);
     if (ty_form[dest] == F_INT and node_type[root] != t_text) { put_value(root, dest, false); }
+    if (is_ptr(dest)) { first_of_block(root, dest); }
 }
 
 // ---- Calls that come back to the same function, and globals that are lent ----

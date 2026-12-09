@@ -1,0 +1,122 @@
+host void print(read str text) = 1;
+
+// Pointers to globals, blocks from alloc, free, and an arena.
+struct Point {
+    panic i64 x;
+    panic i64 y;
+    ptr<Point> next;
+}
+
+global {
+    ngc Point origin;
+    ngc arena level;
+}
+
+ngc panic i64 sum(Point[] * ps) {
+    if (ps is Undefined) { ret 0; }
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < ps.len; i++) {
+        total = total + ps[i].x + ps[i].y else { ret -1; };
+    }
+    ret total;
+}
+
+ngc void globals() {
+    origin.x = 7;
+    Point * a = &origin;
+    ptr<Point> b = pointer_to(origin);
+    a.x = 40;
+    b.y = 2;
+    panic i64 v = a.x + b.x else { ret; };
+    print(`global ${v} ${origin.y}\n`);
+}
+
+ngc void blocks() {
+    Point[] * many = alloc<Point>(10) else { ret; };
+    for (panic i64 i = 0; i < many.len; i++) {
+        many[i].x = i;
+        many[i].y = 1;
+    }
+    print(`sum ${sum(many)}\n`);
+    if (many is Undefined) { ret; }
+    Point[] * same = many;
+    free(many);
+    if (same is Undefined) { print("freed\n"); }
+    // The block is used again, and the old pointer stays dead.
+    Point[] * again = alloc<Point>(10) else { ret; };
+    if (same is Undefined and not (again is Undefined)) { print("again\n"); }
+}
+
+ngc void linked() {
+    Point[] * a = alloc<Point>(1) else { ret; };
+    Point[] * b = alloc<Point>(1) else { ret; };
+    if (a.len < 1 or b.len < 1) { ret; }
+    Point * first = a;
+    Point * second = b;
+    first.x = 5;
+    second.x = 7;
+    second.next = first;
+    Point * c = second.next;
+    if (c is Undefined) { ret; }
+    panic i64 v = c.x else { ret; };
+    Point * d = c.next;
+    if (d is Undefined) { print(`linked ${v}\n`); }
+}
+
+ngc void words() {
+    panic i64 * q = alloc<panic i64>(1) else { ret; };
+    *q = 20;
+    panic i64 v = *q + 1 else { ret; };
+    print(`word ${v}\n`);
+}
+
+ngc void arenas() {
+    panic i64 total = 0;
+    for (panic i64 round = 0; round < 40; round++) {
+        for (panic i64 i = 0; i < 100; i++) {
+            panic i64[] * p = alloc<panic i64>(10000, level) else { ret; };
+            if (p.len > 0) { p[0] = i; }
+            panic i64 * q = alloc<panic i64>(1, level) else { ret; };
+            *q = round;
+            total = total + *q else { ret; };
+        }
+        level.reset();
+    }
+    panic i64[] * a = alloc<panic i64>(4, level) else { ret; };
+    panic i64[] * b = alloc<panic i64>(4, level) else { ret; };
+    panic i64[] * c = alloc<panic i64>(4, level) else { ret; };
+    free(b);
+    if (a is Undefined) { ret; }
+    free(a);
+    if (c is Undefined) { ret; }
+    level.reset();
+    if (c is Undefined) { print(`arena ${total}\n`); }
+}
+
+// The region is filled with small blocks and they are all let go: a big block comes from them merged.
+ngc void merged() {
+    panic i64[] * first = alloc<panic i64>(8000, level) else { ret; };
+    panic i64[] * stale = first;
+    panic i64 made = 1;
+    for (panic i64 i = 0; i < 300; i++) {
+        panic i64[] * p = alloc<panic i64>(8000, level) else { break; };
+        made++;
+    }
+    level.reset();
+    panic i64[] * big = alloc<panic i64>(1000000) else { ret; };
+    if (big.len > 999999) { big[999999] = 5; }
+    bool dead = stale is Undefined;
+    free(big);
+    if (dead) { print(`merged ${made}\n`); }
+}
+
+ngc panic i64 main() {
+    globals();
+    blocks();
+    linked();
+    words();
+    arenas();
+    merged();
+    panic i64[] * huge = alloc<panic i64>(100000000) else { print("too big\n"); ret 0; };
+    ret 1;
+}

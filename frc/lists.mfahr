@@ -125,6 +125,7 @@ bool list_methods() {
     name_method[name_of("remove", 0, 6)] = true;
     name_method[name_of("get", 0, 3)] = true;
     name_method[name_of("clear", 0, 5)] = true;
+    name_method[name_of("reset", 0, 5)] = true;
     for (i64 t = 2; t < TOKENS; t++) {
         if (t > tokens) { break; }
         if (tok_kind[t] == K_NAME and tok_kind[t - 1] == K_DOT and name_method[tok_name[t]]) { ret true; }

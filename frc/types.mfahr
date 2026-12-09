@@ -208,6 +208,33 @@ void say_int(i64 in 0..14 width) {
 }
 
 void say_plain_type(i64 in 0..TYPES type) {
+    i64 in 0..TYPES e = type;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[e] != F_ARRAY) { break; }
+        e = ty_elem[e];
+    }
+    if (ty_form[e] != F_PTR) {
+        say_core_type(type);
+        ret;
+    }
+    say_pointer(e);
+    say_lengths(type);
+}
+
+// The lengths of an array, from the outside in.
+void say_lengths(i64 in 0..TYPES type) {
+    i64 in 0..TYPES t = type;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { ret; }
+        put('[');
+        if (not ty_open[t]) { say_value(ty_len[t]); }
+        put(']');
+        t = ty_elem[t];
+    }
+}
+
+// A type with no pointer in it but those of say_pointer
+void say_core_type(i64 in 0..TYPES type) {
     i64 in 0..TYPES t = type;
     // An array's elements come first, and then its lengths, from the outside in.
     for (i64 i = 0; i < TYPES; i++) {
@@ -235,6 +262,8 @@ void say_plain_type(i64 in 0..TYPES type) {
     if (f == F_STR) { say("str"); }
     if (f == F_UNDEFINED) { say("Undefined"); }
     if (f == F_LIST) { say("list<...>"); }
+    if (f == F_ARENA) { say("arena"); }
+    if (f == F_PTR) { say("ptr<...>"); }
     if (f == F_MAP) { say("map<...>"); }
     t = type;
     for (i64 i = 0; i < TYPES; i++) {
@@ -243,6 +272,23 @@ void say_plain_type(i64 in 0..TYPES type) {
         if (not ty_open[t]) { say_value(ty_len[t]); }
         put(']');
         t = ty_elem[t];
+    }
+}
+
+// ptr<T>, with what T is, one level of pointers after another.
+void say_pointer(i64 in 0..TYPES type) {
+    i64 in 0..TYPES t = type;
+    i64 in 0..TYPES levels = 0;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_PTR) { break; }
+        say("ptr<");
+        if (levels < TYPES - 1) { levels = levels + 1; }
+        t = ty_elem[t];
+    }
+    say_core_type(t);
+    for (i64 i = 0; i < TYPES; i++) {
+        if (i >= levels) { break; }
+        put('>');
     }
 }
 

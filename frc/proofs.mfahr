@@ -21,6 +21,10 @@ bool can_prove(i64 in 0..SYMS s) {
         leave_out(s, "it can lead back to itself");
         ret false;
     }
+    if (uses_pointer(sym_node[s], node_end[sym_node[s]]) != 0) {
+        leave_out(s, "it uses a pointer or an arena");
+        ret false;
+    }
     if (not is_scalar(sym_type[s]) and sym_type[s] != t_void) {
         leave_out(s, "it gives a struct or an array back");
         ret false;

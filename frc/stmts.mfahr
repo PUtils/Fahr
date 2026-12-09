@@ -55,6 +55,8 @@ i64 in 0..SYMS struct_at(i64 in 0..NODES n) {
         check_params(tp);
         ret g;
     }
+    making_name = name_at_node(k);
+    self_type = 0;
     make_types_in(n);
     if (failed) { ret 0; }
     i64 in 0..SYMS s = declare(k, S_STRUCT, 0, n);
@@ -62,6 +64,12 @@ i64 in 0..SYMS struct_at(i64 in 0..NODES n) {
     name_sym[sym_name[s]] = 0;
     read_fields(s, node_next[node_next[k]]);
     name_sym[sym_name[s]] = s;
+    making_name = 0;
+    if (self_type != 0) {
+        ty_struct[self_type] = s;
+        ty_len[self_type] = 0;
+    }
+    self_type = 0;
     ret s;
 }
 
@@ -74,7 +82,7 @@ void read_fields(i64 in 0..SYMS s, i64 in 0..NODES first) {
     for (i64 i = 0; i < NODES; i++) {
         if (failed or k == 0 or sort_of(k) == K_RBRACE) { break; }
         i64 in 0..TYPES t = read_type(k, false);
-        if (failed or no_value(k, t)) { ret; }
+        if (failed or no_value(k, t) or not global_arena(k, t)) { ret; }
         if (ty_form[t] == F_STRUCT and ty_struct[t] == s) {
             complain(k, "a struct cannot hold itself");
             ret;
@@ -364,11 +372,11 @@ void make_types_in(i64 in 0..NODES n) {
         i64 in 0..NODES found = 0;
         for (i64 m = root; m < NODES; m++) {
             if (m >= node_end[root] or found != 0) { break; }
-            if (is_rule(m, R_NAMED_TYPE) and node_over[m] == 0) {
+            if ((is_rule(m, R_NAMED_TYPE) or pointer_base(m) or is_alloc(m)) and node_over[m] == 0) {
                 bool ready = true;
                 for (i64 k = m + 1; k < NODES; k++) {
                     if (k >= node_end[m]) { break; }
-                    if (is_rule(k, R_NAMED_TYPE) and node_over[k] == 0) { ready = false; }
+                    if ((is_rule(k, R_NAMED_TYPE) or pointer_base(k) or is_alloc(k)) and node_over[k] == 0) { ready = false; }
                 }
                 if (ready) { found = m; }
             }
@@ -379,7 +387,14 @@ void make_types_in(i64 in 0..NODES n) {
             work_top = w;
         } else {
             made_copy = 0;
-            i64 in 0..TYPES made = make_named(found);
+            i64 in 0..TYPES made = 0;
+            if (pointer_base(found)) {
+                made = make_pointer(found);
+            } else if (is_alloc(found)) {
+                made = make_alloc(found);
+            } else {
+                made = make_named(found);
+            }
             if (made == 0 and not failed) { break; }
             if (made_copy != 0) {
                 if (work_top >= 63) {
@@ -510,7 +525,7 @@ void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
                 ret;
             }
             i64 in 0..TYPES t = read_type(p, pass != P_COPY);
-            if (failed or no_value(p, t)) { ret; }
+            if (failed or no_value(p, t) or not global_arena(p, t)) { ret; }
             if (ty_form[t] == F_LIST and pass == P_COPY) {
                 not_yet(p, "a list given by value: lend it with read or edit");
                 ret;
@@ -678,6 +693,7 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
     i64 in 0..NODES throws_word = 0;
     i64 in 0..NODES async_at = 0;
     u8 async_kind = 0;
+    bool collected = false;
     if (is_rule(k, R_WORDS)) {
         i64 in 0..NODES w = node_child[k];
         for (i64 i = 0; i < NODES; i++) {
@@ -695,12 +711,14 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
             if (word != K_GC and word != K_NGC and word != K_RECURSIVE and word != K_UNBOUND) { not_yet(w, "this word in front of a function"); }
             if (word == K_RECURSIVE) { recursive = true; }
             if (word == K_UNBOUND) { unbound_word = true; }
+            if (sort_of(w) == K_GC) { collected = true; }
             w = node_next[w];
         }
     }
+    if (sort_of(k) == K_GC) { collected = true; }
     k = node_next[k];
     i64 in 0..TYPES t = read_type(k, false);
-    if (failed) { ret 0; }
+    if (failed or not global_arena(k, t)) { ret 0; }
     if (ty_form[t] == F_LIST) {
         not_yet(k, "a function that gives a list");
         ret 0;
@@ -728,6 +746,7 @@ i64 in 0..SYMS read_head(i64 in 0..NODES n, i64 in 0..NODES h) {
     }
     if (s == 0) { ret 0; }
     sym_recursive[s] = recursive;
+    sym_gc[s] = collected;
     sym_unbound[s] = unbound_word;
     sym_throws[s] = 0;
     sym_async[s] = async_kind;
@@ -1028,7 +1047,7 @@ void check_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
 // What is done if a value is Undefined. A block is entered like any other.
 i64 in 0..NODES check_handler(i64 in 0..NODES h, i64 in 0..TYPES t) {
     if (h == 0) { ret 0; }
-    if (ty_form[t] != F_INT or not signed_int(ty_int[t]) or ty_ranged[t] or ty_mode[t] != M_PANIC) {
+    if (not is_ptr(t) and (ty_form[t] != F_INT or not signed_int(ty_int[t]) or ty_ranged[t] or ty_mode[t] != M_PANIC)) {
         if (wrong(h)) {
             say_type(t);
             say(" is never Undefined, so this does nothing\n");
@@ -1044,6 +1063,7 @@ i64 in 0..NODES check_handler(i64 in 0..NODES h, i64 in 0..TYPES t) {
 }
 
 i64 in 0..SYMS declare_local(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (not global_arena(n, t)) { ret 0; }
     i64 in 0..SYMS s = declare(n, S_LOCAL, t, n);
     node_sym[n] = s;
     ret s;
@@ -1090,13 +1110,14 @@ i64 in 0..NODES check_declaration(i64 in 0..NODES n) {
 
 // The type of a place that is written to.
 i64 in 0..TYPES check_target(i64 in 0..NODES n) {
-    if (is_rule(n, R_TARGET)) {
-        not_yet(n, "pointers");
-        ret 0;
-    }
+    if (is_rule(n, R_TARGET)) { ret check_through(n); }
     i64 in 0..TYPES t = type_expression(n);
     if (failed) { ret 0; }
     send(n, t);
+    if (ty_form[t] == F_ARENA) {
+        complain(n, "an arena is not written: reset() frees what it has");
+        ret 0;
+    }
     i64 in 0..SYMS s = node_sym[n];
     written[variable_of(n)] = true;
     if (s == 0) {

@@ -47,6 +47,8 @@
 @F_CHAN (14)        // chan<T>, with T in ty_elem: a word, where the channel is
 @F_THREAD (15)      // thread<T>, with T in ty_elem: a word, where the thread is
 @F_FUTURE (16)      // future<T>, with T in ty_elem: a word, where the future is
+@F_PTR (17)         // T * or ptr<T>, with T in ty_elem: a word, the address with its block's generation above it
+@F_ARENA (18)       // arena: a word, the first block allocated in it
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
@@ -321,6 +323,11 @@ global {
     bool in_ensures;
     bool[SYMS] sym_vows;                // the function has ensures or invariants
     bool[SYMS] sym_spawned;             // a function that a thread starts with
+    i64 in 0..NAMES making_name;        // the struct whose fields are being read, whose name is only behind a pointer there
+    i64 in 0..TYPES self_type;          // that struct's type, until it is declared
+    bool behind;                        // a type being read is behind a pointer
+    u8 pl_ptr_kind;                     // where the variable is of a place that follows a pointer
+    bool[SYMS] sym_gc;                  // gc in front of a function, whose alloc gives memory that is collected
     u8[SYMS] sym_async;                 // 0, or async, wait async or err async in front of a function
     i64 in 0..SYMS[SYMS] sym_from;      // the async function a future variable comes from
     i64 in 0..NODES[SYMS] sym_awaited;  // where a future variable is awaited, or 0
@@ -451,9 +458,11 @@ global {
     i64 in 0..13 lw_count;
     i64 in 0..MEM labels;
     i64 in 0..MEM most_lent;            // the most bytes that can be lent to a host at a time
-    bool[48] needs;                     // the routines that are called
+    bool[64] needs;                     // the routines that are called
     bool heap_used;                     // whether a list is used, and so memory after the globals has its nodes
     i64 in 0..MEM heap_at;
+    i64 in 0..MEM alloc_at;                 // the state of alloc's blocks, and then the blocks
+    i64 in 0..MEM memory_top;               // the bytes the program's memory has
     u64[9] xs;                          // the words of a number of nine words
     i64 in 0..DEEP temps;
     i64 in 0..MEM frame_used;

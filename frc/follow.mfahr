@@ -165,6 +165,9 @@ void now_holds(i64 in 0..SYMS s, i64 in 0..NODES value) {
     if (v_from == part_from[value] and v_to == part_to[value]) { below = part_below[value]; }
     if (ty_form[sym_type[s]] == F_INT) {
         set_fact(s, v_known, v_from, v_to, below, true);
+    } else if (is_ptr(sym_type[s])) {
+        set_fact(s, part_known[value], part_from[value], part_to[value], 0, true);
+        forget_below(s);
     } else {
         has_value(s);
         if (is_text(sym_type[s])) { forget_below(s); }
@@ -221,6 +224,13 @@ i64 in 0..NODES follow_part(i64 in 0..NODES n) {
     i64 in 0..TYPES t = node_want[place];
     i64 in 0..SYMS s = 0;
     if (sort_of(place) == K_NAME) { s = node_sym[place]; }
+    if (sort_of(b) == K_EQUALS and through_pointer(place)) {
+        // The value is worked out first, and a call in it could free what the pointer points at.
+        i64 in 0..NODES h = follow_value(0, t, node_next[b]);
+        if (failed) { ret 0; }
+        prove_through(place, t);
+        ret h;
+    }
     if (sort_of(b) == K_EQUALS) {
         if (s == 0) { prove(place, t); }
         ret follow_value(s, t, node_next[b]);
@@ -508,6 +518,11 @@ i64 in 0..NODES follow_declaration(i64 in 0..NODES n) {
         i64 in 0..TYPES t = sym_type[s];
         if (ty_form[t] == F_INT) {
             set_fact(s, not can_be_undefined(t), lowest(t), highest(t), 0, false);
+        } else if (is_ptr(t)) {
+            set_fact(s, false, 0, LONG, 0, false);
+        } else if (ty_form[t] == F_ARENA) {
+            // An arena starts empty.
+            set_fact(s, true, 0, 0, 0, true);
         } else {
             set_fact(s, true, 0, 0, 0, false);
         }
