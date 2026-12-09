@@ -163,10 +163,6 @@ void check_map_each(i64 in 0..NODES l, i64 in 0..NODES p, i64 in 0..NODES name, 
     i64 in 0..NODES q = node_next[node_next[name]];
     i64 in 0..NODES second = node_next[q];
     i64 in 0..NODES e = each_walks(l);
-    if (edits) {
-        not_yet(p, "for (edit ...) over a map");
-        ret;
-    }
     i64 in 0..TYPES tk = read_type(p, false);
     if (failed) { ret; }
     i64 in 0..TYPES tv = read_type(q, false);
@@ -197,11 +193,25 @@ void check_map_each(i64 in 0..NODES l, i64 in 0..NODES p, i64 in 0..NODES name, 
         }
         ret;
     }
+    if (edits) {
+        // The values are changed where they are, and the keys, which say where an entry is, are copies.
+        i64 in 0..SYMS v = node_sym[e];
+        bool place = sort_of(e) == K_NAME or is_rule(e, R_POSTFIX) or is_rule(e, R_PLACE);
+        if (not place or v == 0) {
+            complain(e, "edit walks the entries of a variable, and this is not one");
+            ret;
+        } else if (sym_pass[v] == P_READ) {
+            complain(e, "this was lent to read, so it cannot be written");
+            ret;
+        }
+        written[variable_of(e)] = true;
+    }
     node_over[l] = c;
     i64 in 0..SYMS s = declare_local(name, tk);
     if (s != 0) { sym_each[s] = true; }
     i64 in 0..SYMS s2 = declare_local(second, tv);
     if (s2 != 0) { sym_each[s2] = true; }
+    if (s2 != 0 and edits) { sym_each_edit[s2] = true; }
 }
 
 // What a for ... in walks, after in.
@@ -397,7 +407,12 @@ void code_map_each(i64 in 0..SYMS s, i64 in 0..SYMS s2, i64 in 0..MEM base, i64 
     i64 in 0..16 k = into(2, SA);
     mem("load64", k, a, 32);
     mem("store64", k, SP, sym_slot[s]);
-    if (is_big(t)) {
+    if (sym_each_edit[s2]) {
+        // Where the value is
+        li(SB, VALUE_AT);
+        op3("add", SB, a, SB);
+        mem("store64", SB, SP, sym_slot[s2]);
+    } else if (is_big(t)) {
         li(2, VALUE_AT);
         op3("add", 2, a, 2);
         frame_address(1, sym_slot[s2]);

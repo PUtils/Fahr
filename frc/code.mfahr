@@ -643,7 +643,8 @@ void code_each(i64 in 0..NODES l, i64 in 0..NODES after) {
         mem("load64", SB, taken(0, SA), 0);
         mem("store64", SB, SP, base);
         sym_slot[s] = room_for(8);
-        if (is_big(t2)) { sym_slot[s2] = room_for(bytes_of(t2)); } else { sym_slot[s2] = room_for(8); }
+        if (is_big(t2) and not sym_each_edit[s2]) { sym_slot[s2] = room_for(bytes_of(t2)); } else { sym_slot[s2] = round_up(room_for(8), 8); }
+        sym_far[s2] = sym_each_edit[s2];
         i64 in 0..MEM first = new_label();
         i64 in 0..MEM onward = new_label();
         i64 in 0..MEM done = new_label();
