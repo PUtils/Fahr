@@ -400,7 +400,7 @@ i64 in 0..TYPES float_together(i64 in 0..NODES a, i64 in 0..NODES b) {
     ret s;
 }
 
-// + - * / of floats
+// + - * / % of floats
 void type_float_arithmetic(i64 in 0..NODES n) {
     i64 in 0..NODES a = node_child[n];
     i64 in 0..NODES first = a;
@@ -409,7 +409,7 @@ void type_float_arithmetic(i64 in 0..NODES n) {
         i64 in 0..NODES o = node_next[a];
         if (o == 0 or failed) { break; }
         i64 in 0..KINDS k = sort_of(o);
-        if (k != K_PLUS and k != K_MINUS and k != K_STAR and k != K_SLASH) {
+        if (k != K_PLUS and k != K_MINUS and k != K_STAR and k != K_SLASH and k != K_PERCENT) {
             not_yet(o, "this on floats");
             ret;
         }
