@@ -461,7 +461,10 @@ global {
     bool[64] needs;                     // the routines that are called
     bool heap_used;                     // whether a list is used, and so memory after the globals has its nodes
     i64 in 0..MEM heap_at;
-    i64 in 0..MEM alloc_at;                 // the state of alloc's blocks, and then the blocks
+    i64 in 0..MEM alloc_at;
+    i64 in 0..SYMS[16] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
+    i64 in 0..DEEP[16] arena_deep;
+    i64 in 0..16 arenas_open;                 // the state of alloc's blocks, and then the blocks
     i64 in 0..MEM memory_top;               // the bytes the program's memory has
     u64[9] xs;                          // the words of a number of nine words
     i64 in 0..DEEP temps;

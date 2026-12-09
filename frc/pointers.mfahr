@@ -39,6 +39,8 @@
 @N_BALLOC (45)      // alloc: count r1, element size r2, arena r3 or 0, gc r4: a pointer in r0, or Undefined
 @N_BFREE (46)       // free: the pointer in r1
 @N_RESET (48)       // an arena's reset: the arena's address in r1
+@N_PIN (49)         // pin: the pointer in r1, and r2 1 to pin or 0 to unpin
+@N_SCATTER (50)     // scatter(): how scattered the free memory is, an f64 in r0
 @N_DEAD (47)        // r0 is 1 if the pointer in r1 is not alive
 
 // ---- The types ----
@@ -185,8 +187,16 @@ i64 in 0..TYPES type_address(i64 in 0..NODES n, i64 in 0..NODES x) {
 void type_pointer_call(i64 in 0..NODES n) {
     i64 in 0..6 which = pointer_call(n);
     i64 in 0..NODES x = first_argument(n);
-    if (which == 4 or which == 5) {
-        not_yet(n, "defrag() and scatter()");
+    if (which == 5) {
+        if (x != 0) {
+            complain(x, "scatter takes nothing");
+            ret;
+        }
+        node_type[n] = t_f64;
+        ret;
+    }
+    if (which == 4) {
+        not_yet(n, "defrag()");
         ret;
     }
     if (x == 0 or next_argument(x) != 0) {
@@ -197,7 +207,16 @@ void type_pointer_call(i64 in 0..NODES n) {
         node_type[n] = type_address(n, x);
         ret;
     }
-    not_yet(n, "pin and unpin");
+    // pin(p) and unpin(p)
+    if (not is_ptr(node_type[x])) {
+        if (wrong(x)) {
+            say("only a pointer is pinned, and this is ");
+            say_type(node_type[x]);
+            put('\n');
+        }
+        ret;
+    }
+    node_type[n] = t_void;
 }
 
 bool is_alloc(i64 in 0..NODES n) { ret is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_ALLOC; }
@@ -298,6 +317,13 @@ bool visit_pointer(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
 // What is known of a pointer's expression, once its parts are. Gives whether n is one.
 bool prove_pointer(i64 in 0..NODES n) {
     i64 in 0..NODES first = node_child[n];
+    if (is_rule(n, R_COMPARISON) and is_ptr(node_over[n]) and sort_of(node_next[first]) != K_IS) {
+        i64 in 0..NODES b = node_next[node_next[first]];
+        if (not part_known[first]) { could_be_undefined(first, "is compared"); }
+        if (not part_known[b] and not failed) { could_be_undefined(b, "is compared"); }
+        of_type(n, t_bool);
+        ret true;
+    }
     if (is_alloc(n)) {
         i64 in 0..NODES x = kid(n, 5);
         take(x);
@@ -319,6 +345,16 @@ bool prove_pointer(i64 in 0..NODES n) {
     }
     if (is_reset(n)) {
         forget_pointers();
+        of_type(n, t_void);
+        ret true;
+    }
+    if (pointer_call(n) == 5) {
+        of_type(n, t_f64);
+        ret true;
+    }
+    if (pointer_call(n) == 2 or pointer_call(n) == 3) {
+        i64 in 0..NODES x = first_argument(n);
+        if (not part_known[x]) { could_be_undefined(x, "is pinned"); }
         of_type(n, t_void);
         ret true;
     }
@@ -380,6 +416,10 @@ bool pointer_value(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     i64 in 0..NODES x = last_kid(n);
     bool goes_through = sort_of(first) == K_STAR or sort_of(first) == K_PTR;
     bool address = sort_of(first) == K_AMP or sort_of(first) == K_ADR;
+    if (pointer_call(n) == 5) {
+        do_next(V_SCATTER, n, 0, 0, temp, 0);
+        ret true;
+    }
     if (is_rule(n, R_UNARY) and goes_through) {
         do_next(V_DEREF, n, 0, node_type[n], temp, 0);
         do_next(V_VALUE, x, 0, node_type[x], temp, 0);
@@ -432,17 +472,13 @@ void code_alloc(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     if (counted_ptr(node_type[n])) { e = ty_elem[e]; }
     i64 in 0..NODES arena = kid(n, 7);
     bool collects = sym_gc[fn];
-    if (packed(e)) {
-        not_yet(n, "alloc of i4 or u4");
-        ret;
-    }
     // What could hold a pointer is put away first, and r1 to r4 are written after.
     if (collects) { put_away(temp, false); }
     move(1, taken(temp, SA));
-    li(2, bytes_of(e));
+    // 0 for halves of a byte
+    if (packed(e)) { li(2, 0); } else { li(2, bytes_of(e)); }
     if (sort_of(arena) == K_NAME) {
-        i64 in 0..SYMS a = node_sym[arena];
-        if (sym_kind[a] == S_GLOBAL) { li(3, sym_slot[a]); } else { frame_address(3, sym_slot[a]); }
+        arena_address(3, node_sym[arena]);
     } else {
         li(3, 0);
     }
@@ -501,12 +537,37 @@ void pointer_routines() {
         say_at("    li r2, ", plus(alloc_at, ALLOC_TABLE));
         say("    add r5, r5, r2\n    load8 r5, r5, 0\n    shr r5, r5, r0\n    li r2, 1\n    and r5, r5, r2\n    bnz r5, N47f\n    jmp N47d\nN47f:\n    load64 r4, r4, 0\n    li r2, 32767\n    and r4, r4, r2\n    eq r0, r4, r3\n    li r2, 1\n    xor r0, r0, r2\n    jr r15\nN47d:\n    li r0, 1\nN47z:\n    jr r15\n");
     }
-    if (needs[N_RESET]) {
+    // Written here, and not with the routines below
+    if (needs[N_SCATTER] and alloc_at == 0) { say("N50:\n    li r0, 0\n    jr r15\n"); }
+    if (needs[N_SCATTER] and alloc_at != 0) {
+        // 1 less the largest free block over all that is free, which the room above the bump is part of
+        say_at("N50:\n    li r0, ", alloc_at);
+        say_at("    load64 r1, r0, 0\n    li r2, ", ALLOC_SIZE);
+        say_at("    sub r2, r2, r1\n    li r0, ", plus(alloc_at, A_LET_GO));
+        say("    load64 r3, r0, 0\n    add r3, r3, r2\n    mov r4, r2\n");
+        say_at("    li r5, ", plus(alloc_at, A_LISTS + 144));
+        say_at("    li r1, ", ALLOC_SIZE);
+        say("N50a:\n    load64 r0, r5, 0\n    bnz r0, N50b\n");
+        say_at("    li r0, ", plus(alloc_at, A_LISTS));
+        say("    eq r0, r5, r0\n    bnz r0, N50c\n    li r0, 8\n    sub r5, r5, r0\n    li r0, 1\n    shr r1, r1, r0\n    jmp N50a\n");
+        say("N50b:\n    ltu r0, r4, r1\n    bnz r0, N50d\n    jmp N50c\nN50d:\n    mov r4, r1\nN50c:\n    bnz r3, N50e\n    li r0, 0\n    jr r15\n");
+        say("N50e:\n    sub r4, r3, r4\n    itof r4, r4\n    itof r3, r3\n    fdiv r0, r4, r3\n    jr r15\n");
+    }
+    if (needs[N_PIN]) {
+        // A pointer to a global has nothing to pin.
+        say("N49:\n    li r3, 48\n    shr r3, r1, r3\n    bnz r3, N49a\n    jr r15\nN49a:\n    li r3, 16\n    shl r4, r1, r3\n    shr r4, r4, r3\n    load64 r5, r4, -32\n");
+        say_at("    li r3, ", B_PINNED);
+        say("    or r5, r5, r3\n    xor r5, r5, r3\n    bnz r2, N49b\n    jmp N49c\nN49b:\n    or r5, r5, r3\nN49c:\n    store64 r5, r4, -32\n    jr r15\n");
+    }
+    // With no alloc, every arena is empty.
+    if (needs[N_RESET] and alloc_at == 0) { say("N48:\n    jr r15\n"); }
+    if (needs[N_RESET] and alloc_at != 0) {
         say_at("N48:\n    li r0, ", plus(alloc_at, A_SAVED));
         say("    store64 r15, r0, 56\n    mov r12, r1\nN48a:\n    load64 r4, r12, 0\n    bnz r4, N48b\n");
         say_at("    li r0, ", plus(alloc_at, A_SAVED));
         say("    load64 r15, r0, 56\n    jr r15\nN48b:\n    jal r15, N46b\n    jmp N48a\n");
     }
+    // End of what is written here
     if (needs[N_BFREE] or needs[N_BALLOC] or needs[N_RESET]) {
         say("N46:\n    li r2, 16\n    shl r4, r1, r2\n    shr r4, r4, r2\n    li r2, 32\n    sub r4, r4, r2\nN46b:\n    load64 r2, r4, 24\n    bnz r2, N46c\n    jmp N46d\nN46c:\n    load64 r3, r4, 16\n    store64 r3, r2, 0\n    bnz r3, N46e\n    jmp N46d\nN46e:\n    store64 r2, r3, 24\nN46d:\n    store64 r11, r4, 24\n    load64 r5, r4, 0\n    li r2, 32767\n    and r3, r5, r2\n    li r2, 1\n    add r3, r3, r2\n    li r2, 24\n    shr r5, r5, r2\n    shl r0, r5, r2\n");
         say_at("    li r2, ", B_FREE);
@@ -519,7 +580,7 @@ void pointer_routines() {
     if (needs[N_BALLOC]) {
         say("N45:\n");
         say_at("    li r0, ", plus(alloc_at, A_AGAIN));
-        say("    store64 r11, r0, 0\n    slt r0, r1, r11\n    bnz r0, N45z\n    cmul r5, r1, r2\n    li r0, 32\n    cadd r5, r5, r0\n    slt r0, r5, r11\n    bnz r0, N45z\n");
+        say("    store64 r11, r0, 0\n    slt r0, r1, r11\n    bnz r0, N45z\n    bnz r2, N45e1\n    li r0, 1\n    shr r5, r1, r0\n    and r0, r1, r0\n    add r5, r5, r0\n    jmp N45e2\nN45e1:\n    cmul r5, r1, r2\nN45e2:\n    li r0, 32\n    cadd r5, r5, r0\n    slt r0, r5, r11\n    bnz r0, N45z\n");
         say_at("    li r0, ", ALLOC_SIZE);
         say("    ltu r0, r0, r5\n    bnz r0, N45z\nN45k:\n    li r13, 64\n");
         say_at("    li r12, ", plus(alloc_at, A_LISTS));
@@ -767,8 +828,8 @@ void type_reset(i64 in 0..NODES n) {
         complain(n, "reset takes nothing");
         ret;
     }
-    if (sort_of(x) != K_NAME or sym_kind[node_sym[x]] != S_GLOBAL) {
-        not_yet(x, "an arena that is not a global");
+    if (sort_of(x) != K_NAME) {
+        not_yet(x, "an arena that is not a variable");
         ret;
     }
     if (fn != 0 and sym_gc[fn]) {
@@ -778,10 +839,10 @@ void type_reset(i64 in 0..NODES n) {
     node_type[n] = t_void;
 }
 
-// An arena is only a global for now: the first block's word points back at it, and a local's place would be gone.
+// An arena is a global, a variable of a block or a lent parameter: its first block points back at its place, which a copy would not be.
 bool global_arena(i64 in 0..NODES n, i64 in 0..TYPES t) {
     if (ty_form[t] != F_ARENA) { ret true; }
-    not_yet(n, "an arena that is not a global");
+    not_yet(n, "an arena in a struct, or given back");
     ret false;
 }
 
@@ -814,4 +875,105 @@ void prove_through(i64 in 0..NODES n, i64 in 0..TYPES t) {
     i64 in 0..NODES x = last_kid(n);
     i64 in 0..SYMS s = node_sym[x];
     if (s != 0 and not fact_known[s]) { could_be_undefined(x, "is written through"); }
+}
+
+// p == q and p != q: whether two pointers point at the same place. Both have to be alive, as a dead one is Undefined. Their addresses are not
+// visible, so there is no <.
+void type_pointer_comparison(i64 in 0..NODES n, i64 in 0..NODES o, i64 in 0..NODES a, i64 in 0..NODES b) {
+    i64 in 0..KINDS k = sort_of(o);
+    if (k != K_SAME and k != K_DIFFERENT) {
+        complain(o, "pointers are compared only with ==, != and is Undefined, as their addresses are not visible");
+        ret;
+    }
+    i64 in 0..TYPES t = node_type[a];
+    if (t != node_type[b]) {
+        if (wrong(o)) {
+            say("these two do not go together: ");
+            say_type(t);
+            say(" and ");
+            say_type(node_type[b]);
+            put('\n');
+        }
+        ret;
+    }
+    node_over[n] = t;
+    node_type[n] = t_bool;
+}
+
+void code_pin(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    move(1, taken(temp, SA));
+    if (pointer_call(n) == 2) { li(2, 1); } else { li(2, 0); }
+    call_routine(N_PIN);
+}
+
+void code_scatter(i64 in 0..DEEP temp) {
+    call_routine(N_SCATTER);
+    i64 in 0..16 r = into(temp, SA);
+    move(r, 0);
+    hold(temp, r);
+}
+
+// ---- Arenas of a block ----
+
+// The address of arena s, in r.
+void arena_address(i64 in 0..16 r, i64 in 0..SYMS s) {
+    if (sym_kind[s] == S_GLOBAL) {
+        li(r, sym_slot[s]);
+    } else if (sym_pass[s] == P_EDIT) {
+        // Lent, so its place has its address
+        if (sym_reg[s] != 0) { move(r, reg_of(sym_reg[s])); } else { mem("load64", r, SP, sym_slot[s]); }
+    } else {
+        frame_address(r, sym_slot[s]);
+    }
+}
+
+// arena a; in a block: empty, and reset when the code leaves the block.
+void open_arena(i64 in 0..NODES n, i64 in 0..SYMS s) {
+    for (i64 d = 1; d < DEEP; d++) {
+        if (d > deep) { break; }
+        if (open_kind[d] == X_TRY or open_kind[d] == X_CATCH) {
+            not_yet(n, "an arena in a try or a catch");
+            ret;
+        }
+    }
+    i64 in 0..16 at = arenas_open;
+    if (at >= 15) {
+        too_big("too many arenas open at once");
+        ret;
+    }
+    mem("store64", ZR, SP, sym_slot[s]);
+    arena_sym[at] = s;
+    arena_deep[at] = deep;
+    arenas_open = at + 1;
+}
+
+// Resets the arenas of the blocks from d in, the last opened first. They stay open: the code that jumps out does not end them.
+void reset_arenas(i64 in 0..DEEP d) {
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= arenas_open) { ret; }
+        i64 j = arenas_open - 1 - i;
+        if (j in 0..16 and arena_deep[j] >= d) {
+            arena_address(1, arena_sym[j]);
+            call_routine(N_RESET);
+        }
+    }
+}
+
+// The block at d ends: its arenas are reset, and closed.
+void close_arenas(i64 in 0..DEEP d) {
+    reset_arenas(d);
+    for (i64 i = 0; i < 16; i++) {
+        if (arenas_open < 1) { ret; }
+        i64 in 0..16 j = arenas_open - 1;
+        if (arena_deep[j] < d) { ret; }
+        arenas_open = j;
+    }
+}
+
+// The function ends: every arena open is reset, and what is given back is kept below the stack meanwhile.
+void leave_arenas() {
+    if (arenas_open == 0) { ret; }
+    for (i64 i = 0; i < 6; i++) { mem("store64", i, SP, 0 - 8 - i * 8); }
+    reset_arenas(0);
+    for (i64 i = 0; i < 6; i++) { mem("load64", i, SP, 0 - 8 - i * 8); }
 }
