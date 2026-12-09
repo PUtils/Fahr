@@ -1896,6 +1896,7 @@ The language was decided from 2026-11-22 to 2026-12-03. These are left, and none
 | **Where a registry is** | [Packages](#packages) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
 | **Which sort methods have no stable version,** if any | [Sort](#sort) |
+| **`reverse(key) { }`,** which ships code encrypted and decrypts it as it runs: its shape, its key providers, a wrong key, and `trace { }` | [The proposal](reverse.md) |
 | **How `hot` functions are proved** | [Language](#language) |
 | **Where a `wassertive` warning goes,** and what an `assertive` stop says. A host call for messages is needed. Until then the first says nothing, and the second ends the program with code 126 | [Overflow modes](#overflow-modes) |
 
