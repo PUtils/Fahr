@@ -83,7 +83,8 @@ old-params = NAME { "," NAME } ")" param ";" { param ";" } ;
 words = word { word } ;
 word = "recursive" | "unbound" | "gc" | "ngc" | "hot" | "nondet"
      | [ "wait" | "err" ] "async"
-     | "throws" "(" type { "," type } ")" ;
+     | "throws" "(" thrown { "," thrown } ")" ;
+thrown = type | "Undefined" ;
 params = param { "," param } ;
 param = [ "many" ] [ "read" | "edit" ] type NAME
       | [ "read" | "edit" ] "self" ;
@@ -335,7 +336,7 @@ return-if = "if" "(" expr ")" expr { "else" "if" "(" expr ")" expr } ;
 return-word = "ret" | "return" ;
 
 try = "try" block catch { catch } ;
-catch = "catch" "(" type NAME ")" block ;
+catch = "catch" "(" ( type NAME | "Undefined" ) ")" block ;
 
 declaration = type NAME [ "=" expr [ handler ] ] ;
 simple = target "=" expr [ handler ]

@@ -61,7 +61,7 @@ bool leaves(i64 in 0..NODES code) {
                 if (c == 0) { break; }
                 if (waiting >= DEEP - 1) { ret false; }
                 waiting = waiting + 1;
-                if (is_rule(c, R_CATCH)) { learn_node[waiting] = kid(c, 5); } else { learn_node[waiting] = c; }
+                if (is_rule(c, R_CATCH)) { learn_node[waiting] = last_kid(c); } else { learn_node[waiting] = c; }
                 c = node_next[c];
             }
         } else if (is_rule(n, R_RETURN)) {
@@ -605,8 +605,8 @@ i64 in 0..NODES follow_statement(i64 in 0..NODES n) {
     }
     if (is_rule(n, R_CATCH)) {
         follow_open(after, Q_CASE, 0);
-        if (node_sym[kid(n, 3)] != 0) { has_value(node_sym[kid(n, 3)]); }
-        ret node_next[node_child[kid(n, 5)]];
+        if (node_sym[catch_var(n)] != 0) { has_value(node_sym[catch_var(n)]); }
+        ret node_next[node_child[last_kid(n)]];
     }
     if (is_rule(n, R_RETURN)) {
         follow_return(n);

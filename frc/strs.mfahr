@@ -752,8 +752,8 @@ void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
         i64 in 0..NODES value = node_next[first];
         if (is_text(node_type[value])) { raise_inner(node_cap[value]); }
     } else if (is_rule(n, R_CATCH)) {
-        i64 in 0..SYMS v = node_sym[kid(n, 3)];
-        if (is_text(sym_type[v])) { raise_cap(v, inner_cap); }
+        i64 in 0..SYMS v = node_sym[catch_var(n)];
+        if (v != 0 and is_text(sym_type[v])) { raise_cap(v, inner_cap); }
     } else if (is_rule(n, R_RETURN) or is_rule(n, R_RETURN_IF)) {
         i64 in 0..NODES k = first;
         for (i64 i = 0; i < NODES; i++) {

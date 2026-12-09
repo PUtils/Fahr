@@ -351,9 +351,11 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         for (i64 i = 0; i < NODES; i++) {
             if (not is_rule(c, R_CATCH)) { break; }
             node_label[c] = new_label();
-            i64 in 0..SYMS s = node_sym[kid(c, 3)];
-            sym_slot[s] = room_for(value_bytes(s));
-            if (not is_big(sym_type[s])) { sym_slot[s] = round_up(sym_slot[s], 8); }
+            i64 in 0..SYMS s = node_sym[catch_var(c)];
+            if (s != 0) {
+                sym_slot[s] = room_for(value_bytes(s));
+                if (not is_big(sym_type[s])) { sym_slot[s] = round_up(sym_slot[s], 8); }
+            }
             c = node_next[c];
         }
         i64 in 0..MEM end = new_label();
@@ -365,7 +367,7 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         put_label(node_label[n]);
         // The end of the try is the label of what is open under this.
         open_code(after, X_CATCH, n, open_label[deep]);
-        ret node_next[node_child[kid(n, 5)]];
+        ret node_next[node_child[last_kid(n)]];
     }
     if (is_rule(n, R_SWITCH)) {
         code_switch(n, after);
@@ -445,6 +447,10 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         li(1, 126);
         say("    halt r1\n");
         put_label(fine);
+        ret after;
+    }
+    if (k == K_THROW and node_over[n] == t_undefined) {
+        throw_out(t_undefined, ZR);
         ret after;
     }
     if (k == K_THROW) {

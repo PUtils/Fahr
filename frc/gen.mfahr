@@ -1335,9 +1335,11 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
 
 // The value in register r, or for a big one where it is, goes to the variable of catch c, and the code goes on there.
 void put_caught(i64 in 0..NODES c, i64 in 0..16 r) {
-    i64 in 0..SYMS s = node_sym[kid(c, 3)];
+    i64 in 0..SYMS s = node_sym[catch_var(c)];
     i64 in 0..TYPES t = sym_type[s];
-    if (is_text(t)) {
+    if (s == 0) {
+        // catch (Undefined) keeps nothing
+    } else if (is_text(t)) {
         move(2, r);
         frame_address(1, sym_slot[s]);
         copy_str();
