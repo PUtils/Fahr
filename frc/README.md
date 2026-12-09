@@ -225,6 +225,16 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   ones compiled. A module with only an `.ifahr`, of host calls and types, is compiled from it. A message names the file it is about. Not yet: a label from
   another module, checking that a declaration in the `.fahr` is the same as the one in the `.ifahr`, the folders that `fahr.config` lists, `fahr.config`
   options for each module's own files, and compiling a module apart.
+- **Threads.** `chan<T> c = channel(n)` makes a channel that holds `n` values, and `channel()` one that holds none, so a send waits until its value is
+  received. `c.send(v)` waits for room and `c.recv()` for a value. `thread<T> w = spawn f(...)` starts a thread, or `spawn f(...);` one that is not kept,
+  and `join(w)` waits for it to end and gives `result<T, i64>`. For now every thread runs in the one machine, and a thread runs until it waits, when the
+  next in a ring goes on. A receive always waits, and nothing can ask whether a value is there, so the output never depends on the order threads run in.
+  A thread is given only integers, `bool`, floats, channels and threads, by value, and nothing it calls may use a global, so it shares nothing but its
+  channels. Channels and threads are blocks in the same memory as a list's nodes, and a thread's stack is the rest of its block, as big as its function needs.
+  When every thread waits, none can go on, and the program ends with 124, saying nothing, which is not decided yet. When `main` ends, so does the program.
+  Not yet: a thread's own machine, protocols and `c.other()`, sending what is not a word, `share()`, a capacity that is not written there, `spawn` with a
+  closure or of a function that throws or is generic, a channel or thread in a struct, an array, a global or given back, `join` giving an `err`, as a panic in
+  a thread ends the whole program, letting a thread's memory go, `async` and `await`, and threads in HOL4's form.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
@@ -255,6 +265,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`strgen.mfahr`](strgen.mfahr) | The code for `str`, and the calls to the library |
 | [`lists.mfahr`](lists.mfahr) | `list<T>`: its type, its methods, a loop over it, their code, and the routines for its nodes |
 | [`maps.mfahr`](maps.mfahr) | `map<K,V>`: its type, its methods, a loop over it, their code, SipHash-1-3, and the routines for its table |
+| [`threads.mfahr`](threads.mfahr) | Channels and threads: their types, `spawn`, `send`, `recv` and `join`, and the routines that run the threads in turn |
 | [`modules.mfahr`](modules.mfahr) | The files of a program and its modules, made one program, with each module's names qualified and only public ones used |
 | [`strcode.mfahr`](strcode.mfahr) | The library, as `lib/make.py` writes it. Not to be changed by hand |
 
@@ -263,7 +274,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 200 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 227 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -305,5 +316,5 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 ## What comes next
 
 1. The rest of the language, compiled before it is proved:
-   pointers and `gc`, threads.
+   pointers and `gc`, `async` and `await`.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.

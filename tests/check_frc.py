@@ -20,7 +20,7 @@ ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "strs", "strcode", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "wide", "strgen", "lists", "maps", "modules", "code", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "strs", "strcode", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "wide", "strgen", "lists", "maps", "threads", "modules", "code", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
@@ -167,6 +167,33 @@ WRONG = {
     "$ list<map<bool, bool>> xs = []; }": "frc cannot compile this yet: a map inside another type",
     "ngc void g(read map<bool, bool> m) { m.set(true, false); }": "this was lent to read",
     "$ map<bool, bool> m = 0; bool b = m.get(true); }": "goes to bool",
+    "$ chan<bool> a = 0; }": "this is a number, and goes to chan<bool>",
+    "$ chan<bool> a; }": "a channel starts as channel(n), which holds n values, or channel(), which holds none",
+    "$ chan<str> a = channel(1); }": "frc cannot compile this yet: a channel of what is not a word",
+    "$ chan<bool, bool> a = channel(1); }": "chan has one type: chan<T>",
+    "$ panic i64 n = 3; chan<bool> a = channel(n); }": "frc cannot compile this yet: a channel whose capacity is not a number from 0 to 65536 written there",
+    "$ chan<bool> a = channel(1, 2); }": "channel takes one number, how many values it holds",
+    "$ chan<bool> a = channel(1) else { ret; }; }": "making a channel cannot fail, so it needs no else",
+    "$ chan<bool> a = channel(1); a = channel(2); }": "frc cannot compile this yet: channel(n) outside a declaration",
+    "$ chan<bool> a = channel(1); a.send(1); }": "this is a number, and goes to bool",
+    "$ chan<bool> a = channel(1); panic i64 b = a.recv(); }": "this is bool, and goes to panic i64",
+    "struct S { chan<bool> c; }": "frc cannot compile this yet: a channel or a thread in a struct",
+    "global { ngc chan<bool> g; }": "frc cannot compile this yet: a global channel or thread",
+    "ngc chan<bool> g() { chan<bool> c = channel(); ret c; }": "frc cannot compile this yet: a function that gives a channel or a thread",
+    "$ thread<void> t; }": "1:29: error: a thread starts as spawn f(...)",
+    "$ thread<str> t = spawn g(); } ngc str g() { ret \"a\"; }": "frc cannot compile this yet: a thread that gives back what is not a word",
+    "ngc void w(chan<bool> c) { } $ chan<bool> c = channel(); thread<bool> t = spawn w(c); }": "w gives void, and the thread is thread<bool>",
+    "ngc void w(chan<bool> c) { } $ chan<bool> c = channel(); thread<void> t = spawn w(c, c); }": "w takes 1 argument, and is given 2",
+    "ngc void w(chan<bool> c) { } $ chan<bool> c = channel(); thread<void> t = spawn w(c) else { ret; }; }": "starting a thread cannot fail, so it needs no else",
+    "ngc void g(read str s) { } $ spawn g(\"a\"); }": "frc cannot compile this yet: giving a thread more than words",
+    "ngc void g(edit panic i64 x) { } $ panic i64 a = 0; spawn g(a); }": "frc cannot compile this yet: giving a thread more than words",
+    "host void h() = 1; $ spawn h(); }": "spawn starts a function of the program",
+    "$ spawn () => { }; }": "frc cannot compile this yet: spawn with a closure",
+    "global { ngc panic i64 count = 0; } ngc void h() { panic i64 a = count; } ngc void g() { h(); } $ spawn g(); }": "a thread shares nothing but its channels, and g or what it calls uses the global count",
+    "ngc throws(str) void g() { throw \"a\"; } $ spawn g(); }": "frc cannot compile this yet: spawning a function that throws",
+    "ngc void g<T>(T a) { } $ spawn g(1); }": "frc cannot compile this yet: spawning a generic function",
+    "$ join(5); }": "join waits for a thread, and this is a number",
+    "$ join(); }": "join takes one thread",
     "ngc void f() { f64 a = 2.7; panic i64 up = 1; panic i64 b = round(a, up); }": "this is not a way to round",
     "ngc void f() { panic i64 a = 2; panic i64 b = round(a, floor); }": "round is for a float",
     "ngc void f() { bool a = true; panic i64 b = bitSize(a, a); }": "this takes one value",
@@ -190,7 +217,7 @@ WRONG = {
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
-    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ chan<bool> a = 0; }": "frc cannot compile this yet: Fahr's own types, such as channels", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
+    "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ future<bool> a = 0; }": "frc cannot compile this yet: Fahr's own types, such as futures", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
 }
 
 

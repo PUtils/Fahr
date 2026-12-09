@@ -23,6 +23,10 @@ bool can_prove(i64 in 0..SYMS s) {
     }
     for (i64 p = sym_first[s]; p < PARTS; p++) {
         if (p - sym_first[s] >= sym_count[s]) { break; }
+        if (handle_type(part_type[p])) {
+            leave_out(s, "it is given a channel or a thread");
+            ret false;
+        }
         if (part_pass[p] != P_COPY or not is_scalar(part_type[p])) {
             leave_out(s, "it has a parameter that is lent, or a struct or an array");
             ret false;
@@ -49,10 +53,18 @@ bool can_prove(i64 in 0..SYMS s) {
                 leave_out(s, "it uses a map");
                 ret false;
             }
+            if (sym_kind[v] == S_LOCAL and handle_type(sym_type[v])) {
+                leave_out(s, "it uses a channel or a thread");
+                ret false;
+            }
             if (sym_kind[v] == S_LOCAL and not is_scalar(sym_type[v])) {
                 leave_out(s, "it uses a struct or an array");
                 ret false;
             }
+        }
+        if (is_rule(k, R_SPAWN)) {
+            leave_out(s, "it starts a thread");
+            ret false;
         }
         if (is_call(k) and v != 0) {
             if (sym_kind[v] == S_HOST) {

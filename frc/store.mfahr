@@ -44,6 +44,8 @@
 @F_FLOAT (11)       // f32 or f64, by ty_int: 2 or 3, as an integer of that size
 @F_LIST (12)        // list<T>, with T in ty_elem: three words, where its first and last nodes are and how many there are
 @F_MAP (13)         // map<K,V>, with V in ty_elem and K in ty_len: five words, a list's three, its table and the log2 of its size
+@F_CHAN (14)        // chan<T>, with T in ty_elem: a word, where the channel is
+@F_THREAD (15)      // thread<T>, with T in ty_elem: a word, where the thread is
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
@@ -317,6 +319,7 @@ global {
     i64 in 0..SYMS[SYMS] sym_result;    // what ret is in a function's ensures, as a variable
     bool in_ensures;
     bool[SYMS] sym_vows;                // the function has ensures or invariants
+    bool[SYMS] sym_spawned;             // a function that a thread starts with
     bool[SYMS] sym_shown;               // it is gone through, so its ensures can be used
     bool trying;                        // what is wrong is not told, as it only says that something is not shown
     bool was_trying;
@@ -443,7 +446,7 @@ global {
     i64 in 0..13 lw_count;
     i64 in 0..MEM labels;
     i64 in 0..MEM most_lent;            // the most bytes that can be lent to a host at a time
-    bool[40] needs;                     // the routines that are called
+    bool[48] needs;                     // the routines that are called
     bool heap_used;                     // whether a list is used, and so memory after the globals has its nodes
     i64 in 0..MEM heap_at;
     u64[9] xs;                          // the words of a number of nine words
