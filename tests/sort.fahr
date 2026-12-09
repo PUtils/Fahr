@@ -1,0 +1,37 @@
+host void print(read str text) = 1;
+
+// sort, sortDesc and a method, for arrays of numbers and of str, a struct by a field, and a list, which is sorted by relinking it.
+struct P { panic i64 age; str name; }
+ngc void show(read panic i64[8] a) { for (panic i64 x in a) { print(`${x} `); } print("\n"); }
+ngc panic i64 main() {
+    panic i64[8] a = [5, -3, 9, 1, 4, 1, 0, 7];
+    sort(a); show(a);
+    a = [5, -3, 9, 1, 4, 1, 0, 7]; sort(a, bubble); show(a);
+    a = [5, -3, 9, 1, 4, 1, 0, 7]; sort(a, select); show(a);
+    a = [5, -3, 9, 1, 4, 1, 0, 7]; sort(a, quick); show(a);
+    a = [5, -3, 9, 1, 4, 1, 0, 7]; sortDesc(a, insert); show(a);
+    modulo u8[5] b = [200, 7, 99, 0, 255];
+    sort(b, quick);
+    for (modulo u8 x in b) { print(`${x} `); }
+    print("\n");
+    str[4] s = ["pear", "apple", "fig", "app"];
+    sort(s);
+    for (str x in s) { print(`${x} `); }
+    print("\n");
+    P[3] ps = 0;
+    ps[0].age = 30; ps[0].name = "c";
+    ps[1].age = 20; ps[1].name = "a";
+    ps[2].age = 25; ps[2].name = "b";
+    sortBy(ps, age);
+    for (P p in ps) { print(`${p.name} `); }
+    sortBy(ps, name, bubble);
+    for (P p in ps) { print(`${p.name} `); }
+    print("\n");
+    list<panic i64> xs = [4, 2, 8, 2, 1, 9, 0];
+    sort(xs);
+    for (panic i64 x in xs) { print(`${x} `); }
+    sortDesc(xs);
+    for (panic i64 x in xs) { print(`${x} `); }
+    print("\n");
+    ret 0;
+}

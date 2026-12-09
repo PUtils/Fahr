@@ -1,0 +1,28 @@
+host void print(read str text) = 1;
+
+// sorted, sortedBy and sortedStable give a sorted copy, and leave what they copy as it was.
+struct R { panic i64 k; panic i64 order; }
+ngc panic i64 main() {
+    panic i64[6] a = [5, -3, 9, 1, 4, 0];
+    panic i64[6] b = sorted(a);
+    panic i64[6] c = sorted(a, select);
+    for (panic i64 x in a) { print(`${x} `); }
+    for (panic i64 x in b) { print(`${x} `); }
+    for (panic i64 x in c) { print(`${x} `); }
+    print("\n");
+    R[6] rs = 0;
+    rs[0].k = 2; rs[1].k = 1; rs[2].k = 2; rs[3].k = 1; rs[4].k = 0; rs[5].k = 2;
+    rs[0].order = 0; rs[1].order = 1; rs[2].order = 2; rs[3].order = 3; rs[4].order = 4; rs[5].order = 5;
+    R[6] st = sortedBy(rs, k, select);
+    for (R r in st) { print(`${r.order} `); }
+    panic i64[6] d = [5, -3, 9, 1, 4, 0];
+    sortStable(d, select);
+    for (panic i64 x in d) { print(`${x} `); }
+    print("\n");
+    list<panic i64> xs = [3, 1, 2];
+    list<panic i64> ys = sorted(xs);
+    for (panic i64 x in xs) { print(`${x} `); }
+    for (panic i64 x in ys) { print(`${x} `); }
+    print("\n");
+    ret 0;
+}

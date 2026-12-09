@@ -93,6 +93,7 @@ i64 main() {
             make_types();
             if (is_rule(root, R_PROGRAM)) { root = with_methods(root); }
             if (is_rule(root, R_PROGRAM) and not failed) {
+                mark_sort_words();
                 check_program(root);
                 if (not failed) { check_defrag_lends(); }
                 if (not failed) { check_arena_gotos(); }

@@ -212,7 +212,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   value, given back, put in another with `=` or started from another, it is a copy with nodes of its own, and a call's list moves instead. A call that gives
   one back is the value of a declaration, of `=` or of `ret`. A `str` in a node is kept as one in a struct is. A list or a map can be in a struct, an array or another list or map, and is copied and let go
   with what holds it: frc writes a routine for each such type that lets its nodes go, and one that copies them. Not yet: reading such an element out as a
-  copy, by `get`, `pop`, `popFront`, `remove` or `for` without `edit`, `sort`, and lists in HOL4's form.
+  copy, by `get`, `pop`, `popFront`, `remove` or `for` without `edit`, and lists in HOL4's form.
 - **`map<K,V>`** is five words: a list's three, its table of buckets, and the log2 of how many there are. An entry is linked in the order it was put in, so
   `for (K k, V v in m)` walks them in that order, and is in its bucket's chain too. A key is hashed with SipHash-1-3: a word as its eight bytes, and a `str`, which is kept in the entry after the value, as its bytes, and then found by its
   bytes too, and the table starts with 8 buckets and
@@ -268,6 +268,13 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   others are in the nodes of lists. An arena of a block is reset when the code leaves the block, by its end, `break`, `continue`, `goto`, `ret` or a
   throw to a `catch` outside it; a `goto` into an arena's block past where it starts is refused. Not yet: an arena in a struct or given back, a pointer
   to a list, a map or a handle, which waits for lists in globals and structs, and pointers in HOL4's form, so a function that uses one is not proved.
+- **Sort.** `sort`, `sortDesc`, `sortStable` and `sortBy` sort an array or a `list<T>` in place, and `sorted`, `sortedStable` and `sortedBy` give a copy as
+  the value of a declaration. After what is sorted come, in any order, a method, `desc`, `stable` and `by:` a field of a struct or a function
+  `bool f(read T a, read T b)`, true when `a` comes before `b`. frc writes a routine for each kind of sort a program has. An array is sorted in place by
+  `bubble`, `insert`, `select` or `quick`, and `sort(xs)` picks `insert` for 16 elements or fewer and `quick` for more, or `insert` when it is to be stable.
+  A stable `select` moves the first of those left down one place at a time. A list is sorted by a merge sort that relinks its nodes, which is stable, whatever
+  method is named. A `str` is ordered by its bytes. A key that does not fit the method, such as `count` without a range type, is refused. Not yet: `merge`,
+  `bucket`, `radix` and `count` for an array, and a stable `quick`, which take memory, and sorting by a function that throws or requires something.
 - **An array written out,** `[a, b, c]`, is the value of a declaration, of `=` or of `ret`, and has as many elements as the array. It is put together in the
   frame before the statement. Not yet: one anywhere else, and one inside another.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
@@ -311,7 +318,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 300 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 304 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.

@@ -80,6 +80,18 @@ i64 in 0..NODES code_handler(i64 in 0..NODES h, i64 in 0..NODES after, i64 in 0.
 i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     i64 in 0..NODES name = node_next[node_child[n]];
     i64 in 0..NODES value = node_next[node_next[name]];
+    i64 in 0..NODES copy = no_parens(value);
+    if (value != 0 and sort_copy(sort_call(copy))) {
+        // A sorted copy: the variable starts as a copy of what is sorted, and is then sorted.
+        i64 in 0..NODES done = code_declared(after, name, first_argument(copy), node_next[value]);
+        code_sort_at(copy, name);
+        ret done;
+    }
+    ret code_declared(after, name, value, node_next[value]);
+}
+
+// What follows value, a handler or nothing, is rest.
+i64 in 0..NODES code_declared(i64 in 0..NODES after, i64 in 0..NODES name, i64 in 0..NODES value, i64 in 0..NODES rest) {
     i64 in 0..SYMS s = node_sym[name];
     i64 in 0..TYPES t = sym_type[s];
     if (ty_form[t] == F_MAP) {
@@ -130,7 +142,7 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     build_array(value);
     evaluate_given(value, t, temp);
     do_store(name, 0, temp, fit_put[value] == 1);
-    ret code_handler(node_next[value], after, temp, t);
+    ret code_handler(rest, after, temp, t);
 }
 
 i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
@@ -1233,6 +1245,7 @@ void write_program(i64 in 0..NODES root) {
     mode_routines();
     memory_routines();
     glue_routines();
+    sort_routines();
     list_routines();
     map_routines();
     thread_routines();
@@ -1268,6 +1281,10 @@ void evaluate_call(i64 in 0..NODES n) {
     if (is_reset(n)) {
         arena_address(1, node_sym[first_argument(n)]);
         call_routine(N_RESET);
+        ret;
+    }
+    if (sort_call(n) != 0) {
+        code_sort(n);
         ret;
     }
     if (pointer_call(n) == 4) {

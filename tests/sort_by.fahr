@@ -1,0 +1,24 @@
+host void print(read str text) = 1;
+
+// sortBy a function that says whether its first comes before its second.
+struct R { modulo i64 k; str name; }
+ngc bool by_len(read str a, read str b) { ret a.len < b.len; }
+ngc bool by_k(read R a, read R b) { ret a.k > b.k; }
+ngc panic i64 main() {
+    str[5] s = ["ccc", "a", "dddd", "bb", ""];
+    sortBy(s, by_len);
+    for (str x in s) { print(`[${x}]`); }
+    print("\n");
+    R[20] rs = 0;
+    for (modulo i64 i = 0; i < 20; i++) { rs[i].k = (i * 7) % 11; rs[i].name = "r"; }
+    sortBy(rs, by_k, quick);
+    for (R r in rs) { print(`${r.k} `); }
+    print("\n");
+    list<R> l = [];
+    for (R r in rs) { l.push(r); }
+    sortBy(l, by_k);
+    sortDesc(s);
+    for (R r in l) { print(`${r.k} `); }
+    print("\n");
+    ret 0;
+}
