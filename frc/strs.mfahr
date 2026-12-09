@@ -694,6 +694,9 @@ void size_node(i64 in 0..NODES n) {
             c = cap_most(c, node_cap[arm_body(arm)]);
             arm = next_value_arm(arm);
         }
+    } else if (is_rule(n, R_UNARY) and (sort_of(first) == K_STAR or sort_of(first) == K_PTR)) {
+        // What a pointer points at is kept as a str in a struct is.
+        c = inner_cap;
     } else if (is_rule(n, R_SUM)) {
         i64 in 0..NODES k = first;
         for (i64 i = 0; i < NODES; i++) {
@@ -734,7 +737,15 @@ void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
         i64 in 0..NODES value = node_next[node_next[first]];
         i64 in 0..SYMS v = node_sym[variable_of(first)];
         if (is_text(node_type[value])) {
-            if (inner_place(first) or sym_each_edit[v]) { raise_inner(node_cap[value]); } else { raise_cap(v, node_cap[value]); }
+            if (inner_place(first) or sym_each_edit[v] or is_rule(first, R_TARGET)) { raise_inner(node_cap[value]); } else { raise_cap(v, node_cap[value]); }
+        }
+    } else if (pointer_call(n) == 1 or is_rule(n, R_UNARY) and (sort_of(first) == K_AMP or sort_of(first) == K_ADR)) {
+        // A str whose address is taken is written through the pointer as one in a struct is, and holds as much.
+        i64 in 0..NODES x = last_kid(n);
+        if (pointer_call(n) == 1) { x = first_argument(n); }
+        if (sort_of(x) == K_NAME and is_text(node_type[x])) {
+            raise_cap(node_sym[x], inner_cap);
+            raise_inner(sym_cap[node_sym[x]]);
         }
     } else if (is_rule(n, R_STATEMENT) and sort_of(first) == K_THROW) {
         // What is thrown is kept as a str in a struct is.

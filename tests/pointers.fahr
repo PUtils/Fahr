@@ -172,6 +172,18 @@ ngc void blocks_arenas() {
     print(`blocks ${rounds} ${e} ${dead} ${dead2}\n`);
 }
 
+// A str through a pointer: it has the room a str in a struct has.
+global { ngc str word; }
+
+ngc void texts() {
+    word = "ab";
+    str * w = &word;
+    *w = "hello";
+    str[] * many = alloc<str>(3) else { ret; };
+    if (many.len > 2) { many[2] = "there"; }
+    if (many.len > 2) { print(`text ${word} ${many[2]} ${many[0]}.\n`); }
+}
+
 ngc panic i64 main() {
     globals();
     blocks();
@@ -182,6 +194,7 @@ ngc panic i64 main() {
     compared();
     small();
     blocks_arenas();
+    texts();
     panic i64[] * huge = alloc<panic i64>(100000000) else { print("too big\n"); ret 0; };
     ret 1;
 }
