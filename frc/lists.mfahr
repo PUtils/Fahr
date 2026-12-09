@@ -35,10 +35,6 @@ i64 in 0..TYPES make_list(i64 in 0..NODES m, i64 in 0..NODES args) {
     }
     i64 in 0..TYPES t = type_arg(a);
     if (failed) { ret 0; }
-    if (holds_text(t)) {
-        not_yet(a, "a list of str, or of what holds one");
-        ret 0;
-    }
     if (packed(t)) {
         not_yet(a, "a list of i4 or u4");
         ret 0;
@@ -250,7 +246,7 @@ void into_node(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
         move(2, taken(temp, SB));
         li(1, 16);
         op3("add", 1, 0, 1);
-        copy_bytes(bytes_of(t));
+        if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
     } else {
         store(t, taken(temp, SA), 0, 16, false);
     }

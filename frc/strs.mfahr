@@ -761,7 +761,21 @@ void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
             if (starts_value(k) and is_text(node_type[k])) { raise_cap(f, node_cap[k]); }
             k = node_next[k];
         }
-    } else if (is_rule(n, R_FOR_EACH) and ty_form[node_over[n]] == F_ARRAY) {
+    } else if (is_rule(n, R_PRIMARY) and (sort_of(first) == K_LBRACKET or sort_of(first) == K_LBRACE)) {
+        // The elements of a list or a map written out, kept as a str in a struct is
+        for (i64 k = node_next[first]; k < NODES; k++) {
+            if (k == 0 or k >= node_end[n]) { break; }
+            if (starts_value(k) and is_text(node_type[k])) { raise_inner(node_cap[k]); }
+        }
+    } else if (is_call(n) and sym_kind[node_sym[n]] == S_BUILTIN) {
+        // What goes into a list or a map is kept as a str in a struct is.
+        i64 in 0..NODES a = first_argument(n);
+        for (i64 i = 0; i < PARTS; i++) {
+            if (a == 0) { break; }
+            if (is_text(node_type[a])) { raise_inner(node_cap[a]); }
+            a = next_argument(a);
+        }
+    } else if (is_rule(n, R_FOR_EACH) and (ty_form[node_over[n]] == F_ARRAY or ty_form[node_over[n]] == F_LIST)) {
         // An element of an array of str is as long as the array's can be.
         i64 in 0..NODES p = kid(n, 2);
         if (sort_of(p) == K_EDIT) { p = node_next[p]; }
