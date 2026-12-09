@@ -249,7 +249,11 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   `a.reset()` lets all of an arena's blocks go. An arena is a global, or a variable of a block, which is reset when the code leaves the block by its
   end, `break`, `continue`, `fallthrough` or a way out of the function, or a parameter lent with `edit`. `p == q` and `p != q` say whether two live
   pointers point at the same place; there is no `<`, as addresses are not visible. `pin(p)` and `unpin(p)` mark a block that is not to be moved, and
-  `scatter()` gives 1 less the largest free block over all that is free, as an `f64`. Blocks of `i4` and `u4` hold two elements in a byte. A pointer is followed only from a variable, as `p.x`, `p[i]`, `p.len`, `*p` and `*p = v`, and frc has to
+  `scatter()` gives 1 less the largest free block over all that is free, as an `f64`. `defrag()` slides blocks down over the free ones, and
+  `defrag(a)` only those of arena `a`. A block that a word outside the blocks points at stays where it is, as does a pinned one. Each block keeps the
+  type of its elements, and for each type alloc is given frc writes where its pointers are, so every pointer in a block to one that moves is changed to
+  where it went. Above 64 pointers in an element, or a pointer in an enum, what the block points at stays where it is instead. What moves gets a
+  generation above any before it, so a dead pointer stays dead. A function that lends something, or calls one that could defrag, does not. Blocks of `i4` and `u4` hold two elements in a byte. A pointer is followed only from a variable, as `p.x`, `p[i]`, `p.len`, `*p` and `*p = v`, and frc has to
   prove it alive there: tested with `is Undefined`, or made by `alloc` or `&` and not passed by a call since, as a call could free it. Indexes are proved
   inside `p.len` the same way as an array's. A `T[] *` goes to a `T *` only when it has an element. Blocks are powers of two from 64 bytes, in a region
   of their own with a list of each size; when there is no room, the free ones next to each other are merged, and a bit for each 32 bytes says where a
@@ -257,8 +261,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **`gc`.** In a `gc` function `alloc` gives a block that is collected, and `free` and `reset` are refused. When alloc finds no room, it marks every `gc`
   block that a word points at, from the globals, the nodes of lists, the stack in use and every other block, and lets the rest go. A word points at a
   block only if it has the block's address and generation and the bit says a block starts there; the registers are put away first, as around a call.
-  Threads take turns in one machine, so a thread can collect while the others wait; then all of the first stack is scanned, and the stacks of the
-  others are in the nodes of lists. Not yet: `defrag()`, an arena in a struct or given back, an arena of a block left by `goto` or declared in a `try`,
+  Threads take turns in one machine, so a thread can collect while the others wait; then the first stack is scanned from its top to where it is in use, or all of it from a thread, and the stacks of the
+  others are in the nodes of lists. Not yet: an arena in a struct or given back, an arena of a block left by `goto` or declared in a `try`,
   a pointer to a `str`, a list, a map or a handle, and pointers in HOL4's form, so a function that uses one is not proved.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
@@ -292,7 +296,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`maps.mfahr`](maps.mfahr) | `map<K,V>`: its type, its methods, a loop over it, their code, SipHash-1-3, and the routines for its table |
 | [`threads.mfahr`](threads.mfahr) | Channels and threads: their types, `spawn`, `send`, `recv` and `join`, and the routines that run the threads in turn |
 | [`futures.mfahr`](futures.mfahr) | `async`, `await` and `future<T>`: the checks, the queue each thread runs at an await, and where what is thrown comes out |
-| [`pointers.mfahr`](pointers.mfahr) | Pointers, `alloc`, `free` and arenas: their types, what proves a pointer alive, and the routines that make, free, merge and collect blocks |
+| [`pointers.mfahr`](pointers.mfahr) | Pointers, `alloc`, `free` and arenas: their types, what proves a pointer alive, and the routines that make, free, merge, collect and pack blocks |
 | [`modules.mfahr`](modules.mfahr) | The files of a program and its modules, made one program, with each module's names qualified and only public ones used |
 | [`strcode.mfahr`](strcode.mfahr) | The library, as `lib/make.py` writes it. Not to be changed by hand |
 
@@ -301,7 +305,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 289 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 293 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -314,7 +318,7 @@ ends of their types, and must never do what the definition has no meaning for. T
 **The code does what the definition says.** [`check_code.py`](../tests/check_code.py) compiles each operation, cast and comparison, in each mode, on each integer type and on
 ranges, and runs it with numbers at the ends of the types and past them. It does the same with the made-up programs, which print what their functions give back and what is in
 their variables, and with [`structs.fahr`](../tests/structs.fahr) and [`kept.fahr`](../tests/kept.fahr), about what is kept in registers. Programs of `str` methods on
-characters whose case and white space are not simple, and [`strs.fahr`](../tests/strs.fahr), are run the same way, and [`each.fahr`](../tests/each.fahr), [`pointers.fahr`](../tests/pointers.fahr) and [`gc.fahr`](../tests/gc.fahr) have to print what they should.
+characters whose case and white space are not simple, and [`strs.fahr`](../tests/strs.fahr), are run the same way, and [`each.fahr`](../tests/each.fahr), [`pointers.fahr`](../tests/pointers.fahr), [`gc.fahr`](../tests/gc.fahr) and [`defrag.fahr`](../tests/defrag.fahr) have to print what they should.
 `lib/make.py --test` runs the library on thousands of calls and compares each with Python. All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
 have to be what `mfc` makes of them. These are tests and not proofs, and nothing relates the code to the definition in HOL4 yet.
 

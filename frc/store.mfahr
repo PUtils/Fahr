@@ -464,7 +464,15 @@ global {
     i64 in 0..MEM alloc_at;
     i64 in 0..SYMS[16] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
     i64 in 0..DEEP[16] arena_deep;
-    i64 in 0..16 arenas_open;                 // the state of alloc's blocks, and then the blocks
+    i64 in 0..16 arenas_open;
+    bool[SYMS] sym_holds;
+    bool[SYMS] sym_defrags;                 // a function calls defrag, or calls one that could                   // a struct has a pointer in it, or an enum in one of its cases
+    i64 in 0..TYPES[32] map_type;           // the types of blocks whose pointers defrag finds by a map: their type id is 2 and up
+    i64 in 0..32 map_types;
+    i64 in 0..MEM[64] map_off;              // where a type's pointers are, from pointer_words
+    i64 in 0..65 map_words;
+    i64 in 0..TYPES[64] walk_type;
+    i64 in 0..MEM[64] walk_at;                 // the state of alloc's blocks, and then the blocks
     i64 in 0..MEM memory_top;               // the bytes the program's memory has
     u64[9] xs;                          // the words of a number of nine words
     i64 in 0..DEEP temps;
