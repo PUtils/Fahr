@@ -1814,8 +1814,6 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
                 k = node_next[k];
             }
             i64 in 0..NODES e = node_next[k];
-            if (ty_form[t] == F_LIST) { not_yet(k, "an array of lists"); }
-            if (ty_form[t] == F_MAP) { not_yet(k, "an array of maps"); }
             if (sort_of(e) == K_RBRACKET) {
                 if (not open and stars == 0 or d != 1) { complain(k, "an array's length can be left out only in a read or edit parameter, and behind a pointer"); }
                 t = array_type(t, 0, true);

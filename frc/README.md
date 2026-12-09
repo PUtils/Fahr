@@ -210,13 +210,15 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   and nothing in the loop may change how many there are: a call that could, or that is given `xs` to edit, is refused. A generic parameter `list<T>` gives `T`
   its type. A list in a block lets its nodes go when the code leaves the block, as an arena is reset, and a global list keeps them. A list is a value: given by
   value, given back, put in another with `=` or started from another, it is a copy with nodes of its own, and a call's list moves instead. A call that gives
-  one back is the value of a declaration, of `=` or of `ret`. A `str` in a node is kept as one in a struct is. Not yet: a list in a struct, in an array, of lists, `sort`, and lists in HOL4's form.
+  one back is the value of a declaration, of `=` or of `ret`. A `str` in a node is kept as one in a struct is. A list or a map can be in a struct, an array or another list or map, and is copied and let go
+  with what holds it: frc writes a routine for each such type that lets its nodes go, and one that copies them. Not yet: reading such an element out as a
+  copy, by `get`, `pop`, `popFront`, `remove` or `for` without `edit`, `sort`, and lists in HOL4's form.
 - **`map<K,V>`** is five words: a list's three, its table of buckets, and the log2 of how many there are. An entry is linked in the order it was put in, so
   `for (K k, V v in m)` walks them in that order, and is in its bucket's chain too. A key is hashed with SipHash-1-3, and the table starts with 8 buckets and
   doubles when there are more entries than buckets. Entries and tables come from the same memory as a list's nodes. A map starts as `{ k: v, ... }`, or `= 0`
   for none. `set(k, v)` puts a value in or replaces it, `get(k)` and `remove(k)` give an `option`, and `has(k)` a `bool`. A generic parameter `map<K, V>`
   gives `K` and `V` their types. A map lets its entries and table go, and is copied, as a list is. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
-  keys that are not integers of 64 bits or less or `bool`, `for (edit ...)`, a map in a struct or in an array, `hash(x, method)`, and maps in HOL4's form.
+  keys that are not integers of 64 bits or less or `bool`, `for (edit ...)`, `hash(x, method)`, and maps in HOL4's form.
 - **Modules.** `import geometry;` brings in `geometry.ifahr`, and `geometry.fahr` if there is one, and `import a.b;` brings in `a/b.ifahr`. The launcher looks for
   them from the folder of `fahr.config`, or of the program if there is none, and gives frc each file after a line of its own, with each module before those
   that import it. Modules that import each other are refused, with the circle. A module's own names are made qualified, so `area` in `geometry` is
@@ -306,7 +308,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 296 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 298 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 73 about `fahr.config` and recursion.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.

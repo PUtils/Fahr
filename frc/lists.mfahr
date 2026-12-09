@@ -246,7 +246,12 @@ void into_node(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
         move(2, taken(temp, SB));
         li(1, 16);
         op3("add", 1, 0, 1);
-        if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+        if (holds_nodes(t)) {
+            i64 in 0..MEM spot = round_up(room_for(8), 8);
+            mem("store64", 0, SP, spot);
+            copy_owned(t, 0);
+            mem("load64", 0, SP, spot);
+        } else if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
     } else {
         store(t, taken(temp, SA), 0, 16, false);
     }
@@ -300,6 +305,10 @@ void list_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     }
     if (which == LM_CLEAR) {
         move(1, taken(temp, SA));
+        if (holds_nodes(e)) {
+            drop_at(t, call);
+            ret;
+        }
         li(2, size);
         call_routine(N_EMPTY);
         ret;
