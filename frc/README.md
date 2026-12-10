@@ -285,7 +285,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
   is kept. Not yet: a type in the parentheses, which the grammar has no form for, and the size of a struct, an enum or a `str`.
 - **`x as bits T`** reads the bits of an integer or a float as another integer or float of the same `bitSize`, with the sign or zeros above them. A `panic` type can get its
-  reserved value, which has to be proved away before use. Not yet: arrays and structs, and `i128` to `u256`.
+  reserved value, which has to be proved away before use. Not yet: arrays and structs.
 - **`f32` and `f64`** use nanoFahr's float instructions. An `f32` is worked out in `f64` and rounded once to `f32`, which gives the same for `+`, `-`, `*` and `/`.
   A float written in the program is its digits as a whole number, times or over a power of ten, both held exactly, so the one operation rounds it once. Up to
   2^53 and 10^22 for `f64`, and 2^24 and 10^10 for `f32`. An integer as `f32` keeps the bits under 2^11 as one, so it is rounded once too, and a
