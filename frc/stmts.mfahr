@@ -1702,6 +1702,10 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         complain(n, "crypt runs its code under fully homomorphic encryption, and nanoFahr has no runtime for that yet");
         ret 0;
     }
+    if (is_rule(n, R_REVERSE)) {
+        complain(n, "reverse ships its code encrypted and decrypts it as it runs, and nanoFahr has no decrypting runtime for that yet");
+        ret 0;
+    }
     if (is_rule(n, R_RETURN)) {
         check_return(n);
         ret after;

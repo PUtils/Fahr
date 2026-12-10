@@ -297,6 +297,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **`goto name;`** jumps to `name:` anywhere in the function. One back says `unbound`, or `decreases` and what gets smaller, which frc does not
   prove yet. frc knows nothing at a label of what the function writes. Not yet: `goto` to a loop's name.
 - **`crypt { }`** is refused until nanoFahr has a runtime for fully homomorphic encryption.
+- **`reverse(key) { }`** ships the code inside it encrypted, and the VM decrypts it as it runs: it is refused until nanoFahr has a decrypting runtime. Its design is [reverse.md](../docs/reverse.md).
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
   `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 
