@@ -19,6 +19,7 @@
 @N_MUL_U (5)
 @N_DIV_S (6)
 @N_WRAP (7)
+@N_ROUND (57)       // the f64 bits in r1, NaN, an infinity or whole past 2^63, as an exact number in r1 and r2 for put_exact: r3 0 clamp, 1 modulo over r4, 2 another mode
 @N_FMOD (56)        // x % y of the f64 bits in r1 and r2, as C's fmod, in r0
 @N_CLAMP (8)
 @N_PANIC (9)
@@ -642,6 +643,23 @@ void above_lowest() {
 }
 
 void mode_routines() {
+    if (needs[N_ROUND]) {
+        // A float that round cannot take through ftoi: NaN, an infinity, or one whole already, past 2^63. Below 2^127 it is the mantissa shifted, and past
+        // it, for a modulo type over a number of numbers that is not a power of 2, the mantissa doubled that many times over it.
+        say("N57:\n    li r12, 52\n    shr r5, r1, r12\n    li r13, 2047\n    and r5, r5, r13\n    li r12, 63\n    shr r0, r1, r12\n    eq r12, r5, r13\n");
+        say("    bnz r12, N57x\n    li r13, 1150\n    ltu r12, r5, r13\n    bnz r12, N57m\n    li r12, 1\n    eq r12, r3, r12\n    bnz r12, N57w\n");
+        say("    jmp N57s\nN57x:\n    li r12, 2\n    eq r12, r3, r12\n    bnz r12, N57s\n    li r12, 12\n    shl r12, r1, r12\n    bnz r12, N57z\n");
+        say("    li r12, 1\n    eq r12, r3, r12\n    bnz r12, N57z\n    jmp N57s\nN57z:\n    li r1, 0\n    li r2, 0\n    jr r15\nN57s:\n    li r1, 0\n");
+        say("    li r2, 1\n    li r12, 62\n    shl r2, r2, r12\n    bnz r0, N57sn\n    jr r15\nN57sn:\n    sub r2, r11, r2\n    jr r15\nN57m:\n    li r12, 12\n");
+        say("    shl r1, r1, r12\n    shr r1, r1, r12\n    li r12, 1\n    li r13, 52\n    shl r12, r12, r13\n    or r1, r1, r12\n    li r12, 1075\n");
+        say("    sub r5, r5, r12\n    li r12, 64\n    ltu r12, r5, r12\n    bnz r12, N57lo\n    li r12, 64\n    sub r5, r5, r12\n    shl r2, r1, r5\n");
+        say("    li r1, 0\n    jmp N57g\nN57lo:\n    li r12, 64\n    sub r12, r12, r5\n    shr r2, r1, r12\n    shl r1, r1, r5\nN57g:\n    bnz r0, N57n\n");
+        say("    jr r15\nN57n:\n    sub r1, r11, r1\n    ltu r12, r11, r1\n    sub r2, r11, r2\n    sub r2, r2, r12\n    jr r15\nN57w:\n    li r12, 1\n");
+        say("    sub r12, r4, r12\n    and r12, r12, r4\n    eq r12, r12, r11\n    bnz r12, N57z\n    li r12, 12\n    shl r1, r1, r12\n    shr r1, r1, r12\n");
+        say("    li r12, 1\n    li r13, 52\n    shl r12, r12, r13\n    or r1, r1, r12\n    li r12, 1075\n    sub r5, r5, r12\n    remu r1, r1, r4\n");
+        say("N57wl:\n    eq r12, r5, r11\n    bnz r12, N57wd\n    sub r13, r4, r1\n    ltu r12, r1, r13\n    bnz r12, N57wa\n    sub r1, r1, r13\n");
+        say("    jmp N57wb\nN57wa:\n    add r1, r1, r1\nN57wb:\n    li r12, 1\n    sub r5, r5, r12\n    jmp N57wl\nN57wd:\n    li r2, 0\n    jmp N57g\n");
+    }
     if (needs[N_FMOD]) {
         // C's fmod, as musl writes it: the two numbers' bits as whole numbers, x's shifted down past y one bit at a time, which is exact.
         say("N56:\n    li r12, 63\n    shr r5, r1, r12\n    li r12, 52\n    shr r3, r1, r12\n    li r13, 2047\n    and r3, r3, r13\n    shr r4, r2, r12\n");

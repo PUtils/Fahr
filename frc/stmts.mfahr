@@ -1015,8 +1015,10 @@ void open_up(i64 in 0..NODES after, u8 what, i64 in 0..SYMS mark) {
 
 void check_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
     want_type = t;
+    want_node = n;
     type_expression(n);
     want_type = 0;
+    want_node = 0;
     send(n, t);
     if (not failed and node_type[n] == t_number and not clears(t) and (ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT)) {
         complain(n, "this cannot be cleared: a range in it leaves 0 out");
