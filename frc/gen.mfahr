@@ -2020,7 +2020,7 @@ void work() {
         }
         if (what == V_ERRED) { err_made(n, temp); }
         if (what == V_NUMBER_OF) { number_of_case(n, temp); }
-        if (what == V_BITS) { bits_as(node_over[n], temp); }
+        if (what == V_BITS) { bits_as(node_type[node_child[n]], node_over[n], temp); }
         if (what == V_FOP) { float_op(n, t, temp); }
         if (what == V_FCMP) { float_compare(n, t, temp); }
         if (what == V_FCAST) { float_cast_code(node_type[n], t, temp); }
@@ -2192,10 +2192,20 @@ void fall_test(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..MEM miss) {
 }
 
 // The bits of the integer in temp, of t's width, read as t: kept as they are, or with the sign or zeros above them.
-void bits_as(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+void bits_as(i64 in 0..TYPES from_t, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
     i64 in 0..16 x = taken(temp, SA);
     i64 in 0..16 r = into(temp, SA);
     i64 in 0..257 w = bits_of(ty_int[t]);
+    if (is_big(from_t)) {
+        // The source (an array, or a wide integer) is at an address in x.
+        if (is_big(t)) { move(r, x); hold(temp, r); ret; }
+        // A scalar target: raw-load its bitSize of bytes, then reinterpret below.
+        if (w <= 8) { mem("load8", r, x, 0); }
+        else if (w == 16) { mem("load16", r, x, 0); }
+        else if (w == 32) { mem("load32", r, x, 0); }
+        else { mem("load64", r, x, 0); }
+        x = r;
+    }
     if (ty_form[t] == F_FLOAT and w == 32) {
         li(3, 32);
         op3("shl", r, x, 3);

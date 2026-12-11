@@ -310,16 +310,34 @@ void bit_cast(i64 in 0..NODES n) {
         complain(x, "a number has no bits of its own: give it a type with as first");
         ret;
     }
-    if (ty_form[s] != F_INT and ty_form[s] != F_FLOAT or ty_ranged[s]) {
-        complain(x, "a bit cast is from a type whose every bit pattern is a value, as an integer with no range is");
+    i64 in 0..MEM sb = 0;
+    if (ty_form[s] == F_INT or ty_form[s] == F_FLOAT) {
+        if (ty_ranged[s]) {
+            complain(x, "a bit cast is from a type whose every bit pattern is a value, as an integer with no range is");
+            ret;
+        }
+        sb = bits_of(ty_int[s]);
+    } else if (ty_form[s] == F_ARRAY) {
+        i64 in 0..TYPES e = s;
+        for (i64 i = 0; i < TYPES; i++) {
+            if (ty_form[e] != F_ARRAY) { break; }
+            e = ty_elem[e];
+        }
+        if (ty_open[s] or (ty_form[e] != F_INT and ty_form[e] != F_FLOAT) or ty_ranged[e]) {
+            complain(x, "a bit cast is from an integer, a float, or an array of them with no range; not a struct");
+            ret;
+        }
+        if (packed(s)) { sb = times(halves_of(s), 4); } else { sb = times(bytes_of(s), 8); }
+    } else {
+        complain(x, "a bit cast is from an integer, a float, or an array of them with no range; not a struct");
         ret;
     }
-    if (bits_of(ty_int[s]) != bits_of(width)) {
+    if (sb != bits_of(width)) {
         if (wrong(n)) {
             say("a bit cast keeps every bit, so both types have the same bitSize, and ");
             say_type(s);
             say(" has ");
-            say_value(bits_of(ty_int[s]));
+            say_value(sb);
             say(", and ");
             say_type(t);
             say(" ");
