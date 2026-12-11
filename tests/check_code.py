@@ -93,7 +93,7 @@ ngc void show(panic i64 v) {
 """
 
 
-def run_code(src, options=""):
+def run_code(src, options="", argv=None):
     """Compiles and runs a program. Gives its exit code, what it printed, and what the runner said."""
     status, out = check_frc.run(f"asm {options}", "a.fahr", src)
     if status:
@@ -111,7 +111,7 @@ def run_code(src, options=""):
             f.write(data + code + len(code).to_bytes(8, "little") + b"MFAHRBIN")
         os.chmod(path, 0o755)
         try:
-            r = subprocess.run([path], capture_output=True, timeout=LIMIT, check=False)
+            r = subprocess.run([path] + (argv or []), capture_output=True, timeout=LIMIT, check=False)
         except subprocess.TimeoutExpired:
             return None, b"", "it does not end"
     return r.returncode, r.stdout, r.stderr.decode(errors="replace")
@@ -423,6 +423,17 @@ def programs():
     code, out, said = run_code('host void print(read panic u8[] text) = 1;\n' + r'ngc panic i64 main() { print("é\u{e9}\u{20ac}\u{1F600}\0\\\""); ret 3; }')
     if (code, out) != (3, 'éé€😀\0\\"'.encode()):
         wrong.append(f"a text with characters past ASCII gives {code}, {out!r}. {said}")
+    # The entry reads its parameters from the command line (by position).
+    arg_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(str name, modulo i64 count, bool loud) {\n"
+               "    print(`${name} ${count} ${loud}\\n`);\n    ret 0;\n}\n")
+    for argv, want in ((["hi", "7", "true"], (0, b"hi 7 true\n")),
+                       (["w", "-3", "false"], (0, b"w -3 false\n")),
+                       (["hi", "7"], (2, b"bad arguments\n")),
+                       (["hi", "x", "true"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(arg_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the entry with arguments {argv} gives {code}, {out!r}, not {want}. {said}")
     return wrong
 
 

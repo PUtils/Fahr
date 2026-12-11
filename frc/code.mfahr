@@ -1113,7 +1113,17 @@ i64 in 0..SYMS find_entry(i64 in 0..NODES root) {
     i64 in 0..SYMS s = the_entry();
     if (s != 0) {
         i64 in 0..TYPES t = sym_type[s];
-        if (sym_count[s] != 0) { not_yet(sym_node[s], "a main with parameters"); }
+        for (i64 p = sym_first[s]; p < PARTS; p++) {
+            if (p - sym_first[s] >= sym_count[s]) { break; }
+            i64 in 0..TYPES pt = part_type[p];
+            if (part_pass[p] != P_COPY) {
+                not_yet(sym_node[s], "an entry that lends or borrows a parameter");
+            } else if (is_text(pt) or ty_form[pt] == F_BOOL or (ty_form[pt] == F_INT and not is_wide(pt))) {
+                // read from the command line below
+            } else {
+                not_yet(sym_node[s], "an entry parameter that is not i64, a narrower int, bool or str");
+            }
+        }
         if (t != t_void and (ty_form[t] != F_INT or is_wide(t))) { not_yet(sym_node[s], "a main that gives back more than a word"); }
         ret s;
     }
@@ -1135,6 +1145,149 @@ void end_undefined(i64 in 0..SYMS main_is) {
     say("    li r1, -16\n    add r1, r1, r14\n    li r2, 10\n    li r3, 0\n    li r4, 0\n    li r5, 0\n    hostio 1\n    li r0, ");
     say_value(under_code);
     put('\n');
+}
+
+// Store a short message's bytes at [SP, off ...], one byte at a time, for an error the entry prints.
+void emit_text(read u8[] msg, i64 in LOW..HIGH off) {
+    li(1, off);
+    op3("add", 1, 1, SP);
+    for (i64 in 0..257 k = 0; k < 256; k++) {
+        if (k >= msg.len) { break; }
+        li(6, msg[k] as i64);
+        mem("store8", 6, 1, k);
+    }
+}
+
+// Parse a signed integer from the str at the cursor (r10 points at [length][bytes]) into r1. A non-number jumps to bad.
+void emit_parse_int(i64 in 0..MEM bad) {
+    mem("load64", 2, 10, 0);
+    jump_if_not(2, bad);
+    li(3, 8);
+    op3("add", 3, 10, 3);
+    li(1, 0);
+    li(4, 0);
+    li(5, 0);
+    mem("load8", SA, 3, 0);
+    li(SB, 45);
+    op3("eq", SB, SA, SB);
+    i64 in 0..MEM no_sign = new_label();
+    jump_if_not(SB, no_sign);
+    li(5, 1);
+    li(4, 1);
+    op3("eq", SB, 2, 4);
+    jump_if(SB, bad);
+    put_label(no_sign);
+    i64 in 0..MEM loop = new_label();
+    i64 in 0..MEM done = new_label();
+    put_label(loop);
+    op3("slt", SB, 4, 2);
+    jump_if_not(SB, done);
+    op3("add", SA, 3, 4);
+    mem("load8", SA, SA, 0);
+    li(SB, 48);
+    op3("sub", SA, SA, SB);
+    li(SB, 0);
+    op3("slt", SB, SA, SB);
+    jump_if(SB, bad);
+    li(SB, 9);
+    op3("slt", SB, SB, SA);
+    jump_if(SB, bad);
+    li(SB, 10);
+    op3("mul", 1, 1, SB);
+    op3("add", 1, 1, SA);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    jump(loop);
+    put_label(done);
+    i64 in 0..MEM pos = new_label();
+    jump_if_not(5, pos);
+    op3("sub", 1, ZR, 1);
+    put_label(pos);
+}
+
+// Read the command line (capability 9) and fill the entry's parameters before it runs. A missing, extra or
+// ill-typed argument prints a short message and stops with code 2. Each argument in the buffer is a str value.
+void write_entry_args(i64 in 0..SYMS s) {
+    if (sym_count[s] == 0) { ret; }
+    i64 in 0..MEM bad = new_label();
+    i64 in 0..MEM ok = new_label();
+    // A first call with no room reports the total length in r0.
+    li(1, 0);
+    li(2, 0);
+    li(3, args_at);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 9\n");
+    li(1, ARGS_ROOM);
+    op3("slt", SB, 1, 0);
+    jump_if(SB, bad);
+    // Fill the buffer: r3 its address, r4 the total.
+    move(4, 0);
+    li(3, args_at);
+    li(1, 0);
+    li(2, 0);
+    li(5, 0);
+    say("    hostio 9\n");
+    // The count must match the number of parameters (this entry reads its arguments by position).
+    mem("load64", SB, ZR, args_at);
+    li(1, sym_count[s]);
+    op3("eq", SB, SB, 1);
+    jump_if_not(SB, bad);
+    li(10, plus(args_at, 8));
+    i64 in 0..MEM word = 1;
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        i64 in 0..TYPES pt = part_type[p];
+        if (is_text(pt)) {
+            mem("store64", 10, SP, 0 - word * 8);
+        } else if (ty_form[pt] == F_BOOL) {
+            mem("load64", 2, 10, 0);
+            jump_if_not(2, bad);
+            li(3, 8);
+            op3("add", 3, 10, 3);
+            mem("load8", SA, 3, 0);
+            li(SB, 116);
+            op3("eq", SB, SA, SB);
+            i64 in 0..MEM is_true = new_label();
+            i64 in 0..MEM done_bool = new_label();
+            jump_if(SB, is_true);
+            li(SB, 102);
+            op3("eq", SB, SA, SB);
+            jump_if_not(SB, bad);
+            li(1, 0);
+            jump(done_bool);
+            put_label(is_true);
+            li(1, 1);
+            put_label(done_bool);
+            mem("store64", 1, SP, 0 - word * 8);
+        } else {
+            emit_parse_int(bad);
+            mem("store64", 1, SP, 0 - word * 8);
+        }
+        // Step past this argument: 8 for the length, then its bytes padded up to 8.
+        mem("load64", SB, 10, 0);
+        li(1, 7);
+        op3("add", SB, SB, 1);
+        li(1, 0 - 8);
+        op3("and", SB, SB, 1);
+        li(1, 8);
+        op3("add", SB, SB, 1);
+        op3("add", 10, 10, SB);
+        word = plus(word, 1);
+    }
+    jump(ok);
+    put_label(bad);
+    emit_text("bad arguments\n", 0 - 64);
+    li(1, 0 - 64);
+    op3("add", 1, 1, SP);
+    li(2, 14);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+    li(0, 2);
+    say("    halt r0\n");
+    put_label(ok);
 }
 
 void write_program(i64 in 0..NODES root) {
@@ -1194,6 +1347,12 @@ void write_program(i64 in 0..NODES root) {
     if (needs[N_HASH] or needs[N_HASH_STR]) {
         seed_at = at;
         at = round_up(plus(at, 16), 8);
+    }
+    // The command-line arguments the host fills in before the entry runs, when the entry takes any.
+    args_at = 0;
+    if (main_is != 0 and sym_count[main_is] != 0) {
+        args_at = at;
+        at = round_up(plus(at, ARGS_ROOM), 8);
     }
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
     if (threads_used() or futures_used()) { top = plus(top, THREAD_ROOM); }
@@ -1261,6 +1420,7 @@ void write_program(i64 in 0..NODES root) {
         }
     }
     if (main_is != 0) {
+        write_entry_args(main_is);
         say("    jal r15, F");
         say_value(main_is);
         put('\n');
