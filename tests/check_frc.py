@@ -33,6 +33,11 @@ def build():
     subprocess.run([MFC] + [os.path.join(ROOT, "frc", f + ".mfahr") for f in FILES] + ["-o", FRC], check=True)
 
 
+# What frc says, other than warnings: these tests are about errors, and a test program may well leave a variable unread.
+def errors_in(out):
+    return "".join(line for line in out.splitlines(True) if ": warning: " not in line)
+
+
 def run(command, name, src):
     r = subprocess.run([FRC], input=f"{command}\n{name}\n".encode() + src.encode(), capture_output=True, timeout=300)
     return r.returncode, r.stdout.decode(errors="replace")
@@ -259,11 +264,13 @@ def main():
     bad, refusals = [], 0
     for code, part in [*WRONG.items(), *PROOFS.items()]:
         status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
-        if status != int(part != "") or part not in out or part and (not out.startswith("a.fahr:") or out.count("\n") != 1):
+        # One error, with the notes that say more about it, and maybe warnings
+        told = [line for line in errors_in(out).splitlines() if ": note: " not in line]
+        if status != int(part != "") or part not in out or part and (not errors_in(out).startswith("a.fahr:") or len(told) != 1):
             bad.append(f"{code!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
     for code, part in CONTRACTS.items():
         status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
-        if status != int(part != "" and not part.startswith("warning: ")) or part not in out or not part and out:
+        if status != int(part != "" and not part.startswith("warning: ")) or part not in out or not part and errors_in(out):
             bad.append(f"{code!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
     for config, name, part in OPTIONS:
         status, out = run(f"options {name}", "fahr.config", config + "\n")

@@ -15,7 +15,9 @@ void set_fact(i64 in 0..SYMS s, bool known, i64 in LOW..HIGH from, i64 in LOW..H
     trail_to[t] = fact_to[s];
     trail_below[t] = fact_below[s];
     trail_has[t] = fact_has[s];
+    trail_node[t] = fact_node[s];
     trail = t + 1;
+    fact_node[s] = fact_here;
     fact_known[s] = known;
     fact_from[s] = from;
     fact_to[s] = to;
@@ -33,6 +35,7 @@ void go_back(i64 in 0..TRAIL mark) {
         fact_to[s] = trail_to[t];
         fact_below[s] = trail_below[t];
         fact_has[s] = trail_has[t];
+        fact_node[s] = trail_node[t];
     }
     trail = t;
 }
@@ -233,6 +236,80 @@ void could_be_undefined(i64 in 0..NODES n, read u8[] use) {
         say("this could be Undefined, and ");
         say(use);
         say(". Test it first with is Undefined, or use else or skip\n");
+        explain(n, false, false, 0, 0);
+    }
+}
+
+// from..to, or the one number, or Undefined. An end as far as frc works out, or as far as type t goes where it is not 0, is left open.
+void say_range(bool known, i64 in LOW..HIGH from, i64 in LOW..HIGH to, i64 in 0..TYPES t) {
+    bool low = from <= LOW + 2;
+    bool high = to >= HIGH - 2;
+    if (t != 0 and ty_form[t] == F_INT) {
+        if (from <= lowest(t)) { low = true; }
+        if (to >= highest(t)) { high = true; }
+    }
+    if (not known) {
+        say("Undefined");
+    } else if (low and high) {
+        say("any number");
+        if (t != 0) { say(" of its type"); }
+    } else if (from == to) {
+        say_value(from);
+    } else if (low) {
+        say_value(to);
+        say(" or less");
+    } else if (high) {
+        say_value(from);
+        say(" or more");
+    } else {
+        say("from ");
+        say_value(from);
+        say(" to ");
+        say_value(to);
+    }
+}
+
+// Notes after an error about part n, which say why it is not proved: what the value can be, where value says it is known, and for each
+// variable in it, what it can be there, at the statement that made it so.
+void explain(i64 in 0..NODES n, bool value, bool known, i64 in LOW..HIGH from, i64 in LOW..HIGH to) {
+    if (value and note_at(n)) {
+        say("it can be ");
+        if (not known) { say("Undefined, or "); }
+        say_range(true, from, to, 0);
+        put('\n');
+    }
+    i64 in 0..SYMS[8] seen = 0;
+    i64 in 0..9 count = 0;
+    i64 in 0..NODES end = node_end[n];
+    for (i64 k = n; k < NODES; k++) {
+        if (k >= end or count >= 8) { break; }
+        i64 in 0..SYMS s = 0;
+        if (sort_of(k) == K_NAME) { s = node_sym[k]; }
+        bool fresh = s != 0 and ty_form[sym_type[s]] == F_INT;
+        for (i64 i = 0; i < 8; i++) {
+            if (i < count and seen[i] == s) { fresh = false; }
+        }
+        if (fresh) {
+            seen[count] = s;
+            count = count + 1;
+            i64 in 0..NODES at = fact_node[s];
+            bool declared = at != 0 and at == sym_node[s];
+            if (at == 0) { at = k; }
+            if (note_at(at)) {
+                say_name(sym_name[s]);
+                if (part_known[k]) { say(" can be "); } else { say(" can be Undefined, or "); }
+                i64 in 0..TYPES t = sym_type[s];
+                if (ty_ranged[t]) { t = 0; }
+                say_range(true, part_from[k], part_to[k], t);
+                if (at == k) {
+                    say(" here\n");
+                } else if (declared) {
+                    say(", as it is declared\n");
+                } else {
+                    say(", after this\n");
+                }
+            }
+        }
     }
 }
 
@@ -292,6 +369,7 @@ void put_value(i64 in 0..NODES n, i64 in 0..TYPES t, bool made) {
             say("..");
             say_value(ty_to[t]);
             say(")\n");
+            explain(n, true, true, v_from, v_to);
         }
     } else if (wrong(n)) {
         say("this could go past the ends of ");
@@ -666,6 +744,7 @@ void do_place(i64 in 0..NODES n) {
                     say(". Test it first, like if (i in 0..");
                     say_value(ty_len[t]);
                     say(")\n");
+                    explain(x, true, true, v_from, v_to);
                 }
             }
             t = ty_elem[t];
@@ -786,7 +865,10 @@ void do_arithmetic(i64 in 0..NODES n) {
                     ret;
                 }
                 if (part_from[b] <= 0 and part_to[b] >= 0) {
-                    complain(b, "this divisor is not proved to be other than 0. Test it first, like if (d > 0)");
+                    if (wrong(b)) {
+                        say("this divisor is not proved to be other than 0. Test it first, like if (d > 0)\n");
+                        explain(b, true, true, part_from[b], part_to[b]);
+                    }
                     ret;
                 }
             }

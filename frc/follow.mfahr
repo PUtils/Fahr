@@ -394,6 +394,7 @@ i64 in 0..NODES follow_declaration(i64 in 0..NODES n) {
 }
 
 i64 in 0..NODES follow_statement(i64 in 0..NODES n) {
+    fact_here = n;
     i64 in 0..NODES after = node_next[n];
     i64 in 0..NODES first = node_child[n];
     if (is_rule(n, R_BLOCK)) {
@@ -486,6 +487,7 @@ void follow_continue(i64 in 0..NODES n) {
 
 // What is open ends. Gives the statement to go on with.
 i64 in 0..NODES follow_close() {
+    fact_here = 0;
     i64 in 0..DEEP d = deep;
     u8 what = open_kind[d];
     i64 in 0..NODES after = open_after[d];
@@ -617,11 +619,13 @@ void follow_function(i64 in 0..SYMS s) {
         if (i >= sym_count[s]) { break; }
         if (p < SYMS - 1) {
             fact_has[p] = true;
+            fact_here = sym_node[p];
             forget(p);
             if (ty_form[sym_type[p]] == F_ARRAY) { set_fact(p, true, 0, LONG, 0, true); }
             p = p + 1;
         }
     }
+    fact_here = sym_node[s];
     trust_requires(s);
     while (not failed) {
         if (n == 0 or sort_of(n) == K_RBRACE) {

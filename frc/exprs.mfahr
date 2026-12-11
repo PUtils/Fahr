@@ -159,7 +159,8 @@ void is_number(i64 in 0..NODES n, i64 v, bool known) {
 
 // ---- From the inside out ----
 
-void say_two(i64 in 0..NODES n, i64 in 0..TYPES a, i64 in 0..TYPES b) {
+// first is what the value of type a starts with, and n has type b.
+void say_two(i64 in 0..NODES first, i64 in 0..NODES n, i64 in 0..TYPES a, i64 in 0..TYPES b) {
     if (wrong(n)) {
         say("these two do not go together: ");
         say_type(a);
@@ -167,11 +168,21 @@ void say_two(i64 in 0..NODES n, i64 in 0..TYPES a, i64 in 0..TYPES b) {
         say_type(b);
         if (ty_form[a] == F_INT and ty_form[b] == F_INT) { say(". Cast one with as"); }
         put('\n');
+        if (first != 0 and first != n and without_range(node_type[first]) == without_range(a) and note_at(first)) {
+            say("this is ");
+            say_type(a);
+            put('\n');
+        }
+        if (note_at(n)) {
+            say("this is ");
+            say_type(b);
+            put('\n');
+        }
     }
 }
 
 // What two integers give together. Two different modes are mixed, which is only all right if a destination decides.
-i64 in 0..TYPES together(i64 in 0..NODES n, i64 in 0..TYPES one, i64 in 0..TYPES other) {
+i64 in 0..TYPES together(i64 in 0..NODES first, i64 in 0..NODES n, i64 in 0..TYPES one, i64 in 0..TYPES other) {
     i64 in 0..TYPES a = without_range(one);
     i64 in 0..TYPES b = without_range(other);
     if (a == 0 or b == 0) { ret 0; }
@@ -179,7 +190,7 @@ i64 in 0..TYPES together(i64 in 0..NODES n, i64 in 0..TYPES one, i64 in 0..TYPES
     if (a == t_number and ty_form[b] == F_INT) { ret b; }
     if (b == t_number and ty_form[a] == F_INT) { ret a; }
     if (ty_form[a] != F_INT or ty_form[b] != F_INT or ty_int[a] != ty_int[b]) {
-        say_two(n, one, other);
+        say_two(first, n, one, other);
         ret 0;
     }
     if (ty_mode[a] == M_NONE) { ret b; }
@@ -232,6 +243,8 @@ void type_token(i64 in 0..NODES n) {
             ret;
         }
         node_sym[n] = s;
+        i64 in 0..1000000 reads = sym_reads[s];
+        if (reads < 999999) { sym_reads[s] = reads + 1; }
         if (sym_kind[s] == S_GLOBAL or sym_kind[s] == S_LOCAL) {
             node_type[n] = sym_type[s];
         } else {
@@ -310,7 +323,7 @@ void type_arithmetic(i64 in 0..NODES n) {
             if (t == t_number) { not_yet(n, "shifting a number that has no type"); }
             if (node_next[b] != 0) { o = b; }
         } else {
-            t = together(b, t, node_type[b]);
+            t = together(a, b, t, node_type[b]);
             if (t == 0) { ret; }
         }
         if (not node_known[b]) { known = false; }
@@ -355,13 +368,13 @@ void type_comparison(i64 in 0..NODES n) {
     } else if (k == K_IN) {
         i64 in 0..NODES c = last_kid(n);
         if (not is_int(a) or not is_int(b) or not is_int(c)) { ret; }
-        t = together(b, t, node_type[b]);
-        t = together(c, t, node_type[c]);
+        t = together(a, b, t, node_type[b]);
+        t = together(a, c, t, node_type[c]);
     } else if ((k == K_SAME or k == K_DIFFERENT) and t == t_bool and node_type[b] == t_bool) {
         node_over[n] = t_bool;
     } else {
         if (not is_int(a) or not is_int(b)) { ret; }
-        t = together(b, t, node_type[b]);
+        t = together(a, b, t, node_type[b]);
     }
     if (node_over[n] == 0) {
         t = without_range(t);
@@ -532,6 +545,11 @@ void type_call(i64 in 0..NODES n) {
             if (sym_count[s] == 1) { say(" argument, and is given "); } else { say(" arguments, and is given "); }
             say_value(count);
             put('\n');
+            i64 in 0..NODES h = node_child[sym_node[s]];
+            if (is_rule(h, R_HEADER) and note_at(node_next[node_next[node_child[h]]])) {
+                say_name(name);
+                say(" is declared here\n");
+            }
         }
         ret;
     }
@@ -581,7 +599,7 @@ void type_part(i64 in 0..NODES n) {
         } else if (node_type[a] == node_type[b] and node_type[a] != t_number) {
             node_type[n] = node_type[a];
         } else if (is_int(a) and is_int(b)) {
-            node_type[n] = together(b, node_type[a], node_type[b]);
+            node_type[n] = together(a, b, node_type[a], node_type[b]);
         }
     } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX)) {
         ret;
@@ -591,13 +609,38 @@ void type_part(i64 in 0..NODES n) {
 }
 
 // Works out the types in an expression, and gives that of the whole.
+// The types of an expression, from the inside out. After an error in a part, frc goes on with the others, so that it tells the errors in
+// all of them; a part that has a part with an error is passed over without a word, and so is the expression, if the error is in it.
 i64 in 0..TYPES type_expression(i64 in 0..NODES root) {
     put_in_order(root, true);
     i64 in 0..NODES left = ordered;
+    bool bad = false;
     while (left > 0) {
         left = left - 1;
         if (failed) { ret 0; }
-        type_part(order[left]);
+        i64 in 0..NODES n = order[left];
+        node_bad[n] = false;
+        i64 in 0..NODES k = node_child[n];
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { break; }
+            if (node_bad[k]) { node_bad[n] = true; }
+            k = node_next[k];
+        }
+        if (not node_bad[n]) {
+            type_part(n);
+            if (failed) {
+                node_bad[n] = true;
+                bad = true;
+                if (not go_on()) {
+                    failed = true;
+                    ret 0;
+                }
+            }
+        }
+    }
+    if (bad) {
+        hush();
+        ret 0;
     }
     ret node_type[root];
 }
@@ -649,6 +692,11 @@ bool goes(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to) {
         say_type(to);
         if (ty_form[from] == F_INT and ty_form[to] == F_INT) { say(". Cast it with as"); }
         put('\n');
+        if (goes_to != 0 and note_at(goes_to)) {
+            say("it goes to this, which is ");
+            say_type(to);
+            put('\n');
+        }
     }
     ret false;
 }

@@ -9,21 +9,28 @@
 #   frc read FILE             checks only how FILE is written, for all of Fahr
 #   frc tree FILE             prints FILE's tree
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
+#   frc explain CODE          says what a message's code, as F0042, or a part of the message, is about
 #   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
 #
-# Each takes --concise, which writes each error and warning on one line, --pedantic, which makes warnings errors, and --first, which keeps
+# Each takes --json, which writes each error and warning as a JSON object on one line, for editors, --concise, which writes each on one line, --pedantic, which makes warnings errors, and --first, which keeps
 # only the first error that frc finds.
 # prove needs HOL4 in HOLDIR. What it proves is written to FILE.proved, and check and build use that as long as FILE is the same.
 # build uses microFahr's assembler and runner. MFAHR is where they are, and otherwise they are looked for in microFahr/build next to this repository.
 here=$(dirname "$0")
 usage() { sed -n 's/^#   /usage: /p' "$0" >&2; exit 2; }
-case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; *) usage ;; esac
+case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; explain) ;; *) usage ;; esac
+if [ "$1" = explain ]; then
+    [ $# -eq 2 ] || usage
+    LC_ALL=C awk -f "$here/explain.awk" -v want="$2" "$here/reports.txt" || { echo "frc explain: no message has the code or the words $2" >&2; exit 2; }
+    exit 0
+fi
 command=$1
 shift
-file= out= concise= pedantic= write= pick= all= first=
+file= out= concise= pedantic= write= pick= all= first= json=
 while [ $# -gt 0 ]; do
     case "$1" in
         --concise) concise=1 ;;
+        --json) json=1 ;;
         --first) first=1 ;;
         --pedantic) pedantic=p ;;
         --write) [ "$command" = fix ] || usage; write=1 ;;
@@ -44,7 +51,7 @@ if [ "$command" = check ] && { [ -z "$file" ] || [ -d "$file" ]; }; then
         while [ ! -f "$d/fahr.config" ] && [ "$d" != / ]; do d=$(dirname "$d") up=../$up; done
         [ -f "$d/fahr.config" ] && top=${up:-.}
     fi
-    exec "$here/project.sh" "$0" "${top%/}" "$concise" "$pedantic" "$first"
+    exec "$here/project.sh" "$0" "${top%/}" "$concise" "$pedantic" "$first" "$json"
 fi
 [ -n "$file" ] || usage
 [ -n "$out" ] || out=$(basename "$file" .fahr)
@@ -71,9 +78,18 @@ fi
 # gets them too, with a number added to its name if there is one already.
 form=long logdir= logname=
 show() {
-    LC_ALL=C awk -f "$here/token.awk" -f "$here/fixes.awk" -f "$here/report.awk" -v form="$form" -v table="$here/reports.txt" \
-        -v grammar="$here/../docs/grammar.md" -v config="$config" -v wide="$FRC_WIDE" > "$dir0/shown"
-    cat "$dir0/shown"
+    cat > "$dir0/raw"
+    render() {
+        LC_ALL=C awk -f "$here/token.awk" -f "$here/fixes.awk" -f "$here/report.awk" -v form="$form" -v table="$here/reports.txt" \
+            -v grammar="$here/../docs/grammar.md" -v config="$config" -v wide="$FRC_WIDE" -v colour="$1" < "$dir0/raw"
+    }
+    render > "$dir0/shown"
+    # In colour where it goes to a terminal, unless NO_COLOR is set; FRC_COLOR=always or never decides it for every run. A log has none.
+    case "${FRC_COLOR:-}" in
+        always) render 1 ;;
+        never) cat "$dir0/shown" ;;
+        *) if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "$form" != json ]; then render 1; else cat "$dir0/shown"; fi ;;
+    esac
     # frc fix checks a file more than once, and says FRC_LOG=no. It says FRC_WIDE=1 to have the short form keep where each error ends.
     [ -n "$logname" ] && [ "$FRC_LOG" != no ] && [ -s "$dir0/shown" ] || return 0
     case "$logdir" in /*) d=$logdir ;; *) d=$root/$logdir ;; esac
@@ -87,6 +103,7 @@ show() {
 dir0=$(mktemp -d) || exit 2
 trap 'rm -rf "$dir0"' EXIT
 [ -n "$concise" ] && form=short
+[ -n "$json" ] && form=json
 options=
 if [ -n "$config" ] && [ "$(basename "$file")" != fahr.config ]; then
     options=$({ printf 'options %s\n%s\n' "$name" "$config"; cat "$config"; } | "$exe") || { printf '%s\n' "$options" | show >&2; exit 1; }
@@ -94,7 +111,7 @@ if [ -n "$config" ] && [ "$(basename "$file")" != fahr.config ]; then
     report=$(printf '%s\n' "$options" | sed -n 2p)
     options=$(printf '%s\n' "$options" | sed -n 1p)
     if [ -n "$report" ]; then
-        [ -n "$concise" ] || form=${report%%"$tab"*}
+        [ -n "$concise" ] || [ -n "$json" ] || form=${report%%"$tab"*}
         case "$report" in *"$tab"*) logdir=${report#*"$tab"} logname=${logdir#*"$tab"} logdir=${logdir%%"$tab"*} ;; esac
     fi
 fi
@@ -114,19 +131,22 @@ errors() {
     ask "$1" > "$dir0/out"
     status=$?
     if [ $status -eq 1 ] && [ -n "$first" ]; then
-        awk '/: error: / { if (seen++) next } { print }' "$dir0/out" > "$dir0/one" && mv "$dir0/one" "$dir0/out"
+        awk '/: error: / { drop = seen++ > 0 } /: warning: / { drop = 0 } !drop { print }' "$dir0/out" > "$dir0/one" && mv "$dir0/one" "$dir0/out"
     fi
     return $status
 }
 
-# What frc said, its errors and warnings each once and in the order of their places, and how many errors there are, where there is more
-# than one.
+# What frc said, its errors and warnings in the order of their places, each with its notes, and how many errors there are, where there is
+# more than one.
 said() {
-    { grep -v -e ': error: ' -e ': warning: ' "$dir0/out"; grep -h -e ': error: ' -e ': warning: ' "$dir0/out" | sed 's/^; //' | sort -u | LC_ALL=C awk '{
-        p = $0; sub(/: (error|warning): .*/, "", p); n = split(p, a, ":")
-        r = a[n - 1]; c = a[n]
-        if (n >= 5 && a[n - 3] ~ /^[0-9]+$/ && a[n - 2] ~ /^[0-9]+$/) { r = a[n - 3]; c = a[n - 2] }
-        printf "%09d %09d %s\n", r, c, $0 }' | sort -n -k 1,1 -k 2,2 -s | cut -d " " -f 3-; } > "$dir0/said"
+    { grep -v -e ': error: ' -e ': warning: ' -e ': note: ' "$dir0/out"; grep -h -e ': error: ' -e ': warning: ' -e ': note: ' "$dir0/out" | sed 's/^; //' | LC_ALL=C awk '
+        # A note goes with the error or warning before it.
+        $0 !~ /: note: / {
+            p = $0; sub(/: (error|warning): .*/, "", p); n = split(p, a, ":")
+            r = a[n - 1]; c = a[n]
+            if (n >= 5 && a[n - 3] ~ /^[0-9]+$/ && a[n - 2] ~ /^[0-9]+$/) { r = a[n - 3]; c = a[n - 2] }
+        }
+        { printf "%09d %09d %09d %s\n", r, c, NR, $0 }' | sort -n -k 1,1 -k 2,2 -k 3,3 | cut -d " " -f 4-; } > "$dir0/said"
     n=$(grep -c ': error: ' "$dir0/said")
     [ "$n" -gt 1 ] && [ -z "$concise" ] && [ "$form" = long ] && printf '%s has %s errors\n' "$file" "$n" >> "$dir0/said"
     cat "$dir0/said"

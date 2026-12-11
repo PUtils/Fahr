@@ -4,6 +4,7 @@
 # so an entry for a narrower message comes before a wider one.
 #
 #   when TEXT       the message has TEXT
+#   code FNNNN      the entry's code, which frc explain takes: each is kept for its entry, and a new entry takes the next
 #   cut "TEXT"      the message is split at the first TEXT: what is before it is the reason, and what is after it the first thing to do
 #   lead "TEXT"     words in front of the message, where it does not start as a reason does
 #   because TEXT    a sentence after the reason, saying why Fahr has the rule
@@ -16,6 +17,9 @@
 #   do TEXT         something else to do, in the order given
 #   ignore TEXT     the message is a warning, and TEXT is what to keep in mind when it is left as it is
 #   see LABEL = PATH#PART   a page of the documentation, relative to the repository
+#   bad PROGRAM     a program that frc says it about, with \n for a new line and \\ for a \, or none and why there is none yet
+#   badconfig TEXT  the fahr.config that the program is checked with, written as PROGRAM is
+#   badrun COMMAND  what frc does with it, where it is not check, as asm for what only making code finds
 
 # Reading
 
@@ -23,6 +27,8 @@ when expected ; here
 when expected ) here
 when expected ] here
 when expected } here
+code F0001
+bad ngc void f() { x = 1 
 suggest words
 lead "frc "
 because Each statement ends in ;, and each (, [ and { is closed by its partner, so that where a statement ends never depends on lines or spaces.
@@ -31,6 +37,8 @@ see statements = docs/grammar.md#statements
 see expressions = docs/grammar.md#expressions
 
 when expected { here
+code F0002
+bad ngc void f() {\n  if (a) b = 1;\n}
 suggest words
 fix braces
 lead "frc "
@@ -39,6 +47,8 @@ do Put the statement in braces, as in if (a) { b = 1; }
 see statements = docs/grammar.md#statements
 
 when expected a value here
+code F0003
+bad ngc void f() { x = 3 +; }
 suggest words
 lead "frc "
 because An operator needs a value on each side it takes one from, and nothing here is one.
@@ -47,27 +57,37 @@ see expressions = docs/grammar.md#expressions
 see operators = docs/reference/README.md#operators
 
 when this comment is never closed
+code F0004
+bad ngc void main() {\n    /* open\n}
 because A comment that starts with /* goes on until */, so all that follows it would be left out.
 do Close it with */ where it ends
 see tokens = docs/grammar.md#tokens
 
 when this block is never closed
+code F0005
+bad ngc void main() {\n    lang nano {\n        nop
 because A block that is opened has to be closed, or the rest of the file would be inside it.
 do Close it with } where it ends
 see tokens = docs/grammar.md#tokens
 
 when this label is already defined
+code F0006
+bad @A (1)\n@A (2)
 first
 because A label stands for one text everywhere in the file, so it is defined once.
 do Give one of the two another name, or take out the second
 see tokens = docs/grammar.md#tokens
 
 when this label has no value
+code F0007
+bad @A ()
 cut ": "
 because A label is replaced by its value wherever it is used, so it needs one.
 see tokens = docs/grammar.md#tokens
 
 when this text has no closing
+code F0008
+bad ngc void f() { x = "ab; }
 choose close-text = close it at the end of the line
 because Text in double quotes ends on its own line, and each escape in it is one that Fahr has, so that a missing quote is found where it is missing.
 do Close the text with " on the same line, or write the escape as \n, \t, \\ or \"
@@ -75,28 +95,38 @@ see strings = docs/design.md#strings
 see tokens = docs/grammar.md#tokens
 
 when this is not one character in single quotes
+code F0009
+bad ngc void f() { x = 'ab'; }
 choose requote = put it in double quotes
 because Single quotes hold one character, which is its number; text goes in double quotes.
 do Write the text in double quotes, or keep one character in the single quotes
 see tokens = docs/grammar.md#tokens
 
 when a number cannot run into a name
+code F0010
+bad ngc void main() {\n    panic i64 x = 12ab;\n}
 because A token is a number or a name, and something like 12ab could be read as either.
 do Put a space or an operator between the number and the name, or take out the _ at the end
 see tokens = docs/grammar.md#tokens
 
 when no word or sign of Fahr starts here
+code F0011
+bad ngc void main() {\n    panic i64 x = 1 $ 2;\n}
 because frc reads the file as Fahr's words and signs, and this character starts none of them.
 do Take it out, or put it in a comment or in text
 see tokens = docs/grammar.md#tokens
 
 when comparisons do not chain
+code F0012
+bad ngc void f() { x = a < b < c; }
 fix chain
 cut ": "
 because In a < b < c the second comparison would compare a bool with c, which is almost never what is meant, so Fahr refuses it.
 see operators = docs/reference/README.md#operators
 
 when this does not say what happens to a number that does not fit
+code F0013
+bad ngc void f() { i64 x = 3; }
 choose insert "panic " = panic: the program stops where a number does not fit
 choose insert "clamp " = clamp: the number stops at the type's end
 choose insert "modulo " = modulo: the number wraps around, as in C
@@ -111,6 +141,8 @@ see overflow modes, in short = docs/reference/README.md#overflow-modes
 # The words in front of a function
 
 when this function does not say where its memory is
+code F0014
+bad void f() { }
 choose insert "ngc " = ngc: the function frees what it takes
 choose insert "gc " = gc: a collector frees it
 cut ": "
@@ -119,6 +151,8 @@ see memory = docs/design.md#memory
 see the words in front of a function = docs/design.md#the-words-in-front-of-a-function
 
 when this word is already in front of the function
+code F0015
+bad hot ngc hot void f() { }
 first
 because Each word says one thing about the function, so saying it twice adds nothing.
 fix drop-word
@@ -126,12 +160,17 @@ do Take out the second one
 see the words in front of a function = docs/design.md#the-words-in-front-of-a-function
 
 when a function is gc or ngc, and not both
+code F0016
+bad gc ngc void f() { }
 choose drop-word = take out this one
 because A function's memory is looked after by the collector or by the function, and it cannot be both.
 do Keep gc or ngc, and take out the other
 see memory = docs/design.md#memory
 
 when fahr.config does not allow gc here
+code F0017
+bad gc void f() { }
+badconfig memory ngc strict all;
 choose rename "ngc" = write ngc
 because The project's fahr.config restricts which kind of memory its functions use, so that it can promise, for example, that no collector runs.
 config change or take out the memory option, if the project can allow both
@@ -140,6 +179,9 @@ see memory = docs/design.md#memory
 see defaults = docs/default.md
 
 when fahr.config does not allow ngc here
+code F0018
+bad ngc void f() { }
+badconfig memory gc lazy all;
 choose rename "gc" = write gc
 because The project's fahr.config restricts which kind of memory its functions use, so that it can promise, for example, that every function frees what it takes.
 config change or take out the memory option, if the project can allow both
@@ -148,6 +190,9 @@ see memory = docs/design.md#memory
 see defaults = docs/default.md
 
 when these words are not in the order that fahr.config asks for
+code F0019
+bad ngc recursive void f() { }
+badconfig order (recursive gc) all;
 because The project's fahr.config asks for one order of the words in front of a function, so that its files look alike.
 config add this order to the order option, or take the option out
 do Write the words in the order that fahr.config gives
@@ -155,6 +200,8 @@ see the words in front of a function = docs/design.md#the-words-in-front-of-a-fu
 see fahr.config = docs/grammar.md#fahrconfig
 
 when only a recursive function can be unbound
+code F0020
+bad ngc unbound void f() { }
 choose drop-word = take out unbound
 choose insert "recursive " = write recursive in front too, if it calls itself
 because unbound says that a function need not end, which only a function that calls itself can fail to do.
@@ -165,6 +212,8 @@ see recursion = docs/design.md#recursion
 
 when this name is not declared
 when this function is not declared
+code F0021
+bad ngc void f() { g(); }
 suggest names
 because Each name is declared before it is used, so that a misspelled name is found when the program is compiled and not when it runs.
 do Declare it above, or check its spelling. A variable declared inside braces is known only inside them
@@ -172,42 +221,58 @@ see names and returns = docs/design.md#names-and-returns
 see a program = docs/grammar.md#a-program
 
 when this type is not declared above here
+code F0022
+bad struct P { P p; }
 suggest names
 because A type is declared above where it is used, so that a struct never holds itself.
 do Move the struct's declaration above this, or check the type's spelling
 see types = docs/grammar.md#types
 
 when this name is already taken
+code F0023
+bad struct P { bool a; bool a; }
 first
 because A name means one thing where it is seen, so a reader never has to work out which of two is meant.
 do Give one of the two another name
 see names and returns = docs/design.md#names-and-returns
 
 when this capability already has a name
+code F0024
+bad host void a() = 1; host void b() = 1;
 because A host's capability is named once, so that each call says which one it uses.
 see host calls = docs/reference/README.md#host-calls
 see modules and host calls = docs/design.md#modules-and-host-calls
 
 when this is not a function
+code F0025
+bad ngc void f() { panic i64 a = 1; a(); }
 because Only a function can be called, and this name is something else.
 do Check the name, or that another declaration does not hide the function
 see names and returns = docs/design.md#names-and-returns
 
 when this is not a variable
+code F0026
+bad ngc void f() { f = 1; }
 because Only a variable, or a part of one, can be given a value.
 do Check the name, or declare a variable to hold the value
 see names and returns = docs/design.md#names-and-returns
 
 when no loop around this has that name
+code F0027
+bad ngc void f() { while (true) { break a; } }
 because break and continue with a name leave a loop that the statement is inside, and none around it has the name.
 do Check the loop's name, or name the loop: a: while (...) { }
 see named loops = docs/design.md#named-loops
 
 when a loop's name is in front of its loop
+code F0028
+bad ngc void main() {\n    outer: panic i64 x = 1;\n}
 because A name followed by : names the loop right after it, and nothing else.
 see named loops = docs/design.md#named-loops
 
 when this is not inside a loop
+code F0029
+bad ngc void f() { break; }
 because break and continue leave or go on with a loop, and there is none around this.
 do Take it out, or use ret to leave the function
 see named loops = docs/design.md#named-loops
@@ -215,6 +280,8 @@ see named loops = docs/design.md#named-loops
 # Types
 
 when Cast it with as
+code F0030
+bad ngc void f() { panic i64 a = 1; panic i32 b = a; }
 cut ". "
 because Fahr never changes a number's type unless the program says so, as a quiet change can lose part of the number.
 fix cast
@@ -222,6 +289,8 @@ see number widths = docs/design.md#number-widths
 see sizes and casts = docs/design.md#sizes-bit-casts-and-no-unions
 
 when Cast one with as
+code F0031
+bad ngc void f() { panic i64 a = 1; panic u8 b = 2; bool c = a < b; }
 choose cast-side 2 = cast the second to the type of the first
 choose cast-side 1 = cast the first to the type of the second
 cut ". "
@@ -230,22 +299,30 @@ see number widths = docs/design.md#number-widths
 see sizes and casts = docs/design.md#sizes-bit-casts-and-no-unions
 
 when these have different overflow modes
+code F0032
+bad ngc void f() { clamp i16 a = 1; modulo i16 b = 2; bool c = a < b; }
 cut ": "
 because Each overflow mode says something else about a number that does not fit, and here nothing says which one the result follows.
 do Give the result a destination with a mode, as in clamp i16 c = a + b;
 see overflow modes = docs/design.md#overflow-modes
 
 when and is lent as
+code F0033
+bad ngc void g(edit panic i64 a) { } ngc void f() { clamp i64 x = 1; g(x); }
 because What is lent is the variable itself, so its type has to be the parameter's, mode and range too.
 do Copy it into a variable of the parameter's type, lend that, and copy it back
 see overflow modes = docs/design.md#overflow-modes
 see types = docs/reference/README.md#types
 
 when these two do not go together
+code F0034
+bad none no program gives it yet: together() is only called with two integers, and so names a cast
 because Both sides of an operator are of one type.
 see types = docs/reference/README.md#types
 
 when a condition is a bool
+code F0035
+bad ngc void f() { if (1) { } }
 choose insert-after " != 0" = compare it with 0
 because A condition is true or false, and Fahr never takes a number for one, as C does.
 do Compare it, as in if (a != 0)
@@ -254,106 +331,147 @@ see keywords and statements = docs/reference/README.md#keywords-and-statements
 
 when this has to be an integer
 when only an integer can be counted up or down
+code F0036
+bad ngc void f() { bool a = true + 1; }
 because This operator works on integers, and bool and the other types are not numbers.
 see operators = docs/reference/README.md#operators
 
 when this has to be a bool
 when a contract is a bool
+code F0037
+bad ngc void f() { bool a = not 1; }
 because and, or, not and contracts work on true and false, and Fahr never takes a number for one.
 do Compare it, as in a != 0
 see operators = docs/reference/README.md#operators
 
 when only an array has elements
+code F0038
+bad ngc void f() { panic u8 a = 0; a[0] = 1; }
 because Only an array has elements, so only an array can be followed by [ ].
 see lists and maps = docs/design.md#lists-and-maps
 
 when this function is void
+code F0039
+bad ngc void f() { ret 1; }
 choose drop-value = take out the value
 because A void function gives nothing back, so its ret has no value.
 do Take out the value, or give the function a type
 see names and returns = docs/design.md#names-and-returns
 
 when so ret needs a value
+code F0040
+bad ngc panic i64 g() { ret; }
 choose insert-after " 0" = give back 0
 because A function with a type gives a value of that type back wherever it returns.
 do Write the value after ret, as in ret 0;
 see names and returns = docs/design.md#names-and-returns
 
 when void is only for a function that gives nothing back
+code F0041
+bad ngc void f() { void a; }
 because void means that there is no value, so no variable, field or parameter can be void.
 see types = docs/grammar.md#types
 
 when argument, and is given
 when arguments, and is given
+code F0042
+bad ngc void g(panic i64 a) { } ngc void f() { g(); }
 because A call gives a function exactly the arguments it takes.
 do Give it as many arguments as its declaration has parameters
 see a program = docs/grammar.md#a-program
 
 when text goes only to read u8[]
 when text cannot be lent to edit
+code F0043
+bad ngc void g(read panic i8[] a) { } ngc void f() { g("hi"); }
 because Text in quotes is fixed when the program is compiled, so it can only be read, as an array of bytes.
 see strings = docs/design.md#strings
 
 when there is no character with this number
+code F0044
+bad ngc void g(read panic u8[] s) {\n}\n\nngc void main() {\n    g("\\u{110000}");\n}
+badrun asm
 because A character's number is one that Unicode gives a character.
 see strings = docs/design.md#strings
 
 # Numbers and ranges
 
 when this number does not fit in 64 bits
+code F0045
+bad ngc void f() { modulo u64 a = 18446744073709551616; }
 because frc's widest numbers are 64 bits, and this one needs more.
 do Write a smaller number. Fahr's infi has no limit, and frc does not compile it yet
 see infinite numbers = docs/design.md#infinite-numbers-infi-and-inff
 see number widths = docs/design.md#number-widths
 
 when this number does not fit in
+code F0046
+bad ngc void f() { panic u8 a = -1; }
 because A number written in the program has to fit where it goes, which frc knows when it compiles it.
 do Write a number that fits, or give the variable a wider type or range
 see number widths = docs/design.md#number-widths
 see overflow modes = docs/design.md#overflow-modes
 
 when this range is empty
+code F0047
+bad ngc void f() { i64 in 5..5 a = 5; }
 because A range a..b has a and not b, so a range that ends where it starts has nothing in it.
 do Make the end larger than the start, as in 5..6
 see number widths = docs/design.md#number-widths
 
 when this range does not fit in its type
+code F0048
+bad ngc void f() { panic u8 in 0..300 a = 5; }
 because A range is a part of its type's numbers, so its ends are numbers of the type.
 do Make the type wider, or the range smaller
 see number widths = docs/design.md#number-widths
 
 when this has to be a number known when the program is compiled
+code F0049
+bad ngc void f() { panic i64 n = 3; panic u8[n] a = 0; }
 because The sizes of arrays, and the values of globals, are worked out when the program is compiled, so that memory is laid out before it runs.
 do Write a number, or a label such as @N (10)
 see sizes = docs/design.md#sizes-bit-casts-and-no-unions
 see tokens = docs/grammar.md#tokens
 
 when an array's length is from 1 to a billion
+code F0050
+bad ngc void f() { panic u8[0] a = 0; }
 because An array holds at least one element, and frc lays out at most a billion.
 see lists and maps = docs/design.md#lists-and-maps
 
 when an array's length can be left out only
+code F0051
+bad ngc void f() { panic u8[] a = 0; }
 because An array's length is part of its type, and only a parameter that is lent can take arrays of any length.
 do Write the length, as in u8[16], or lend the array as read or edit
 see lists and maps = docs/design.md#lists-and-maps
 
 when this cannot be cleared: a range in it leaves 0 out
 when this range leaves 0 out
+code F0052
+bad global { ngc i64 in 1..5 a; }
 because Clearing sets everything to 0, and 0 is outside the range, so the variable would start out of its range.
 do Give it a first value inside the range, or a range that has 0
 see number widths = docs/design.md#number-widths
 
 when a global starts as a constant
+code F0053
+bad global { ngc panic i64 a = 1; ngc panic i64 b = a; }
 because Globals get their values before the program runs, so each is a number known when it is compiled.
 do Write a number, or set it in main
 see a lent global = docs/design.md#a-lent-global
 
 when this divides by zero
+code F0054
+bad ngc void f() { panic i64 a = 5 / 0; }
 because Dividing by 0 has no answer, and frc sees that this always does it.
 do Divide by another number
 see operators = docs/reference/README.md#operators
 
 when this divisor is not proved to be other than 0
+code F0055
+bad ngc panic i64 g(panic i64 a) { if (a is Undefined) { ret 0; } ret 10 / a; }
 choose guard "{} <= 0" = leave the function first where it is not above 0
 choose guard "{} is Undefined or {} <= 0" = leave the function first where it is Undefined or not above 0
 cut ". "
@@ -362,17 +480,23 @@ see what frc proves = frc/README.md#what-it-checks
 see proofs = docs/design.md#proofs-in-the-program
 
 when this amount is not proved to be smaller than the number of bits
+code F0056
+bad ngc void g(panic u8 a) { panic u8 b = a << 8; }
 because Shifting by the number of bits or more has no single answer on every machine, so the amount is proved to be smaller.
 do Test it first, as in if (n in 0..64), or give it a range
 see bit operations = docs/design.md#bit-operations
 
 when this is outside the array
+code F0057
+bad @N (2)\nngc void f() { panic u8[N * N - 1] a = 0; a[3] = 1; }
 because An index is inside its array on every run, so that no read or write goes past its end, and here it is a number that is past it.
 do Use an index from 0 to one less than the length, or make the array longer
 see lists and maps = docs/design.md#lists-and-maps
 see what frc proves = frc/README.md#what-it-checks
 
 when this index is not proved to be inside the array
+code F0058
+bad ngc void f(read panic u8[] a) requires a.len > 3 { panic u8 b = a[3]; }
 choose guard "not ({} in {range})" = leave the function first where it is outside the array
 choose guard "{} is Undefined or not ({} in {range})" = leave the function first where it is Undefined or outside the array
 cut ". "
@@ -382,6 +506,8 @@ see what frc proves = frc/README.md#what-it-checks
 see lists and maps = docs/design.md#lists-and-maps
 
 when this is not proved to be inside
+code F0059
+bad ngc void g(i64 in 0..5 a) { a = a * 7; }
 choose guard "not ({} in {range})" = leave the function first where it is outside the range
 cut ". "
 because A range type is a promise about every value the variable has, so each value it gets is shown to be inside the range.
@@ -390,6 +516,8 @@ see what frc proves = frc/README.md#what-it-checks
 see number widths = docs/design.md#number-widths
 
 when this could go past the ends of
+code F0060
+bad ngc void f() { panic u8 a = 200; panic u8 b = a + 100; }
 cut ". "
 because In panic, going past the type's ends stops the program, so frc asks for it to be shown that this does not happen.
 see overflow modes = docs/design.md#overflow-modes
@@ -398,6 +526,8 @@ see what frc proves = frc/README.md#what-it-checks
 # Undefined
 
 when this could be Undefined, and the program would end with it
+code F0061
+bad ngc panic i64 main() { panic i64 a = 9223372036854775807; ret a + 1; }
 cut ". "
 because A program that ends with Undefined has no answer to give, so main's value is shown not to be one.
 config underentry print 70; prints it and ends with that code
@@ -405,6 +535,8 @@ see the entry point = docs/design.md#the-entry-point
 see defaults = docs/default.md
 
 when this could be Undefined
+code F0062
+bad ngc void g(panic i64 a) { clamp i64 b = a; }
 choose guard "{} is Undefined" = leave the function first where it is Undefined
 cut ". "
 because Undefined is the value of what went wrong, and it is never used as if it were a number, so it is tested before it is.
@@ -412,47 +544,67 @@ see conditional values = docs/design.md#conditional-values-and-returns
 see errors = docs/design.md#errors
 
 when is never Undefined
+code F0063
+bad ngc void f() { panic u8 a = 1 else { ret; }; }
 fix drop-span
 because This type has no Undefined, so testing for it, or handling it, can never do anything.
 do Take out the test, or the else or skip
 see conditional values = docs/design.md#conditional-values-and-returns
 
 when this can give Undefined, which this function's type does not have
+code F0064
+bad ngc clamp i64 g() { unbound ret if (true) 1; }
 cut ": "
 because The function's type has no Undefined, so every way through it gives a value.
 see conditional values = docs/design.md#conditional-values-and-returns
 
 when skip gives Undefined back, which this function's type does not have
+code F0065
+bad ngc void f() { panic i64 a = 1 skip; }
 because skip leaves the function with Undefined, which its type cannot hold.
 do Use else with a value, or give the function a type that has Undefined
 see conditional values = docs/design.md#conditional-values-and-returns
 
 when an else after a value has to leave
+code F0066
+bad ngc panic i64 g(panic i64 a) { panic i64 b = a else { a = 1; }; ret b; }
 cut ": "
 because After else the value is missing, so what follows cannot use it.
 see conditional values = docs/design.md#conditional-values-and-returns
 
 when this does not have a value on every way to here
+code F0067
+bad ngc panic i64 g(bool b) { panic i64 x; if (b) { x = 1; } ret x; }
 choose init = give it a first value where it is declared
 because A variable is read only where every way to it has given it a value, so nothing reads what was there before.
 do Give it a value where it is declared, or on each way through the if before this
 see what frc proves = frc/README.md#what-it-checks
 
 when can come to its end without giving anything back
+code F0068
+bad ngc panic i64 g(bool b) { if (b) { ret 1; } }
 cut ": "
 because A function with a type gives a value on every way through it.
 see names and returns = docs/design.md#names-and-returns
 
 when a program starts here, so nothing makes sure of this
+code F0069
+bad ngc panic i64 main() requires 1 < 0 { ret 0; }
 because Nothing calls main from inside the program, so what its requires asks is not shown anywhere.
 do Take the requires off main, and test what it needs inside it
 see the entry point = docs/design.md#the-entry-point
 
 when a main that gives back more than a number
+code F0070
+bad ngc bool main() {\n    ret true;\n}
+badrun asm
 because A program gives back an exit code, which is a number.
 see the entry point = docs/design.md#the-entry-point
 
 when an exit code is from 0 to 255
+code F0071
+bad ngc void main() {\n}
+badconfig underentry print 256;
 because An exit code is one byte on the machines a program runs on.
 see the entry point = docs/design.md#the-entry-point
 see defaults = docs/default.md
@@ -460,32 +612,44 @@ see defaults = docs/default.md
 # Lending
 
 when an i4 or u4 in an array shares its byte with the next one
+code F0072
+bad none no program gives it yet: frc cannot compile i4 and u4
 because An array packs its i4 or u4 two to a byte, so one of them has no address of its own, and a parameter that is lent to edit is an address.
 do Copy the element into a variable of its own, lend that, and write it back into the array
 see number widths = docs/design.md#number-widths
 
 when only a variable, or part of one, can be lent
+code F0073
+bad ngc void g(edit panic i64 a) { } ngc void f() { g(1); }
 because A read or edit parameter is the caller's own variable, so only a variable can be given to it.
 do Put the value in a variable first, and lend that
 see a lent global = docs/design.md#a-lent-global
 
 when this is lent twice
+code F0074
+bad ngc void e(edit panic i64 a, read panic i64 b) { } ngc void f() { panic i64 x = 1; e(x, x); }
 cut ": "
 because While a function can write what it was lent, nothing else can see it, so a write is never seen half done.
 see a lent global = docs/design.md#a-lent-global
 
 when this was lent to read, so it cannot
+code F0075
+bad ngc void g(read panic i64 a) { a = 1; }
 choose lend-edit = lend it to edit
 because What is lent to read stays as it is while the function has it.
 do Lend it as edit, or copy it into a variable of the function's own
 see a lent global = docs/design.md#a-lent-global
 
 when this global is lent to
+code F0076
+bad global { ngc panic u8[4] a; } ngc void e(edit panic u8[] p) { a[0] = 1; } ngc void f() { e(a); }
 because While a function has a global lent, the global is reached only through the parameter, so the two never disagree.
 do Use the parameter in place of the global's name, or do not lend it
 see a lent global = docs/design.md#a-lent-global
 
 when a host
+code F0077
+bad host void a(i64 in 0..3 x) = 1;
 because A host call is a door out of the sandbox, and is kept small: numbers in, one value out, and the rest lent.
 see host calls = docs/reference/README.md#host-calls
 see modules and host calls = docs/design.md#modules-and-host-calls
@@ -493,6 +657,9 @@ see modules and host calls = docs/design.md#modules-and-host-calls
 # Recursion and loops
 
 when this function can lead back to itself, and fahr.config allows that only with recursive in front
+code F0078
+bad  ngc panic i64 fact(i64 in 0..21 n) decreases n { ret if (n == 0) 1 else n * fact(n - 1); }
+badconfig recursion enable all function;
 because fahr.config allows recursion only in functions marked recursive, so that a reader sees which ones can call back.
 fix recursive
 config recursion enable all all; allows it in every function
@@ -500,6 +667,8 @@ see recursion = docs/design.md#recursion
 see fahr.config = docs/grammar.md#fahrconfig
 
 when this call can lead back to the same function, and recursion is off
+code F0079
+bad ngc void g() { g(); }
 because Without recursion, the stack is laid out before the program runs, so it never runs out.
 config recursion enable all function; allows it in functions marked recursive
 do Write it as a loop
@@ -507,38 +676,57 @@ see recursion = docs/design.md#recursion
 see defaults = docs/default.md
 
 when this function can lead back to itself
+code F0080
+bad  ngc panic i64 fact(i64 in 0..21 n)  { ret if (n == 0) 1 else n * fact(n - 1); }
+badconfig recursion enable all all;
 cut ". "
 because A recursive function is shown to end, or says that it need not.
 see recursion = docs/design.md#recursion
 see recursion in frc = frc/README.md#recursion
 
 when an unbound function can call itself only as the last thing it does
+code F0081
+bad unbound recursive ngc void f() { f(); panic i64 a = 1; }
+badconfig recursion enable all all;
 because A call that is the last thing a function does is a jump, and takes no room on the stack, so it can go on for ever.
 do Make it ret f(x);, or take out unbound and say what gets smaller
 see recursion in frc = frc/README.md#recursion
 
 when nothing says how many levels deep this can go
+code F0082
+bad ngc panic i64 f(panic i64 n) decreases n { if (n is Undefined) { ret 0; } if (n > 0) { ret f(n - 1) + 1; } ret 0; }
+badconfig recursion enable all all;
 cut ". "
 because The stack is laid out before the program runs, so the deepest a recursion goes is known from the types of its parameters.
 see recursion in frc = frc/README.md#recursion
 
 when this is about a parameter that the function changes
+code F0083
+bad ngc panic i64 f(i64 in 0..9 n) decreases n { n = 8; if (n > 0) { ret f(n - 1); } ret 0; }
+badconfig recursion enable all all;
 cut ". "
 because What gets smaller is compared between calls, so it has to be about values that the function does not change.
 see recursion = docs/design.md#recursion
 
 when this is not proved to make what is after decreases smaller
+code F0084
+bad ngc panic i64 f(panic i64 n) decreases n { ret f(n - 1); }
+badconfig recursion enable all all;
 because decreases is a promise that a value gets smaller with each call or turn, and frc could not show it here.
 do Check that the value gets smaller on every way through, or use frc prove
 see loops and contracts = docs/design.md#loops-and-contracts
 see loops that end = frc/README.md#loops-that-end
 
 when a function has one decreases
+code F0085
+bad ngc panic i64 f(i64 in 0..21 n) decreases n decreases n {\n    ret 0;\n}
 because One value says what gets smaller each time.
 do Keep one decreases, with the value that gets smaller
 see loops and contracts = docs/design.md#loops-and-contracts
 
 when nothing shows that this loop ends
+code F0086
+bad ngc void f() { while (true) { } }
 cut ". "
 because A loop is shown to end, or says that it need not, so that a program never hangs by mistake.
 see loops that end = frc/README.md#loops-that-end
@@ -547,17 +735,23 @@ see loops and contracts = docs/design.md#loops-and-contracts
 # Contracts
 
 when this call is not shown to keep what
+code F0087
+bad ngc void f(panic i8 n) requires n <= 127 { if (n > 1) { } } ngc void g(panic i8 k) { f(k); }
 because What a function requires is shown at each call, so that the function can rely on it.
 do Test it before the call, or prove it with frc prove
 see contracts = frc/README.md#contracts
 see loops and contracts = docs/design.md#loops-and-contracts
 
 when frc is wrong about a contract here
+code F0088
+bad none no program gives it: it is said where frc finds its own contracts changed, which is a mistake in frc
 because frc found that something it took as shown does not hold, and stops rather than compile on it.
 do Report it, with this file
 see contracts = frc/README.md#contracts
 
 when frc cannot show this, and does not use it
+code F0089
+bad ngc panic i64 f(panic i64 n) ensures ret > 5 { ret n; }
 because frc does not compare two variables with each other, so it cannot show this clause. Nothing after this relies on it.
 ignore what is then not known: frc leaves the clause out of everything it shows after it
 do Prove it with frc prove, which can
@@ -565,6 +759,8 @@ see contracts = frc/README.md#contracts
 see frc prove = frc/README.md#frc-prove
 
 when which frc does not check yet
+code F0090
+bad ngc void f(read panic i64[] a) requires forall (i in 0..a.len) a[i] > 0 ensures old(a[0]) == 1 ensures g(a) { }
 because Neither frc nor frc prove checks a clause with a call, forall, exists or old yet.
 ignore what then is not checked: these clauses are believed by nobody, and used by nothing
 see contracts = frc/README.md#contracts
@@ -572,7 +768,34 @@ see proofs = docs/design.md#proofs-in-the-program
 
 # The rest
 
+when is never read: it is written again before it is
+code F0091
+bad ngc panic i64 f(panic i64 n) requires n < 0 or n > 3 { ret 0; } ngc void g() { panic i64 x = f(4); x = f(-1); }
+because A value that is written and then written over before anything reads it is work thrown away, and often a sign that a read was meant to come between the two.
+do Take out the first write, or read the value before it is written again
+ignore whether the first value was meant to be used before it is written over
+see what frc checks = frc/README.md#what-it-checks
+
+when is never read
+code F0092
+bad ngc void f() { modulo i8 a = -128; }
+because A variable that is never read is work thrown away, and often a sign that the program does not use what it meant to.
+do Take it out, or use it
+ignore whether it was meant to be used, as by a part of the program not written yet
+see what frc checks = frc/README.md#what-it-checks
+
+when this is never reached
+code F0093
+bad ngc i64 in 0..9 f() {\n    ret 1;\n    ret 2;\n}
+because What comes after ret, break or continue in the same block never runs, so it is either left over, or the statement before it leaves too early.
+do Take it out, or move the ret, break or continue after it
+ignore whether the statement before it is meant to leave
+see statements = docs/grammar.md#statements
+
 when there is no main
+code F0094
+bad ngc panic i64 f() {\n    ret 0;\n}
+badrun asm
 because frc builds a program from the file it is given, and the program starts at main, unless fahr.config names another place.
 ignore whether this file is meant to be a program: a file of functions for other files needs no main
 config entry("file.fahr", start); names another place to start
@@ -580,6 +803,9 @@ see the entry point = docs/design.md#the-entry-point
 see defaults = docs/default.md
 
 when this option is already stated above
+code F0095
+bad ngc void main() {\n}
+badconfig report long; report short;
 first
 because Each option is stated once, so that the config never says two things about one option.
 do Take out one of the two
@@ -587,6 +813,9 @@ see the project config = docs/design.md#the-project-config
 see fahr.config = docs/grammar.md#fahrconfig
 
 when this file is already listed above
+code F0096
+bad ngc void main() {\n}
+badconfig recursion enable file function { "a.fahr"; } recursion enable file all { "b.fahr"; "a.fahr"; }
 first
 because A file is listed once in an option.
 fix drop-listed
@@ -594,18 +823,25 @@ do Take out the second one
 see fahr.config = docs/grammar.md#fahrconfig
 
 when frc cannot compile this yet, and fahr.config asks for it
+code F0097
+bad ngc void f() { }
+badconfig express end all;
 because This is Fahr, and frc does not compile it yet, and fahr.config asks for it.
 config take the option out, until frc compiles it
 see fahr.config in frc = frc/README.md#fahrconfig
 see defaults = docs/default.md
 
 when frc cannot compile this yet
+code F0098
+bad enum E { a }
 because This is Fahr, and frc does not compile it yet.
 do Write it with what frc compiles
 see what frc compiles = frc/README.md#what-it-checks
 see limits = frc/README.md#limits
 
 when the program is too big for frc
+code F0099
+bad none no small program gives it: it needs more than frc's tables hold
 because frc keeps the whole program in memory of fixed sizes.
 do Split the program into smaller files
 see limits = frc/README.md#limits
@@ -613,6 +849,9 @@ see limits = frc/README.md#limits
 # Wider messages, which the narrower ones above come before
 
 when expected
+code F0100
+bad ngc void main() {\n}
+badconfig report short "logs";
 lead "frc "
 suggest words
 because frc reads by the rules of the grammar, and none of them allows what is here at this place.
@@ -621,6 +860,8 @@ see the grammar = docs/grammar.md#reading-the-rules
 see keywords and statements = docs/reference/README.md#keywords-and-statements
 
 when has no
+code F0101
+bad struct P { bool a; } ngc void f() { P p = 0; p.b = true; }
 suggest names
 because A struct has only the fields that its declaration lists.
 do Check the field's name, or add the field to the struct
@@ -629,6 +870,8 @@ see types, in short = docs/reference/README.md#types
 
 when this is a number, and goes to
 when and goes to
+code F0102
+bad ngc void f() { bool a = 1; }
 because A value goes only where its type does, so that what is in a variable is always what its type says.
 do Change the value, or the type of where it goes
 see types = docs/reference/README.md#types

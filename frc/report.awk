@@ -18,7 +18,8 @@ BEGIN {
             continue
         }
         inwhen = 0
-        if (l ~ /^cut /) cut[n] = unquote(substr(l, 5))
+        if (l ~ /^code /) code[n] = substr(l, 6)
+        else if (l ~ /^cut /) cut[n] = unquote(substr(l, 5))
         else if (l ~ /^because /) because[n] = substr(l, 9)
         else if (l ~ /^lead /) lead[n] = unquote(substr(l, 6))
         else if (l ~ /^fix /) fix[n] = substr(l, 5)
@@ -31,12 +32,24 @@ BEGIN {
         else if (l ~ /^see /) {
             s = substr(l, 5); k = index(s, " = ")
             see[n] = see[n] (see[n] == "" ? "" : ", ") substr(s, 1, k - 1) " (" substr(s, k + 3) ")"
+            see_label[n, ++sees[n]] = substr(s, 1, k - 1); see_path[n, sees[n]] = substr(s, k + 3)
         }
     }
     close(table)
     if (grammar != "") load_keywords(grammar)
     if (fixer == "") fixer = "frc fix"
     told = 0
+    # Colour, where the launcher asks for it: errors red, warnings yellow, notes cyan.
+    ERROR = "31"; WARNING = "33"; NOTE = "36"; BOLD = "1"; DIM = "2"; ESC = sprintf("%c", 27)
+}
+
+function paint(s, code) { return colour && s != "" ? ESC "[" code "m" s ESC "[0m" : s }
+
+# A short message with its kind in colour, and what is before it in bold.
+function short_paint(l, mark, code,    k) {
+    k = index(l, mark)
+    if (!k) return l
+    return paint(substr(l, 1, k - 1), BOLD) ": " paint(substr(mark, 3, length(mark) - 4), BOLD ";" code) ": " substr(l, k + length(mark))
 }
 
 function unquote(s) { gsub(/^"|"$/, "", s); return s }
@@ -191,8 +204,9 @@ function foreign(w) {
 
 # The lines from r, byte c, to er, byte ec, each with carets under what is in the span. Of more than four lines, the first two and the last
 # are shown.
-function show_span(path, r, c, er, ec,    i, s, from, to, w) {
+function show_span(path, r, c, er, ec, label, w0,    i, s, from, to, w, line, j, nto) {
     w = length(er)
+    if (w0 > w) w = w0
     for (i = r; i <= er; i++) {
         if (er - r > 3 && i == r + 2) { print under("", w) " ..."; i = er - 1; continue }
         s = line_of(path, i)
@@ -202,26 +216,126 @@ function show_span(path, r, c, er, ec,    i, s, from, to, w) {
         if (i < er) while (to > from && substr(s, to, 1) ~ /[ \t]/) to--
         if (to < from) to = from
         print sprintf("%" w "s", i) " " s
-        print under(sprintf("%" w "s", i) " ", w + 1) under(s, from - 1) marks(s, from, to - from + 1, "^")
+        line = under(s, from - 1) marks(s, from, to - from + 1, "^")
+        # The notes about other places on the line of an error that has only that line: - under them, and what they say below.
+        if (r == er) for (j = 1; j <= nn; j++) if (nr[j] == r && nc[j] != c) {
+            nto = ner[j] == r && nec[j] >= nc[j] ? nec[j] : nc[j] + token_len(s, nc[j]) - 1
+            while (length(line) < nto) line = line " "
+            line = substr(line, 1, nc[j] - 1) marks(s, nc[j], nto - nc[j] + 1, "-") substr(line, nto + 1)
+        }
+        print under(sprintf("%" w "s", i) " ", w + 1) paint(line (i == er && label != "" ? " " label : ""), hue)
+        if (r == er) for (j = 1; j <= nn; j++) if (nr[j] == r && nc[j] != c) print under(sprintf("%" w "s", i) " ", w + 1) under(s, nc[j] - 1) paint(nt[j], NOTE)
     }
 }
 
 # What a change would write: its lines, each as "number | line", one under another, or "" if it cannot be made.
-function preview(path, r, c, t, action, arg,    m, i, out) {
+function preview(path, r, c, t, action, arg,    m, i, out, f, w) {
     delete lines
     m = load(path)
     for (i = 1; i <= m; i++) lines[i] = src_[path, i]
     count = m; row = r; col = c; text = t
     if (!apply(action, arg)) return ""
+    # Where lines come in or go, those after them are not shown: the first that changed, the new ones, and one line after them.
     out = ""
-    for (i = 1; i <= count; i++)
-        if (i > m || lines[i] != src_[path, i]) out = out "\n" "      " i " | " lines[i]
+    for (f = 1; f <= count && f <= m && lines[f] == src_[path, f]; f++);
+    w = length(count)
+    for (i = 1; i <= count; i++) {
+        if (count == m ? lines[i] == src_[path, i] : i < f || i > f + (count > m ? count - m : 0)) continue
+        out = out "\n" "      " sprintf("%" w "s", i) " | " lines[i]
+    }
     return out
+}
+
+# ---- JSON: one object a line for each error and warning, for editors ----
+
+function q(s) {
+    gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/\t/, "\\t", s); gsub(/\r/, "\\r", s); gsub(/[\001-\037]/, "", s)
+    return "\"" s "\""
+}
+
+# What a change does to the file, as the line it starts at, how many lines it takes out, and the lines it puts in their place, or "".
+function edits(action, arg,    m, i, f, g, out) {
+    delete lines
+    m = load(path)
+    for (i = 1; i <= m; i++) lines[i] = src_[path, i]
+    count = m; row = r0; col = c0; text = msg; erow = er0; ecol = ec0
+    if (!apply(action, arg)) return ""
+    for (f = 1; f <= count && f <= m && lines[f] == src_[path, f]; f++);
+    for (g = 0; count - g >= f && m - g >= f && lines[count - g] == src_[path, m - g]; g++);
+    out = "{\"line\":" f ",\"remove\":" (m - g - f + 1) ",\"insert\":["
+    for (i = f; i <= count - g; i++) out = out (i > f ? "," : "") q(lines[i])
+    return out "]}"
+}
+
+function render_json(    o, i, a, k, ed, reason, first, sep, m, items) {
+    reason = msg; first = ""
+    if (e && cut[e] != "" && (k = index(msg, cut[e])) > 0) { reason = substr(msg, 1, k - 1); first = substr(msg, k + length(cut[e])) }
+    if (reason !~ /\.$/) reason = reason "."
+    o = "{\"file\":" q(path) ",\"severity\":" q(kind) ",\"code\":" q(e ? code[e] : "") ",\"line\":" r0 ",\"column\":" c0 ",\"end_line\":" er0 ",\"end_column\":" ec0
+    o = o ",\"message\":" q(msg) ",\"reason\":" q((e ? lead[e] : "") reason) ",\"because\":" q(likely != "" ? substr(likely, 2) : e ? because[e] : "")
+    o = o ",\"notes\":["
+    for (i = 1; i <= nn; i++) {
+        s_ = line_of(path, nr[i])
+        o = o (i > 1 ? "," : "") "{\"line\":" nr[i] ",\"column\":" nc[i] ",\"end_line\":" (ner[i] ? ner[i] : nr[i]) ",\"end_column\":" (ner[i] ? nec[i] : nc[i] + token_len(s_, nc[i]) - 1) ",\"message\":" q(nt[i]) "}"
+    }
+    o = o "],\"do\":["
+    sep = ""
+    if (first != "") { o = o q(upper(first)); sep = "," }
+    m = split(substr(notes, 2), items, "\n"); for (i = 1; i <= m; i++) { o = o sep q(items[i]); sep = "," }
+    if (e) { m = split(substr(dos[e], 2), items, "\n"); for (i = 1; i <= m; i++) if (items[i] != "") { o = o sep q(items[i]); sep = "," } }
+    o = o "]"
+    if (e && conf[e] != "") o = o ",\"config\":" q(conf[e])
+    if (e && ignore[e] != "") o = o ",\"ignore\":" q(ignore[e])
+    if (e && fix[e] != "") {
+        a = fix[e]; k = index(a, " ")
+        ed = edits(k ? substr(a, 1, k - 1) : a, k ? unquote(substr(a, k + 1)) : "")
+        if (ed != "") o = o ",\"fix\":{\"edits\":[" ed "]}"
+    }
+    o = o ",\"choices\":["
+    sep = ""
+    for (i = 1; i <= nch; i++) {
+        ed = edits(ch_action[i], ch_arg[i])
+        if (ed == "") continue
+        o = o sep "{\"pick\":" i ",\"label\":" q(ch_label[i]) ",\"edits\":[" ed "]}"; sep = ","
+    }
+    o = o "],\"see\":["
+    if (e) for (i = 1; i <= sees[e]; i++) o = o (i > 1 ? "," : "") "{\"label\":" q(see_label[e, i]) ",\"path\":" q(see_path[e, i]) "}"
+    print o "]}"
+}
+
+# A note says more about the error or warning before it, at a place of its own: path:line:column, and where what it is about ends.
+function read_note(l, k,    p, a, m) {
+    p = substr(l, 1, k - 1)
+    m = split(p, a, ":")
+    if (m >= 5 && a[m - 3] ~ /^[0-9]+$/ && a[m - 2] ~ /^[0-9]+$/) {
+        nr[++nn] = a[m - 3] + 0; nc[nn] = a[m - 2] + 0; ner[nn] = a[m - 1] + 0; nec[nn] = a[m] + 0
+    } else {
+        nr[++nn] = a[m - 1] + 0; nc[nn] = a[m] + 0; ner[nn] = 0; nec[nn] = 0
+    }
+    nt[nn] = substr(l, k + 8)
+}
+
+# The line of note i, with - under what it is about, and what it says after them.
+function show_note(i, w,    s, from, to) {
+    s = line_of(path, nr[i])
+    from = nc[i]
+    to = ner[i] == nr[i] && nec[i] >= from ? nec[i] : from + token_len(s, from) - 1
+    print sprintf("%" w "s", nr[i]) " " s
+    print under(sprintf("%" w "s", nr[i]) " ", w + 1) under(s, from - 1) paint(marks(s, from, to - from + 1, "-") " " nt[i], NOTE)
 }
 
 {
     l = $0
     if (substr(l, 1, 2) == "; ") l = substr(l, 3)
+    if ((k = index(l, ": note: ")) > 0 && substr(l, 1, k - 1) ~ /:[0-9]+:[0-9]+$/) {
+        if (form == "short") {
+            if (!wide && l ~ /:[0-9]+:[0-9]+:[0-9]+:[0-9]+: note: /) sub(/:[0-9]+:[0-9]+: note: /, ": note: ", l)
+            print colour ? short_paint(l, ": note: ", NOTE) : l
+        } else if ((form == "long" || form == "json") && pending) read_note(l, k)
+        else if (form != "fix") print $0
+        next
+    }
+    if (pending) render()
     kind = ""
     if ((k = index(l, ": error: ")) > 0) { kind = "error"; msg = substr(l, k + 9) }
     else if ((k = index(l, ": warning: ")) > 0) { kind = "warning"; msg = substr(l, k + 11) }
@@ -233,7 +347,11 @@ function preview(path, r, c, t, action, arg,    m, i, out) {
         ec0 = place; sub(/.*:/, "", ec0); ec0 = ec0 + 0; sub(/:[0-9]+$/, "", place)
         er0 = place; sub(/.*:/, "", er0); er0 = er0 + 0; sub(/:[0-9]+$/, "", place)
     }
-    if (form == "short") { print (wide ? l : place ": " kind ": " msg); next }
+    if (form == "short") {
+        l = wide ? l : place ": " kind ": " msg
+        print colour ? short_paint(l, ": " kind ": ", kind == "error" ? ERROR : WARNING) : l
+        next
+    }
     c0 = place; sub(/.*:/, "", c0); c0 = c0 + 0
     sub(/:[0-9]+$/, "", place)
     r0 = place; sub(/.*:/, "", r0); r0 = r0 + 0
@@ -250,11 +368,20 @@ function preview(path, r, c, t, action, arg,    m, i, out) {
         for (i = 1; i <= nch; i++) print "choose" us ch_action[i] us ch_arg[i] us ch_label[i]
         exit
     }
+    pending = 1
+    nn = 0
+}
 
+END { if (pending) render() }
+
+function render(    w, i, label, sep) {
+    pending = 0
+    if (form == "json") { render_json(); return }
     if (told++) print ""
-    if (kind == "error") print "line " r0 " in " path " has an error!"
-    else print "line " r0 " in " path " has a warning"
-    print rule
+    hue = kind == "error" ? ERROR : WARNING
+    if (kind == "error") print paint("line " r0 " in " path " has an error!", BOLD ";" ERROR)
+    else print paint("line " r0 " in " path " has a warning", BOLD ";" WARNING)
+    print paint(rule, DIM)
     src = line_of(path, r0)
     pad = under(r0 " ", length(r0) + 1)
     # The place where what is there twice is first, as a line of its own above the error.
@@ -263,20 +390,26 @@ function preview(path, r, c, t, action, arg,    m, i, out) {
         fs_ = line_of(path, at[1])
         if (at[1] != r0) {
             print at[1] " " fs_
-            print under(at[1] " ", length(at[1]) + 1) under(fs_, at[2] - 1) marks(fs_, at[2], token_len(fs_, at[2]), "-") " first here"
+            print under(at[1] " ", length(at[1]) + 1) under(fs_, at[2] - 1) paint(marks(fs_, at[2], token_len(fs_, at[2]), "-") " first here", NOTE)
         }
     }
-    show_span(path, r0, c0, er0, ec0)
-    print rule
+    w = length(er0)
+    for (i = 1; i <= nn; i++) if (length(nr[i]) > w) w = length(nr[i])
+    label = ""; sep = ""
+    for (i = 1; i <= nn; i++) if (nr[i] == r0 && nc[i] == c0) { label = label sep nt[i]; sep = "; " }
+    for (i = 1; i <= nn; i++) if (nr[i] < r0) show_note(i, w)
+    show_span(path, r0, c0, er0, ec0, label, w)
+    for (i = 1; i <= nn; i++) if (nr[i] > r0 || nr[i] == r0 && er0 > r0 && nc[i] != c0) show_note(i, w)
+    print paint(rule, DIM)
     reason = msg; first = ""
     if (e && cut[e] != "" && (k = index(msg, cut[e])) > 0) {
         reason = substr(msg, 1, k - 1)
         first = substr(msg, k + length(cut[e]))
     }
     if (reason !~ /\.$/) reason = reason "."
-    print "The reason is, that " (e ? lead[e] : "") reason (likely != "" ? likely : e && because[e] != "" ? " " because[e] : "")
-    print rule
-    print "What you can do:"
+    print paint("The reason is, that ", BOLD)  (e ? lead[e] : "") reason (likely != "" ? likely : e && because[e] != "" ? " " because[e] : "")
+    print paint(rule, DIM)
+    print paint("What you can do:", BOLD)
     print ""
     if (e && fix[e] != "") {
         a = fix[e]; k = index(a, " ")
@@ -302,5 +435,6 @@ function preview(path, r, c, t, action, arg,    m, i, out) {
         if (kind == "error") print "* Not using --pedantic, or leaving this file out of pedantic in fahr.config"
         else print "* Ignore it, with consideration of " ignore[e]
     }
+    if (e && code[e] != "") print "* More about it: frc explain " code[e]
     print "* Using reference for: " (e ? see[e] : "the design (docs/design.md), and what frc checks (frc/README.md#what-it-checks)")
 }

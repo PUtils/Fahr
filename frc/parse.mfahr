@@ -158,6 +158,13 @@ void not_expected(i64 in 0..TOKENS t, i64 in 0..KINDS kind, i64 in 0..RULES rule
     i64 in 0..SRC1 use = tok_use[t];
     err_tok = t;
     if (t >= tokens) { use = len; }
+    // Right after a token that could not be read, what is wrong only follows from that.
+    if (bad_name != 0 and t >= 1 and t < TOKENS) {
+        if (tok_name[t] == bad_name or tok_name[t - 1] == bad_name) {
+            hush();
+            ret;
+        }
+    }
     if (known_mistake(t, kind, a_rule, use)) { ret; }
     if (not error_at(use)) { ret; }
     say("expected ");

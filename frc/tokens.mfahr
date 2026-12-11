@@ -319,6 +319,43 @@ void bad_token(i64 in 0..PAST i, u8 c) {
     put('\n');
 }
 
+// After a token that could not be read, at i, frc goes on after it: after its closing quote, or the rest of the line, for text, and after
+// the letters and digits that run together otherwise, or the one byte. A name that no program can write stands in its place, so that the
+// statement can still be read: it is spoiled, so that it is not said to be not declared. Gives false where frc cannot go on.
+bool skip_bad(edit i64 in 0..PAST i, u8 c) {
+    if (errors >= 1000) { ret false; }
+    i64 in 0..PAST from = i;
+    i64 in 0..PAST j = i;
+    if (j < PAST - 1) { j = j + 1; }
+    if (c == '"' or c == '\'' or c == '`') {
+        // To the same quote on the line, where there is one, as after an escape that does not exist, or else to the line's end.
+        for (i64 k = 0; k < SRC; k++) {
+            if (j >= len or j >= PAST - 1) { break; }
+            if (byte(j) == '\n') { break; }
+            if (byte(j) == c) {
+                j = j + 1;
+                break;
+            }
+            j = j + 1;
+        }
+    } else if (letter(c) or digit(c)) {
+        for (i64 k = 0; k < SRC; k++) {
+            if (j >= len or j >= PAST - 1) { break; }
+            if (not letter(byte(j)) and not digit(byte(j))) { break; }
+            j = j + 1;
+        }
+    }
+    if (bad_name == 0) {
+        u8[1] mark = 0;
+        mark[0] = '?';
+        bad_name = name_of(mark, 0, 1);
+        spoiled[bad_name] = true;
+    }
+    add(K_NAME, K_NAME, bad_name, from, j, from, false);
+    i = j;
+    ret go_on();
+}
+
 void read_tokens() {
     i64 in 0..PAST i = 0;
     bool raw = false;
@@ -412,7 +449,11 @@ void read_tokens() {
                     end = more;
                     if (letter(byte(end)) or digit(byte(end))) { end = 0; }
                     if (end != 0) { add(K_FLOAT, K_FLOAT, 0, i, end, i, false); }
-                    if (end == 0) { bad_token(i, c); ret; }
+                    if (end == 0) {
+                        bad_token(i, c);
+                        if (not skip_bad(i, c)) { ret; }
+                        continue;
+                    }
                     i = end;
                     continue;
                 }
@@ -436,7 +477,8 @@ void read_tokens() {
         }
         if (end == 0) {
             bad_token(i, c);
-            ret;
+            if (not skip_bad(i, c)) { ret; }
+            continue;
         }
         if (failed) { ret; }
         i = end;

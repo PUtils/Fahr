@@ -15,6 +15,7 @@ frc/frc asm examples/life.fahr      # its nanoFahr assembly
 frc/frc read examples/life.fahr     # only how it is written
 frc/frc tree examples/life.fahr     # its tree
 frc/frc hol examples/life.fahr      # the program as the definition in HOL4 has it
+frc/frc explain F0042               # what an error's code is about
 frc/frc fix a.fahr                  # shows a change for the first error, or the choices. --write makes it, --pick N takes a choice, --all makes each fix in turn
 ```
 
@@ -61,11 +62,23 @@ What you can do:
 - **A misspelling** is looked for where it helps: a name that is not declared, against the other names in the file and Fahr's words, and a word that the
   grammar cannot read, against Fahr's words, as in `whlie` and `viod`. A word of another language says what Fahr has instead, as `let` and `null` do. A name
   that is in the file, but not known where it is used, is said to be.
+- **Warnings about what is never used:** a variable that is never read, other than a parameter; a value that is written over before anything
+  reads it, in the same run of statements; and a statement after `ret`, `break` or `continue` in the same block, which is never reached. A
+  name that would hide another is not a warning, as Fahr does not allow it.
+- **Why a proof does not hold.** After an error that something is not proved, frc says what the value can be, and for each variable in it, what it
+  can be there and the line that made it so: its declaration, or the statement after which it is so. frc keeps, for each fact it knows about a
+  variable, the statement it is from.
+- **Other places an error is about** are marked with `-` and what they are: the two sides that do not go together, with their types, the variable or
+  the function's type that a value goes to, and the function that is given too few or too many arguments. frc writes each as a `note:` after its
+  error, at its own place; the short form keeps them as they are, and the long form shows each under the line it is on.
 - **The carets** are under all of what the error is about: a whole expression, as in `(a + b) * 2`, over as many lines as it takes, with the
   middle left out past four. frc gives where it ends only when the launcher asks for it, so what it prints by itself stays one place per message.
 - **What is there twice,** a name, a label, a word in front of a function, an option or a file in `fahr.config`, is shown where it is first, as a line above the error.
-- **Every error at once.** frc goes on after an error, up to 1000 of them. Where the file cannot be read, the statement with the mistake is taken out of its tokens,
-  and the rest is read again. A statement with a wrong name or type is passed over, and the next is checked; a function whose header is wrong is passed over
+- **Every error at once.** frc goes on after an error, up to 1000 of them. A token that cannot be read, as text with no closing quote or a number that runs into a name, is passed over, to its closing quote or the
+  end of its line for text, and a name that no program can write stands in its place, so that what is wrong only because of it is not said.
+  Where the file cannot be read, the statement with the mistake is taken out of its tokens,
+  and the rest is read again. In an expression, a part with a wrong name or type is passed over, and so is what it is in, and the other parts are checked, so that a
+  statement can have more than one error. A statement with such an error is then passed over, and the next is checked; a function whose header is wrong is passed over
   whole. A statement whose value is not proved is taken to do what it says, and the proof goes on after it, with what it writes having some value of its type.
   A name in a statement that was passed over is spoiled, so an error that only follows from that one, as the name it declared being not known, is not said.
   A function with an error is taken to do what its contracts say, for those that call it. The errors are in the order of their lines, and the long form ends with how many
@@ -74,6 +87,15 @@ What you can do:
   those under that folder. Folders whose names start with a dot, and `build`, are left out. A `fahr.config` with an error is said first, and stops it.
   Otherwise each file's errors and warnings are said, and the long form ends with how many errors the project has, and in how many files.
 
+- **Codes.** Each entry of [`reports.txt`](reports.txt) has a code, as `F0042`, which stays with it; a new entry takes the next. The long form
+  ends with it, and `--json` has it. `frc explain F0042`, or `frc explain` with a part of the message, prints the whole entry: the messages it
+  is for, why Fahr has the rule, an example, what can be done, what `frc fix` does, and the pages to read.
+- **Colour.** Where frc writes to a terminal, errors are red, warnings yellow and notes cyan, unless `NO_COLOR` is set. `FRC_COLOR=always`
+  or `never` decides it for every run. A log, a pipe and `--json` have none.
+- **`--json`** writes each error and warning as a JSON object on a line of its own, for editors: its file, `severity`, `line`, `column`,
+  `end_line` and `end_column`, the `message`, the `reason` and why Fahr has the rule (`because`), its `notes`, each with its own place, what to
+  `do`, the `config` that changes it, the `fix` and the `choices` of `frc fix`, each as `edits` (the `line` it starts at, how many lines it
+  takes out, and the lines it puts in their place), and the pages to read (`see`). It works with a whole project too.
 - **`--concise`,** or `report short;` in `fahr.config`, writes each on one line, as `a.fahr:2:5: error: this does not say ...`. `report long;` is the default.
 - **`report long "logs" "frc.log";`** also writes them to `logs/frc.log`, next to `fahr.config`. If that file is there already, the next is `frc-1.log`, then `frc-2.log`.
   A log is written only when there is something in it.
@@ -99,6 +121,7 @@ What you can do:
 | [`report.awk`](report.awk) | Writes frc's one-line messages in the long form, with the line from the file and the table's entry |
 | [`fix.sh`](fix.sh) | `frc fix`: tries each change, checks the file again, shows it and writes it |
 | [`fixes.awk`](fixes.awk), [`fix.awk`](fix.awk) | The changes, and what runs one on a file. A new change is a function in `fixes.awk`, named in `reports.txt` after `fix` or `choose` |
+| [`explain.awk`](explain.awk) | `frc explain`: an entry of `reports.txt`, by its code or the words of its message |
 | [`project.sh`](project.sh) | `frc check` on a whole project |
 | [`token.awk`](token.awk) | Tokens, how far apart two words are, and Fahr's words, which it reads from the grammar |
 
@@ -273,6 +296,12 @@ every function, and on [`prove_bad.fahr`](../tests/prove_bad.fahr), whose functi
 **Each message has its own long form.** [`check_reports.py`](../tests/check_reports.py) has each message of the tests above in `reports.txt`, each page it names there, and runs
 the long form, `--concise`, `--pedantic`, `report` with its log, and `frc fix` with its fixes and choices on small projects: carets under whole expressions and over lines,
 misspelled names and words, every error of a file and of a whole project at once, files with carriage returns or no last newline, and a file that cannot be written.
+Each entry of `reports.txt` has a program of its own that gets its message, and its long form has to name the entry's code; the few with none say why. It checks
+`--json`, colour and `frc explain` too.
+
+**Errors do not stop frc.** [`fuzz_frc.py`](../tests/fuzz_frc.py) breaks the examples and the test programs at random, by a token taken out, put in twice, swapped
+with the next or by a character put in, 300 times, and frc has to end, with 0 or 1, and write only errors, warnings and notes at places in the file. A seed
+makes a failure happen again: `python3 tests/fuzz_frc.py 300 SEED`.
 
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.

@@ -66,8 +66,18 @@ global {
     bool failed;                        // what is being gone through has an error, and is given up on
     i64 in 0..1001 errors;              // the errors told. frc goes on after each, from the next statement, up to 1000
     bool[NAMES] spoiled;                // a name in what was set aside after an error: what is wrong with it only follows from that error
-    bool[SYMS] sym_broken;              // a function with an error in it, which is gone through no further
-    i64 in 0..TOKENS err_tok;           // the token a mistake in how the file is written is at
+    bool[SYMS] sym_broken;
+    bool[NODES] node_bad;
+    // What is read and written, for the warnings about what is never read. A name is read each time it is typed, as a value or as what is
+    // written; a run of statements is the statements of one block between others.
+    i64 in 0..1000000[SYMS] sym_reads;
+    i64 in 0..1000000[SYMS] sym_writes;
+    i64 in 0..NODES[SYMS] last_write;   // the statement that wrote it last in this run, with nothing reading it since
+    i64 in 0..1000000[SYMS] write_seen; // its reads then
+    i64 in 0..1000000[SYMS] write_run;
+    i64 in 0..1000000 run;               // a part of an expression with an error in it, or in a part of it              // a function with an error in it, which is gone through no further
+    i64 in 0..TOKENS err_tok;
+    i64 in 0..NAMES bad_name;           // the name that stands where a token could not be read, which no program can write           // the token a mistake in how the file is written is at
     u8 asked;                           // the command's first letter
 
     u8[SRC] src;
@@ -222,6 +232,9 @@ global {
     i64 in LOW..HIGH[SYMS] fact_to;
     i64 in 0..SYMS[SYMS] fact_below;
     bool[SYMS] fact_has;
+    i64 in 0..NODES[SYMS] fact_node;    // the statement what is known about it is from, or 0
+    i64 in 0..NODES fact_here;          // the statement facts are learnt from now
+    i64 in 0..NODES goes_to;            // what a value that is checked goes to: the name or type that says its type, or 0
     i64 in 0..SYMS globals_end;         // the globals are symbols before this one
     i64 in 0..TRAIL trail;              // what each fact was, to go back to
     i64 in 0..SYMS[TRAIL] trail_sym;
@@ -230,6 +243,7 @@ global {
     i64 in LOW..HIGH[TRAIL] trail_to;
     i64 in 0..SYMS[TRAIL] trail_below;
     bool[TRAIL] trail_has;
+    i64 in 0..NODES[TRAIL] trail_node;
     i64 in 0..TRAIL joins;              // what is known at the end of one branch of an if, until the other one ends
     i64 in 0..SYMS[TRAIL] join_sym;
     bool[TRAIL] join_known;

@@ -45,6 +45,30 @@ bool wrong(i64 in 0..NODES n) {
     ret error_at(tok_use[node_tok[n]]);
 }
 
+// Starts a warning about part n.
+bool warn(i64 in 0..NODES n) {
+    err_end = node_stop(n);
+    ret warned(tok_use[node_tok[n]]);
+}
+
+// Starts a note about part n, which says more about the error just told. It has the place of what it is about, and where that ends, if
+// that is on the same line.
+bool note_at(i64 in 0..NODES n) {
+    if (errors == 0 or trying or not failed) { ret false; }
+    i64 in 0..SRC1 at = tok_use[node_tok[n]];
+    i64 in 0..SRC1 end = node_stop(n);
+    for (i64 i = at; i < SRC; i++) {
+        if (i >= end) { break; }
+        if (src[i] == '\n') { end = 0; }
+    }
+    told = false;
+    say_place(at);
+    err_end = end;
+    say_end(at);
+    say(": note: ");
+    ret true;
+}
+
 // Where part n ends in the source: after its last token, and after the ) and ] that close what it opens.
 i64 in 0..SRC1 node_stop(i64 in 0..NODES n) {
     i64 in 0..NODES k = n;
