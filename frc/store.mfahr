@@ -130,6 +130,8 @@ global {
     bool pedantic;
     bool under_prints;                  // what main gives back can be Undefined, and then the program prints it and ends with this
     i64 in 0..256 under_code;
+    bool seed_fixed;                    // fahr.config set a fixed map seed, instead of the host's entropy
+    modulo u64 seed_value;              // that seed, as the low word of SipHash's key
     i64 in 0..NAMES entry_name;
     i64 in 0..256 proved_names;         // functions that HOL4 has proved
     i64 in 0..NAMES[256] proved_name;
@@ -465,6 +467,7 @@ global {
     bool heap_used;                     // whether a list is used, and so memory after the globals has its nodes
     i64 in 0..MEM heap_at;
     i64 in 0..MEM alloc_at;
+    i64 in 0..MEM seed_at;                  // 16 bytes for the map hash seed, 0 when no map is used
     i64 in 0..SYMS[32] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
     i64 in 0..DEEP[32] arena_deep;
     i64 in 0..32 arenas_open;

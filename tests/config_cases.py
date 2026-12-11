@@ -12,7 +12,9 @@ OPTIONS = [
     ("memory ngc strict all; pedantic all;", "a.fahr", "gp"), ("memory gc lazy all;", "a.fahr", "n"), ("underentry print 70;", "a.fahr", "u70"), ("underentry print 256;", "a.fahr", "an exit code is from 0 to 255"),
     ('entry("tools/my, app.fahr", start);', "tools/my, app.fahr", "m(start)"), ('entry("a\\"b.fahr", start);', 'a"b.fahr', "m(start)"), ('entry("b.fahr", start);', "a.fahr", ""),
     ("order (recursive unbound gc) (gc recursive unbound) all; // two", "a.fahr", "o(rug)o(gru)"), ("express end all;", "a.fahr", "E"), ("default array[-1] all;", "a.fahr", "A"),
-    ("express each; proof manual; seed 42 all; endian little all; hot all; fetch cache;", "a.fahr", ""),
+    ("express each; proof manual; seed 42 all; endian little all; hot all; fetch cache;", "a.fahr", "s42"),
+    ("seed random all;", "a.fahr", ""), ("seed 42 all;", "a.fahr", "s42"), ("seed 0 all;", "a.fahr", "s0"),
+    ("seed 42 all; seed 7 all;", "a.fahr", "already stated"),
 ]
 
 FACT = "{} ngc panic i64 fact(i64 in 0..21 n) {} {{ ret if (n == 0) 1 else n * fact(n - 1); }}"

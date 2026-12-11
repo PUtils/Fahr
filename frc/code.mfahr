@@ -1188,6 +1188,13 @@ void write_program(i64 in 0..NODES root) {
         at = plus(blocks_at(), ALLOC_SIZE);
     }
     find_needs();
+    // The map hash seed: 16 bytes the host fills with entropy at the start, keying SipHash so bucketing differs between runs. Maps still
+    // iterate in insertion order, so what a program prints never depends on it.
+    seed_at = 0;
+    if (needs[N_HASH] or needs[N_HASH_STR]) {
+        seed_at = at;
+        at = round_up(plus(at, 16), 8);
+    }
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
     if (threads_used() or futures_used()) { top = plus(top, THREAD_ROOM); }
     if (main_is == 0) { top = plus(at, 64); }
@@ -1239,6 +1246,20 @@ void write_program(i64 in 0..NODES root) {
     start_threads();
     nums = 0;
     start_globals();
+    // Fill the map hash seed before the program runs: a fixed seed from fahr.config, else the host's entropy (capability 6).
+    if (seed_at != 0) {
+        if (seed_fixed) {
+            say("    li r1, ");
+            say_large(seed_value);
+            say("\n    li r3, ");
+            say_value(seed_at);
+            say("\n    store64 r1, r3, 0\n    li r1, 0\n    store64 r1, r3, 8\n");
+        } else {
+            say("    li r1, 0\n    li r2, 0\n    li r3, ");
+            say_value(seed_at);
+            say("\n    li r4, 16\n    li r5, 0\n    hostio 6\n");
+        }
+    }
     if (main_is != 0) {
         say("    jal r15, F");
         say_value(main_is);

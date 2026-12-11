@@ -42,9 +42,9 @@ the machine runs it over the source. The machine keeps its own stacks, since mic
 
 | Option | Now |
 |---|---|
-| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry` | Done. `entry` matters where it names the file being built. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
+| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry`, `seed` | Done. `entry` matters where it names the file being built. `seed N all` fixes the map hash seed; `seed random all` is the default. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
 | `express end`, `default array` other than 0 | Refused, as they change what a program means, and frc does not compile that yet |
-| `proof`, `endian`, `seed`, `hot`, `default channel`, `infi` and `round`, `fetch`, `compatible`, `libs`, `access` | Read, and there is nothing yet that they change |
+| `proof`, `endian`, `hot`, `default channel`, `infi` and `round`, `fetch`, `compatible`, `libs`, `access` | Read, and there is nothing yet that they change |
 
 Each option is stated once. A file with no `main` is built into a program that does nothing, with a warning.
 
@@ -218,7 +218,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   bytes too, and the table starts with 8 buckets and
   doubles when there are more entries than buckets. Entries and tables come from the same memory as a list's nodes. A map starts as `{ k: v, ... }`, or `= 0`
   for none. `for (edit K k, V v in m)` changes each value where it is, and the keys are copies. `set(k, v)` puts a value in or replaces it, `get(k)` and `remove(k)` give an `option`, and `has(k)` a `bool`. A generic parameter `map<K, V>`
-  gives `K` and `V` their types. A map lets its entries and table go, and is copied, as a list is. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
+  gives `K` and `V` their types. A map lets its entries and table go, and is copied, as a list is. SipHash is keyed from a seed the host writes at the start through its `entropy` capability, so bucketing differs between runs while the order above does not; `seed N all` in `fahr.config` fixes the seed instead. Not yet:
   keys that are not integers of 64 bits or less, `bool` or `str`, `hash(x, method)`, and maps in HOL4's form.
 - **Modules.** `import geometry;` brings in `geometry.ifahr`, and `geometry.fahr` if there is one, and `import a.b;` brings in `a/b.ifahr`. The launcher looks for
   them from the folder of `fahr.config`, or of the program if there is none, and gives frc each file after a line of its own, with each module before those
