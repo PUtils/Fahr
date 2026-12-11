@@ -1250,6 +1250,8 @@ host void query(read u8[] sql, edit u8[] out) = "acme.db.query";
 host void print(read u8[] text) = 1;
 ```
 
+- **The built-in numbers so far:** 1 writes to stdout (`print`), 2 reads stdin, 6 fills an array with the host's entropy, 7 and 8 read the monotonic clock and the wall clock in nanoseconds (the wall clock since the Unix epoch), and 3 to 5 open and drive a window. The built-in hosts offer 1, 2 and 6 to 8 always, and 3 to 5 with a window. A clock is best declared `modulo i64`, as every value is defined.
+
 - **Host calls are declared in an `.ifahr`,** like any module, and `frc` generates the matching C header for the embedder. A
   program imports a host module like any other:
 

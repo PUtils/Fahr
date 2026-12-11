@@ -30,6 +30,7 @@ TOOLS = os.environ.get("MFAHR", os.path.join(ROOT, "..", "microFahr", "build"))
 # Programs that have to print what is given here, and end with that code
 GIVES = {
     "assert.fahr": (126, "ok\n"),
+    "clock.fahr": (0, "mono_ok=true wall_ok=true\n"),
     "each.fahr": (5, "103\n63 7\n104 233 111 128512 x\n65\n66\n0\n"),
     "enums.fahr": (0, "75 6 0 1000\n7 -2 9 -1\n1205\n"),
     "fallbacks.fahr": (0, "20 99 53 -99 yes no ok 31 err no such item\n"),
