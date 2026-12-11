@@ -906,22 +906,64 @@ i64 in 0..TYPES with_mode(i64 in 0..TYPES t, i64 in 0..7 m) {
     ret r;
 }
 
+// over(p.f, mode): field f of variable p has the mode to the end of the block. One level: p a variable, f a direct field.
+void check_over_field(i64 in 0..NODES x, i64 in 0..7 mode) {
+    i64 in 0..NODES base = node_child[x];
+    i64 in 0..NODES suf = node_next[base];
+    if (not is_rule(x, R_PLACE) or sort_of(base) != K_NAME or suf == 0 or not is_rule(suf, R_SUFFIX) or sort_of(node_child[suf]) != K_DOT or node_next[suf] != 0) {
+        not_yet(x, "over on this: it changes a variable or a field of one, as in over(p.x, modulo)");
+        ret;
+    }
+    i64 in 0..SYMS s = name_sym[name_at_node(base)];
+    if (s == 0 or (sym_kind[s] != S_LOCAL and sym_kind[s] != S_GLOBAL)) {
+        complain(base, "over is for a variable or a field of one");
+        ret;
+    }
+    i64 in 0..TYPES bt = sym_type[s];
+    if (ty_form[bt] != F_STRUCT) {
+        complain(base, "only a struct has fields");
+        ret;
+    }
+    i64 in 0..NAMES name = name_at_node(node_next[node_child[suf]]);
+    i64 in 0..SYMS st = ty_struct[bt];
+    i64 in 0..PARTS from = sym_first[st];
+    i64 in 0..TYPES ft = 0;
+    for (i64 p = 0; p < PARTS; p++) {
+        if (p >= from and p - from < sym_count[st] and part_name[p] == name) { ft = part_type[p]; }
+    }
+    if (ft == 0) {
+        if (wrong(node_next[node_child[suf]])) { say_type(bt); say(" has no "); say_name(name); put('\n'); }
+        ret;
+    }
+    if (with_mode(ft, mode) == 0) {
+        complain(node_next[node_child[suf]], "over is for an integer, or an array of them");
+        ret;
+    }
+    if (overs >= SYMS - 1) { too_big("too many over"); ret; }
+    over_sym[overs] = s;
+    over_was[overs] = 0;
+    over_deep[overs] = deep;
+    over_field[overs] = name;
+    over_mode[overs] = mode;
+    overs = overs + 1;
+}
+
 // over(x, mode): x has the mode in the code written from here to the end of the block.
 void check_over(i64 in 0..NODES n) {
     i64 in 0..NODES x = kid(n, 2);
     i64 in 0..NODES m = kid(n, 4);
+    i64 in 0..7 mode = mode_of(sort_of(m));
+    if (mode == M_NONE) {
+        complain(m, "this is not a mode: modulo, clamp, panic, assertive or wassertive");
+        ret;
+    }
     if (node_rule[x] != 0) {
-        not_yet(x, "over on a field");
+        check_over_field(x, mode);
         ret;
     }
     i64 in 0..SYMS s = name_sym[name_at_node(x)];
     if (s == 0 or (sym_kind[s] != S_LOCAL and sym_kind[s] != S_GLOBAL)) {
         complain(x, "over is for a variable");
-        ret;
-    }
-    i64 in 0..7 mode = mode_of(sort_of(m));
-    if (mode == M_NONE) {
-        complain(m, "this is not a mode: modulo, clamp, panic, assertive or wassertive");
         ret;
     }
     i64 in 0..TYPES t = with_mode(sym_type[s], mode);
@@ -936,6 +978,8 @@ void check_over(i64 in 0..NODES n) {
     over_sym[overs] = s;
     over_was[overs] = sym_type[s];
     over_deep[overs] = deep;
+    over_field[overs] = 0;
+    over_mode[overs] = M_NONE;
     overs = overs + 1;
     sym_type[s] = t;
     node_sym[x] = s;
@@ -991,7 +1035,7 @@ void end_overs(i64 in 0..DEEP d) {
         if (overs < 1) { ret; }
         i64 in 0..SYMS o = overs - 1;
         if (over_deep[o] < d) { ret; }
-        sym_type[over_sym[o]] = over_was[o];
+        if (over_field[o] == 0) { sym_type[over_sym[o]] = over_was[o]; }
         overs = o;
     }
 }

@@ -704,12 +704,24 @@ void type_logic(i64 in 0..NODES n) {
     node_type[n] = t_bool;
 }
 
+// The mode an over(p.f, mode) put on field `name` of variable `base`, most recent first, or M_NONE.
+i64 in 0..7 field_over(i64 in 0..SYMS base, i64 in 0..NAMES name) {
+    if (base == 0) { ret M_NONE; }
+    for (i64 i = overs; i > 0; i--) {
+        i64 o = i - 1;
+        if (o in 0..SYMS and over_field[o] == name and over_sym[o] == base) { ret over_mode[o]; }
+    }
+    ret M_NONE;
+}
+
 // A variable and what follows it: [i] and .name
 void type_place(i64 in 0..NODES n) {
     i64 in 0..NODES k = node_child[n];
     i64 in 0..TYPES t = node_type[k];
     node_sym[n] = node_sym[k];
     k = node_next[k];
+    // True while k is a suffix on the base variable itself, so over(p.f, mode) reaches p.f only.
+    bool at_var = true;
     // A pointer in a variable is followed by what comes after it.
     if (is_ptr(t) and k != 0 and is_rule(k, R_SUFFIX)) {
         if (not followed_from(node_child[n])) { ret; }
@@ -725,6 +737,7 @@ void type_place(i64 in 0..NODES n) {
             t = type_ask(k, t);
             if (t != 0 and node_next[k] != 0) { not_yet(node_next[k], "anything after ?"); }
             if (t != 0 and node_next[node_child[n]] != k) { not_yet(k, "? after a field, an element or a method"); }
+            at_var = false;
             k = node_next[k];
         } else if (not is_rule(k, R_SUFFIX)) {
             not_yet(k, "this after a value");
@@ -792,6 +805,11 @@ void type_place(i64 in 0..NODES n) {
                 for (i64 p = 0; p < PARTS; p++) {
                     if (p >= from and p - from < sym_count[s] and part_name[p] == name) { found = part_type[p]; }
                 }
+                // over(p.f, mode) on the base variable gives its field f that mode here.
+                if (found != 0 and at_var) {
+                    i64 in 0..7 fm = field_over(node_sym[n], name);
+                    if (fm != M_NONE) { found = with_mode(found, fm); }
+                }
             }
             if (found == 0) {
                 if (wrong(second)) {
@@ -825,6 +843,7 @@ void type_place(i64 in 0..NODES n) {
             not_yet(k, "methods");
             ret;
         }
+            at_var = false;
             k = node_next[k];
         }
     }
