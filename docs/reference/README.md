@@ -8,8 +8,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 |---|---|---|
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 49 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 37 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 135 |
-| | Total | 221, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 136 |
+| | Total | 222, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -245,13 +245,14 @@ A new page is written once its feature is designed.
 | `spawn` | New, decided | Starts a thread, its own nanoFahr instance: `thread<void> w = spawn worker(jobs, done);`. It takes a named function. Needs its page: [threads](../design.md#threads-and-async) |
 | `thread` | New, decided | `thread<T>`, the handle of a running thread whose function returns `T`. Needs its page: [threads](../design.md#threads-and-async) |
 | `chan` | New, decided | `chan<T>` or `chan<Protocol>`, a channel between threads, made by `channel(16)` with its capacity reserved from the grant, or `channel()`, which holds nothing. `send` waits when it is full; `recv` blocks. A large block is handed over, or shared to read with `share()`. Needs its page: [threads](../design.md#threads-and-async) |
+| `shared` | New, decided | The type of a block made read-only for good by `share()`, such as `shared u8[]`, and of a channel that carries one, `chan<shared u8[]>`. A write through it is a compile error. Needs its page: [threads](../design.md#threads-and-async) |
 | `protocol` | New, decided | A channel's session type, `protocol Job { send i64; recv i64; repeat; }`: who sends what, in which order. The compiler checks every thread follows it, so a program that compiles cannot deadlock on its channels. Needs its page: [threads](../design.md#threads-and-async) |
 | `join` | New, decided | Waits for a thread to end, and gives `result<T, i64>`: what its function returned, or a code, -1 for an undefined failure and 2 and up for documented ones. Needs its page: [threads](../design.md#threads-and-async) |
 | `async` | New, decided | A function that gives a `future<T>`, for I/O inside a thread. It must say `wait` or `err`. Needs its page: [async](../design.md#threads-and-async) |
 | `wait`, `err` on `async` | New, decided | `wait async` holds a throw until that future is awaited; `err async` brings it out at the next `await` of anything. A throw comes out only at an `await`. Needs its page: [async](../design.md#threads-and-async) |
 | `await` | New, decided | Waits for a future; `await all(...)` is deterministic. Needs its page: [async](../design.md#threads-and-async) |
 | `future` | New, decided | `future<T>`, what an `async` call gives. Needs its page: [async](../design.md#threads-and-async) |
-| `race`, `select` | New, decided | Waiting on whichever finishes first. A function using one is `nondet`. Needs its page: [async](../design.md#threads-and-async) |
+| `race`, `select` | New, decided | Waiting on whichever of several host I/O futures finishes first, never on a channel's `recv`. A function using one is `nondet`. Needs its page: [async](../design.md#threads-and-async) |
 | `nondet` | New, decided | Marks a function whose result can depend on timing. It spreads to callers and shows in the trust report. Needs its page: [async](../design.md#threads-and-async) |
 | Handing a block over | New, decided | Sending a block gives it away, with no copy. [Threads](../design.md#threads-and-async) |
 

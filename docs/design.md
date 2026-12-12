@@ -1111,12 +1111,22 @@ default channel(1) file {       // for the files listed
 frames.send(frame);     // given away
 frame[0] = 1;           // compile error
 
-table.share();          // nobody can write to it now
-a.send(table);
-b.send(table);          // both can read it
+shared u8[] t = table.share();   // nobody can write to it now, by either name
+a.send(t);
+b.send(t);                       // both can read it
+t[0] = 1;                        // compile error
 ```
 
-Small values are copied.
+**How a hand-over is written** (decided 2026-12-12):
+
+- **What moves and what is copied is decided by type,** never by size. A block from `alloc`, an array, and anything that holds a
+  pointer move; numbers, `bool` and flat structs are copied.
+- **A move has no mark at the call.** `c.send(frame)` is the whole of it: the compile error on a later use already shows where the
+  block went.
+- **A shared block's type says so.** `share()` gives a `shared` type, such as `shared u8[]`, and a channel that carries one says it,
+  `chan<shared u8[]>`. A write through a `shared` type is a compile error, in every thread.
+- **A block that crosses between `gc` and `ngc` arrives under the receiver's authority.** A block sent from a `gc` thread to an
+  `ngc` one is freed by hand there, and the reverse is collected, as [crossing changes authority, not the address](#memory).
 
 **`join` gives a result** (decided 2026-12-02, replacing a plain code). A thread's type says what its function returns, and `join` gives
 `result<T, i64>`: the value in `ok`, or a code in `err`, where -1 is an undefined failure and 2 and up are documented failures.
@@ -1158,6 +1168,8 @@ str s = await a;   // load's throw comes out only here (wait)
 
 **Waiting on whichever finishes first is allowed, and marked.** `race`, `select` and anything else that depends on timing make a
 function `nondet`. The mark spreads to its callers and shows in the trust report. Everything unmarked stays deterministic.
+**`race` and `select` take host I/O futures only, never a channel's `recv`** (decided 2026-12-12). A receive only ever waits, so
+channels stay deterministic by Kahn's rule, and the machine needs nothing new.
 
 ```
 nondet async void serve(...) {
