@@ -434,6 +434,40 @@ def programs():
         code, out, said = run_code(arg_src, argv=argv)
         if (code, out) != want:
             wrong.append(f"the entry with arguments {argv} gives {code}, {out!r}, not {want}. {said}")
+    # The same entry read by name, which is chosen when the first argument begins with --.
+    for argv, want in ((["--name", "hi", "--count", "7", "--loud", "true"], (0, b"hi 7 true\n")),
+                       (["--count", "7", "--name", "hi", "--loud"], (0, b"hi 7 true\n")),
+                       (["--name", "hi", "--count", "7"], (0, b"hi 7 false\n")),
+                       (["--name", "hi", "--count", "7", "--bogus", "x"], (2, b"bad arguments\n")),
+                       (["--name", "hi", "--count"], (2, b"bad arguments\n")),
+                       (["--count", "7", "--loud"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(arg_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the entry by name {argv} gives {code}, {out!r}, not {want}. {said}")
+    # An out-of-range integer argument is rejected, not truncated to the parameter's width.
+    rng_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(panic i8 x) {\n"
+               "    print(`${x}\\n`);\n    ret 0;\n}\n")
+    for argv, want in ((["100"], (0, b"100\n")),
+                       (["-128"], (0, b"-128\n")),
+                       (["200"], (2, b"bad arguments\n")),
+                       (["-200"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(rng_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the i8 entry with arguments {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A float argument is parsed (observed by scaling and rounding to an integer).
+    flt_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(f64 x) {\n"
+               "    panic i64 n = round(x * 1000.0, close);\n"
+               "    print(`${n}\\n`);\n    ret 0;\n}\n")
+    for argv, want in ((["3.14"], (0, b"3140\n")),
+                       (["-2.5"], (0, b"-2500\n")),
+                       (["1.5e3"], (0, b"1500000\n")),
+                       (["abc"], (2, b"bad arguments\n")),
+                       (["1.2.3"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(flt_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the f64 entry with arguments {argv} gives {code}, {out!r}, not {want}. {said}")
     return wrong
 
 
