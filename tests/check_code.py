@@ -542,6 +542,35 @@ def programs():
     code, out, said = run_code(loose_src)
     if code is not None or "put in a variable" not in said:
         wrong.append(f"a loose args() is refused with a message about a variable, not {said!r}")
+    # An entry that gives back a value which is not a word, a void, or a result<T, str> prints it as text and exits 0.
+    # A float is a plain decimal with no exponent and trailing zeros trimmed, but always one digit after the point.
+    for ret, expr, want in (("f64", "3.14", b"3.14"), ("f64", "-2.5", b"-2.5"), ("f64", "1000000.0", b"1000000.0"),
+                            ("f64", "0.0", b"0.0"), ("f64", "0.05", b"0.05"), ("f64", "42.0", b"42.0"),
+                            ("bool", "true", b"true"), ("bool", "false", b"false"), ("str", '"hi there"', b"hi there")):
+        src = f"host void print(read str text) = 1;\nngc {ret} main() {{ ret {expr}; }}\n"
+        code, out, said = run_code(src)
+        if (code, out) != (0, want):
+            wrong.append(f"an entry giving {expr} ({ret}) prints {code}, {out!r}, not {want!r}. {said}")
+    # A struct prints as Name{field: value, ...}, each field by the same rules, nested structs included.
+    struct_src = ("host void print(read str text) = 1;\n"
+                  "struct Point { panic i64 x; f64 y; bool on; }\n"
+                  "ngc Point main() { Point p = 0; p.x = 3; p.y = -2.5; p.on = true; ret p; }\n")
+    code, out, said = run_code(struct_src)
+    if (code, out) != (0, b"Point{x: 3, y: -2.5, on: true}"):
+        wrong.append(f"a struct entry prints {code}, {out!r}, not Point{{...}}. {said}")
+    nested_src = ("host void print(read str text) = 1;\n"
+                  "struct Inner { panic i64 a; }\nstruct Outer { Inner i; bool b; }\n"
+                  "ngc Outer main() { Outer o = 0; o.i.a = 9; o.b = false; ret o; }\n")
+    code, out, said = run_code(nested_src)
+    if (code, out) != (0, b"Outer{i: Inner{a: 9}, b: false}"):
+        wrong.append(f"a nested struct entry prints {code}, {out!r}, not Outer{{...}}. {said}")
+    # A plain enum prints its case's name.
+    enum_src = ("host void print(read str text) = 1;\n"
+                "enum Color { red, green, blue }\n"
+                "ngc Color main() { ret Color.green; }\n")
+    code, out, said = run_code(enum_src)
+    if (code, out) != (0, b"green"):
+        wrong.append(f"an enum entry prints {code}, {out!r}, not green. {said}")
     return wrong
 
 
