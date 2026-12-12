@@ -1635,6 +1635,8 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         i64 in 0..NODES x = first_argument(n);
         do_next(V_ROUND, n, 0, node_type[x], temp, round_way(next_argument(x)));
         do_next(V_VALUE, x, 0, node_type[x], temp, 0);
+    } else if (is_args(n)) {
+        do_arg_list(n, temp);
     } else if ((is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) and is_bit_suffix(last_kid(n))) {
         i64 in 0..NODES s = last_kid(n);
         i64 in 0..NODES wrap = 0;

@@ -514,6 +514,34 @@ def programs():
         code, out, said = run_code(num_src, argv=argv)
         if (code, out) != want:
             wrong.append(f"the integer-list entry {argv} gives {code}, {out!r}, not {want}. {said}")
+    # args() gives every command-line argument as a list<str>, in order, in any function.
+    args_src = ("host void print(read str text) = 1;\n"
+                "ngc panic i64 main() {\n"
+                "    list<str> xs = args();\n"
+                "    for (str a in xs) { print(\"<\"); print(a); print(\">\\n\"); }\n    ret 0;\n}\n")
+    for argv, want in ((["one", "two", "three"], (0, b"<one>\n<two>\n<three>\n")),
+                       ([], (0, b"")),
+                       (["", "x"], (0, b"<>\n<x>\n"))):
+        code, out, said = run_code(args_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"args() {argv} gives {code}, {out!r}, not {want}. {said}")
+    # args() works in a helper and is returned from one, and it reads the same buffer as a list parameter.
+    helper_src = ("host void print(read str text) = 1;\n"
+                  "ngc list<str> grab() { ret args(); }\n"
+                  "ngc panic i64 main(list<str> files) {\n"
+                  "    for (str f in files) { print(\"f:\"); print(f); print(\"\\n\"); }\n"
+                  "    list<str> xs = grab();\n"
+                  "    for (str a in xs) { print(\"a:\"); print(a); print(\"\\n\"); }\n    ret 0;\n}\n")
+    code, out, said = run_code(helper_src, argv=["p", "q"])
+    if (code, out) != (0, b"f:p\nf:q\na:p\na:q\n"):
+        wrong.append(f"args() in a helper gives {code}, {out!r}. {said}")
+    # A list that a call gives back, args() among them, is put in a variable before it is used.
+    loose_src = ("host void print(read str text) = 1;\n"
+                 "ngc panic i64 main() {\n"
+                 "    for (str a in args()) { print(a); }\n    ret 0;\n}\n")
+    code, out, said = run_code(loose_src)
+    if code is not None or "put in a variable" not in said:
+        wrong.append(f"a loose args() is refused with a message about a variable, not {said!r}")
     return wrong
 
 

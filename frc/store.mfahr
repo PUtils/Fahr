@@ -473,6 +473,7 @@ global {
     i64 in 0..MEM args_at;                  // the command-line argument buffer, 0 when the entry takes none
     i64 in 0..MEM result_at;                // where the entry's result lands when it gives back more than a word, else 0
     i64 in 0..MEM listhdr_at;               // the three-word header of the entry's trailing list parameter, 0 when it has none
+    bool args_used;                         // a body calls args(), so the command-line buffer is filled even when the entry takes no parameters
     i64 in 0..SYMS[32] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
     i64 in 0..DEEP[32] arena_deep;
     i64 in 0..32 arenas_open;
