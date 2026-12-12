@@ -468,6 +468,18 @@ def programs():
         code, out, said = run_code(flt_src, argv=argv)
         if (code, out) != want:
             wrong.append(f"the f64 entry with arguments {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A result<T, str> entry: ok exits 0 with no output, err prints its message and exits 1.
+    res_src = ("host void print(read str text) = 1;\n"
+               "ngc result<panic i64, str> main(str mode) {\n"
+               "    if (mode.len == 3) { ret err(\"it went bad\\n\"); }\n"
+               "    ret ok(0);\n}\n")
+    for argv, want in ((["fine"], (0, b"")),
+                       (["bad"], (1, b"it went bad\n")),
+                       (["--mode", "bad"], (1, b"it went bad\n")),
+                       (["--mode", "fine"], (0, b""))):
+        code, out, said = run_code(res_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the result entry {argv} gives {code}, {out!r}, not {want}. {said}")
     return wrong
 
 
