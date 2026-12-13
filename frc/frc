@@ -123,15 +123,48 @@ if [ -n "$config" ] && [ "$(basename "$file")" != fahr.config ]; then
         case "$report" in *"$tab"*) logdir=${report#*"$tab"} logname=${logdir#*"$tab"} logdir=${logdir%%"$tab"*} ;; esac
     fi
 fi
+# Separate compilation. The checker is told the interfaces of the modules FILE imports, and FILE's own interface if a
+# sibling .ifahr declares it, as signature tables. The launcher finds each imported module's .ifahr under the project
+# folder (the one with fahr.config, or FILE's own folder), with dots in the name standing for folders; it turns each
+# into a table with `frc sigs`, and frames the tables as a preamble that `ask` puts before FILE's source. A table is
+# tagged `import` for a module FILE uses and `expect` for the .ifahr FILE is checked against. A library's identity is
+# the full path of its .ifahr, so the same one imported twice, under any names, is caught. read, tree and hol do not
+# resolve names, so they need no preamble.
+preamble=
+if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = check ] || [ "$command" = asm ] || [ "$command" = build ] || [ "$command" = prove ]; }; then
+    rs=$(printf '\036')
+    : > "$dir0/pre"
+    add_table() { # TAG MODULE IFILE
+        # The identity of a library is the real path of its .ifahr, so two imports of one file, under any names, share it.
+        libid=$(realpath "$3" 2> /dev/null) || libid=$(cd "$(dirname "$3")" && pwd -P)/$(basename "$3")
+        if { printf 'sigs\n%s\n' "$(basename "$3")"; cat "$3"; } | "$exe" > "$dir0/tab"; then
+            printf '%s sigs %s %s %s\n' "$rs" "$1" "$2" "$libid" >> "$dir0/pre"
+            cat "$dir0/tab" >> "$dir0/pre"
+        else
+            show < "$dir0/tab" >&2; exit 1
+        fi
+    }
+    mods=$({ printf 'imports\n%s\n' "$name"; cat "$file"; } | "$exe" 2> /dev/null) || mods=
+    for m in $mods; do
+        rel=$(printf '%s' "$m" | tr . /)
+        [ -f "$root/$rel.ifahr" ] && add_table import "$m" "$root/$rel.ifahr"
+    done
+    sib=${file%.fahr}.ifahr
+    [ -f "$sib" ] && add_table expect "$(basename "$sib" .ifahr)" "$sib"
+    if [ -s "$dir0/pre" ]; then
+        printf '%s body\n' "$rs" >> "$dir0/pre"
+        preamble=$dir0/pre
+    fi
+fi
 # What HOL4 has proved about this very file, with these options
-sum() { { printf '%s\n' "$options"; cat "$file"; } | cksum; }
+sum() { { printf '%s\n' "$options"; [ -n "$preamble" ] && cat "$preamble"; cat "$file"; } | cksum; }
 proved=
 if [ "$command" != prove ] && [ -f "$file.proved" ] && [ "$(sed -n 1p "$file.proved")" = "$(sum)" ]; then
     proved=$(sed -n '2,$s/.*/v(&)/p' "$file.proved" | tr -d '\n')
 fi
 # w: each message also says where what it is about ends, for the carets of the long form. report.awk takes it out of the short one.
 # The source is FILE, or the one given after the command.
-ask() { { printf '%s %s%sw%s\n%s\n' "$1" "$options" "$pedantic" "$proved" "$file"; cat "${2:-$file}"; } | "$exe"; }
+ask() { { printf '%s %s%sw%s\n%s\n' "$1" "$options" "$pedantic" "$proved" "$file"; [ -n "$preamble" ] && cat "$preamble"; cat "${2:-$file}"; } | "$exe"; }
 
 # frc tells every error it finds, as it goes on after each from the next statement. With --first, only the first that it found is kept.
 # Leaves what frc said in $dir0/out.

@@ -432,4 +432,17 @@ global {
     i64 in 0..TYPES[FRAMES] do_type;
     i64 in 0..DEEP[FRAMES] do_temp;
     i64 in 0..MEM[FRAMES] do_number;
+
+    // Separate compilation: modules brought in through their .ifahr, and conformance of a .fahr to its .ifahr.
+    u8[65536] sig_src;                  // the signature-table preamble the launcher puts before the source
+    i64 in 0..65537 sig_len;
+    i64 in 0..65537 sig_at;             // the cursor while the preamble is read
+    u8[1024] qual_buf;                  // a qualified name, module.local, being built to intern it
+    i64 in 0..1025 qual_len;
+    bool in_interface;                  // the items being read are an .ifahr's, so each is public
+    bool[SYMS] sym_imported;            // this symbol was brought in from another module, not defined here
+    i64 in 0..NAMES[SYMS] sym_module;   // the module name it belongs to (interned), or 0 for this unit's own
+    i64 in 0..SYMS imports;             // the modules bound so far
+    i64 in 0..NAMES[256] import_name;   // each bound module's name as written in the import
+    i64 in 0..NAMES[256] import_lib;    // and its library identity (the canonical .ifahr path, interned)
 }

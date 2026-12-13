@@ -1,0 +1,5 @@
+// The interface of the geometry library: only the names it makes public. A program
+// that imports geometry sees exactly these; the library may define more, for itself.
+struct Shape { panic i64 w; panic i64 h; }
+
+ngc panic i64 area(read Shape s);

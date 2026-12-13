@@ -1,0 +1,7 @@
+// The geometry library, checked on its own against geometry.ifahr. area is public,
+// because the interface declares it; height is private, because it does not.
+struct Shape { panic i64 w; panic i64 h; }
+
+ngc panic i64 area(read Shape s) { ret s.w; }
+
+ngc panic i64 height(read Shape s) { ret s.h; }
