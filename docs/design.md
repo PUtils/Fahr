@@ -963,7 +963,7 @@ panic i64 y = add(1);           // 6
 - **`map<K,V>`** is a built-in hash map.
 - **`hash(x, method)`** hashes any value.
 
-The shape of a list, with its names still to confirm:
+The shape of a list, whose names are under [what was left](#lists-and-maps), below:
 
 ```
 list<i64> xs = [3, 1, 2];
