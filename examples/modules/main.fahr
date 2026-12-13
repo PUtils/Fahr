@@ -1,0 +1,5 @@
+// A program that uses the geometry library through its interface, naming area and
+// Shape in the import so it can call the one and write the other.
+import geometry { area, Shape };
+
+ngc panic i64 use(read Shape s) { ret area(s); }

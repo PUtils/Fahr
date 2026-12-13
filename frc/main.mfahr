@@ -72,6 +72,7 @@ i64 main() {
     u8 command = read_input();
     asked = command;
     believe = command == 'p';
+    take_preamble();
     if (not failed and command != 'o') { read_options(); }
     if (not failed) { read_tokens(); }
     if (not failed) {
@@ -95,10 +96,19 @@ i64 main() {
             mute = false;
         }
         if (command == 't' and errors == 0) { dump(root); }
+        if (command == 'i' and errors == 0 and is_rule(root, R_PROGRAM)) { write_imports(root); }
+        if (command == 's' and not failed and is_rule(root, R_INTERFACE)) {
+            make_types();
+            register_interface(root);
+            if (errors == 0) { write_sigs(); }
+        }
         if ((command == 'c' or command == 'h' or command == 'a' or command == 'p') and not failed) {
             make_types();
             if (is_rule(root, R_PROGRAM)) {
-                check_program(root);
+                if (sig_len > 0) { read_sigs('i'); }
+                if (not failed) { bind_imports(root); }
+                if (not failed) { check_program(root); }
+                if (not failed and sig_len > 0) { read_sigs('e'); }
                 if (not failed) { prove_program(); }
             }
             if (command == 'h' and errors == 0) { hol_program(); }

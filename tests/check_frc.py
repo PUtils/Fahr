@@ -20,7 +20,7 @@ ROOT = grammar.ROOT
 sys.path.insert(0, os.path.join(ROOT, "frc"))
 MFC = os.environ.get("MFC", os.path.join(ROOT, "..", "microFahr", "build", "mfc"))
 FRC = os.path.join(ROOT, "build", "frc")
-FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "code", "main"]
+FILES = ["tables", "store", "text", "tokens", "parse", "types", "config", "exprs", "stmts", "hol", "prove", "vows", "follow", "proofs", "emit", "circle", "gen", "code", "modules", "main"]
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
@@ -41,6 +41,67 @@ def errors_in(out):
 def run(command, name, src):
     r = subprocess.run([FRC], input=f"{command}\n{name}\n".encode() + src.encode(), capture_output=True, timeout=300)
     return r.returncode, r.stdout.decode(errors="replace")
+
+
+# Separate compilation. `frc sigs` turns an .ifahr into a signature table; the launcher feeds those tables to a check
+# as a preamble (tag "import" for a module a program uses, "expect" for the .ifahr a library is checked against). Here
+# the tests build that preamble themselves, the way the launcher will.
+def sig_table(ifahr_src):
+    status, out = run("sigs", "m.ifahr", ifahr_src)
+    return (out, "") if status == 0 else (None, out)
+
+
+def run_modules(main_src, sections):
+    """sections: list of (tag, module, libid, ifahr_src). Returns (status, output) of `frc check` on main_src with the
+    signature tables fed as a preamble."""
+    pre = ""
+    for tag, module, libid, ifahr in sections:
+        table, err = sig_table(ifahr)
+        if table is None:
+            return 99, f"sigs of {module} failed: {err}"
+        pre += f"\x1e sigs {tag} {module} {libid}\n{table}"
+    pre += "\x1e body\n"
+    r = subprocess.run([FRC], input=f"check\nmain.fahr\n{pre}{main_src}".encode(), capture_output=True, timeout=300)
+    return r.returncode, r.stdout.decode(errors="replace")
+
+
+# A library interface used across the module tests: a struct and a function over it, and a second one-function library.
+GEOM = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
+LIB = "ngc panic i64 twice(panic i64 x);\n"
+
+# (name, main source, sections, part of the message, or "" when it should check clean)
+MODULES = [
+    ("brace import of a struct and a function",
+     "import geometry { area, Shape };\nngc panic i64 use(read Shape s) { ret area(s); }\n",
+     [("import", "geometry", "geo", GEOM)], ""),
+    ("a public name used qualified",
+     "import geometry;\nngc panic i64 w(read geometry.Shape s) { ret 0; }\n",
+     [("import", "geometry", "geo", GEOM)], ""),
+    ("calling an imported function",
+     "import lib { twice };\nngc panic i64 u(panic i64 x) { ret twice(x); }\n",
+     [("import", "lib", "lib1", LIB)], ""),
+    ("the same library imported twice under the same name",
+     "import geometry;\nimport geometry;\nngc void f() { }\n",
+     [("import", "geometry", "geo", GEOM)], "already imported"),
+    ("the same library imported twice under two names",
+     "import geometry;\nimport geo2;\nngc void f() { }\n",
+     [("import", "geometry", "geo", GEOM), ("import", "geo2", "geo", GEOM)], "already imported"),
+    ("a module that was not found",
+     "import nope;\nngc void f() { }\n",
+     [], "cannot find a module named nope"),
+    ("a name the module does not make public",
+     "import geometry { helper };\nngc void f() { }\n",
+     [("import", "geometry", "geo", GEOM)], "does not make helper public"),
+    ("a library that matches its interface",
+     "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s) { ret s.w; }\n",
+     [("expect", "geometry", "geo", GEOM)], ""),
+    ("a library missing a declared function",
+     "struct Shape { panic i64 w; panic i64 h; }\n",
+     [("expect", "geometry", "geo", GEOM)], "does not define the function area"),
+    ("a library whose function does not match its interface",
+     "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(edit Shape s) { ret s.w; }\n",
+     [("expect", "geometry", "geo", GEOM)], "a parameter differs"),
+]
 
 
 # Each is a value, or is not, and the two parsers have to agree on which.
@@ -284,6 +345,17 @@ def main():
         status, out = run("read", "a.fahr", code + "\n")
         if status != 1 or part not in out or not out.startswith("a.fahr:") or out.count("\n") != 1:
             bad.append(f"{code!r}: should say {part!r}, and gives {status} and {out!r}")
+    for name, main_src, sections, part in MODULES:
+        status, out = run_modules(main_src, sections)
+        if status != int(part != "") or part not in errors_in(out):
+            bad.append(f"module test {name!r}: should {'say ' + repr(part) if part else 'check clean'}, and gives {status} and {out!r}")
+    # The launcher itself, resolving real .ifahr files on disk: the example project has a library, its interface, and a
+    # program that imports it, and must come out clean through `frc check FOLDER`.
+    proj = os.path.join(ROOT, "examples", "modules")
+    r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "check", proj], capture_output=True, timeout=300)
+    proj_out = r.stdout.decode(errors="replace")
+    if r.returncode != 0 or errors_in(proj_out):
+        bad.append(f"the examples/modules project: should check clean, and gives {r.returncode} and {proj_out!r}")
     for k, (name, kind, code) in enumerate(cases):
         marked = kind.endswith("-refused")
         kind = kind.removesuffix("-refused")
@@ -306,7 +378,7 @@ def main():
             bad.append(f"{where}: part {d} of the tree differs: frc has {a[d - 3:d + 3]}, and the grammar {b[d - 3:d + 3]}")
     if bad:
         sys.exit("\n".join(bad[:10] + [f"{len(bad)} of {len(cases)} are wrong"]))
-    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, and {len(OPTIONS) + len(CASES)} of fahr.config and recursion")
+    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, {len(OPTIONS) + len(CASES)} of fahr.config and recursion, and {len(MODULES)} of separate compilation, with the example project linked on disk")
 
 
 if __name__ == "__main__":

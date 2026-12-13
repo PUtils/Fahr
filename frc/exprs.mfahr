@@ -954,6 +954,25 @@ i64 in 0..TYPES read_base(i64 in 0..NODES n) {
         }
         ret 0;
     }
+    if (is_rule(n, R_NAMED_TYPE)) {
+        // A qualified type name, written module.Struct, has a dot. A generic
+        // such as list<bool> is also R_NAMED_TYPE but has no dot: leave it to
+        // the not_yet below, as before separate compilation.
+        bool dotted = false;
+        i64 in 0..NODES c = node_child[n];
+        for (i64 i = 0; i < NODES; i++) {
+            if (c == 0) { break; }
+            if (sort_of(c) == K_DOT) { dotted = true; break; }
+            c = node_next[c];
+        }
+        if (dotted) {
+            i64 in 0..NAMES q = dotted_name(n);
+            i64 in 0..SYMS s = name_sym[q];
+            if (s != 0 and sym_kind[s] == S_STRUCT) { ret make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, s); }
+            complain(n, "this type is not declared above here");
+            ret 0;
+        }
+    }
     if (not is_rule(n, R_BASE_TYPE)) {
         not_yet(n, "only integers, bool, structs and arrays");
         ret 0;

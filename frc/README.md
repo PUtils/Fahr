@@ -247,6 +247,23 @@ Anything else is refused with "frc cannot compile this yet".
 | [`proofs.mfahr`](proofs.mfahr) | Prints functions with their contracts, for `frc prove` |
 | [`hol.mfahr`](hol.mfahr) | Prints the program in the form of [the definition](../hol/fahrScript.sml), with what each comparison, index and cast works in |
 
+## Separate compilation
+
+A library is one or more `.fahr` files with a `.ifahr` next to each, its **interface**: the names it makes public, written as declarations with no body — `struct Shape { panic i64 w; panic i64 h; }` and `ngc panic i64 area(read Shape s);`. The library is checked and proved on its own, and a program that uses it needs only the interface. [`examples/modules`](../examples/modules) is a library, its interface, and a program that imports it.
+
+- **A program imports a module.** `import geometry { area, Shape };` brings those names into scope; `import geometry;` lets them be named `geometry.area` and `geometry.Shape`. The program sees only the names the interface declares — nothing else the library defines.
+- **A library conforms to its interface.** Every name the interface declares must be defined in the library, with the same type; a function's parameters, their ways of being passed and its result all have to match. A name the library defines but the interface leaves out is private to it.
+- **Each name is public only where it is declared public.** A `@LABEL` is local unless the interface declares it.
+- **A library has one identity,** the real path of its `.ifahr`. So the same library imported twice, under any names, is refused, and the order of imports never matters.
+
+frc itself reads one source and writes to standard output, with no files of its own, so the launcher does the linking. `frc sigs` turns a `.ifahr` into a compact table of its signatures; `frc imports` lists the modules a file imports. For a check, the launcher finds each imported module's `.ifahr` under the project folder (a dot in the name is a folder), turns it and any sibling `.ifahr` into tables, and gives them to frc ahead of the source, each tagged as a module the file uses or as the interface the file is checked against. An imported function is trusted at its declared signature; final code is still written for the whole program at once.
+
+Not yet: calling a qualified name as `geometry.area(s)` (import the name in braces to call it), importing a `@LABEL`, a module name of more than one segment at a use site, and naming library folders with `modules` in `fahr.config`.
+
+| File | What it does |
+|---|---|
+| [`modules.mfahr`](modules.mfahr) | Interfaces and imports: the `sigs` and `imports` commands, reading the signature tables the launcher feeds in, binding imported names, and checking a library against its interface |
+
 ## The code it writes
 
 The registers, the calls and the way a program is packed are [`mfc`'s](https://github.com/PUtils/microFahr), so a Fahr program runs on the same runner.
@@ -277,7 +294,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, and 78 about `fahr.config` and recursion.
+mistakes have a message of their own, and each is checked too, as are 97 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 78 about `fahr.config` and recursion, and 10 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.

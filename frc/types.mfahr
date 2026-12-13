@@ -35,6 +35,37 @@ i64 in 0..NAMES name_at_node(i64 in 0..NODES n) {
     ret tok_name[node_tok[n]];
 }
 
+// The dotted name a node spells, as module.member: a bare NAME token gives its own name, and a node such as an
+// R_MODULE or R_NAMED_TYPE gives the names of its parts joined by the dots between them. Interned as one name.
+i64 in 0..NAMES dotted_name(i64 in 0..NODES n) {
+    if (node_rule[n] == 0) { ret name_at_node(n); }
+    qual_len = 0;
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (sort_of(k) == K_DOT) {
+            if (qual_len < 1024) {
+                qual_buf[qual_len] = '.';
+                qual_len = qual_len + 1;
+            }
+        } else {
+            i64 in 0..NAMES nm = name_at_node(k);
+            i64 in 0..POOL from = name_at[nm];
+            i64 in 0..POOL c = name_len[nm];
+            for (i64 j = 0; j < POOL; j++) {
+                if (j >= c or qual_len >= 1024) { break; }
+                i64 p = from + j;
+                if (p < POOL) {
+                    qual_buf[qual_len] = pool[p];
+                    qual_len = qual_len + 1;
+                }
+            }
+        }
+        k = node_next[k];
+    }
+    ret name_of(qual_buf, 0, qual_len);
+}
+
 // Starts a message about part n. It is false if something was already wrong.
 bool wrong(i64 in 0..NODES n) {
     if (trying) {

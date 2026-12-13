@@ -683,6 +683,8 @@ void prove_program() {
     for (i64 i = 1; i < SYMS; i++) {
         if (i > called or failed) { ret; }
         i64 in 0..SYMS s = called_first[i];
+        // An imported function was proved when its library was compiled, against the .ifahr; trust it here.
+        if (sym_imported[s]) { continue; }
         // A function with an error is taken to do what its contracts say, for those that call it.
         if (sym_broken[s]) {
             sym_shown[s] = true;

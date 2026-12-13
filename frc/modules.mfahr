@@ -1,0 +1,682 @@
+// Separate compilation: reading an .ifahr into a signature table, bringing a module's signatures in from such a
+// table, and checking that a .fahr matches the .ifahr it is paired with.
+//
+// frc stays a pure filter with no file access. The launcher resolves each import to its .ifahr along fahr.config's
+// module folders, runs `frc sigs name.ifahr` to turn it into the line-oriented signature table below, and feeds those
+// tables back to the check of a program (tag "import") or of a library (tag "expect") as a preamble before the source.
+//
+// A signature table has one record per public name, fields separated by single spaces:
+//   struct NAME CLEAR RANGED NFIELDS [FIELDNAME TYPE]...
+//   fn NAME RECURSIVE UNBOUND NPARAMS RETTYPE [PASS PARAMNAME TYPE]...
+//   host NAME CAP NPARAMS RETTYPE [PASS PARAMNAME TYPE]...
+// CLEAR/RANGED/RECURSIVE/UNBOUND are 0 or 1; PASS is 0 copy, 1 read, 2 edit. A TYPE is written in prefix form, so it
+// is self-delimiting:
+//   b bool | v void | t text | i WIDTH MODE RANGED [FROM TO] | a OPEN LEN ELEM | s STRUCTNAME
+
+// ---- Listing a program's imports (the `imports` command, for the launcher) ----
+
+// Prints the module each import names, one per line, so the launcher can resolve each to its .ifahr.
+void write_imports(i64 in 0..NODES root) {
+    i64 in 0..NODES n = node_child[root];
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0) { break; }
+        if (is_rule(n, R_IMPORT)) {
+            say_name(dotted_name(node_next[node_child[n]]));
+            put('\n');
+        }
+        n = node_next[n];
+    }
+}
+
+// ---- Emitting a signature table (the `sigs` command) ----
+
+// A type in prefix form. Arrays nest through ty_elem, so the array prefixes come off in a loop, then the base.
+void say_type_sig(i64 in 0..TYPES t0) {
+    i64 in 0..TYPES t = t0;
+    for (i64 depth = 0; depth < TYPES; depth++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        say("a ");
+        if (ty_open[t]) {
+            say("1 0 ");
+        } else {
+            say("0 ");
+            say_value(ty_len[t]);
+            put(' ');
+        }
+        t = ty_elem[t];
+    }
+    u8 f = ty_form[t];
+    if (f == F_BOOL) {
+        put('b');
+    } else if (f == F_VOID) {
+        put('v');
+    } else if (f == F_TEXT) {
+        put('t');
+    } else if (f == F_INT) {
+        say("i ");
+        say_value(ty_int[t]);
+        put(' ');
+        say_value(ty_mode[t]);
+        if (ty_ranged[t]) {
+            say(" 1 ");
+            say_value(ty_from[t]);
+            put(' ');
+            say_value(ty_to[t]);
+        } else {
+            say(" 0");
+        }
+    } else if (f == F_STRUCT) {
+        say("s ");
+        say_name(sym_name[ty_struct[t]]);
+    } else {
+        say("?");
+    }
+}
+
+void say_flag(bool b) {
+    if (b) { put('1'); } else { put('0'); }
+}
+
+void say_parts_sig(i64 in 0..SYMS s) {
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        put(' ');
+        say_value(part_pass[p] as i64);
+        put(' ');
+        say_name(part_name[p]);
+        put(' ');
+        say_type_sig(part_type[p]);
+    }
+}
+
+// Every symbol registered from an .ifahr is public, so each becomes a record.
+void write_sigs() {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        u8 kind = sym_kind[s];
+        if (kind == S_STRUCT) {
+            say("struct ");
+            say_name(sym_name[s]);
+            put(' ');
+            say_flag(sym_clear[s]);
+            put(' ');
+            say_flag(sym_ranged[s]);
+            put(' ');
+            say_value(sym_count[s]);
+            for (i64 p = sym_first[s]; p < PARTS; p++) {
+                if (p - sym_first[s] >= sym_count[s]) { break; }
+                put(' ');
+                say_name(part_name[p]);
+                put(' ');
+                say_type_sig(part_type[p]);
+            }
+            put('\n');
+        } else if (kind == S_FUNCTION) {
+            say("fn ");
+            say_name(sym_name[s]);
+            put(' ');
+            say_flag(sym_recursive[s]);
+            put(' ');
+            say_flag(sym_unbound[s]);
+            put(' ');
+            say_value(sym_count[s]);
+            put(' ');
+            say_type_sig(sym_type[s]);
+            say_parts_sig(s);
+            put('\n');
+        } else if (kind == S_HOST) {
+            say("host ");
+            say_name(sym_name[s]);
+            put(' ');
+            say_value(node_value[sym_node[s]]);
+            put(' ');
+            say_value(sym_count[s]);
+            put(' ');
+            say_type_sig(sym_type[s]);
+            say_parts_sig(s);
+            put('\n');
+        }
+    }
+}
+
+// ---- Registering an .ifahr's items (reused by the `sigs` command and by a library's conformance check) ----
+
+void register_interface(i64 in 0..NODES root) {
+    in_interface = true;
+    i64 in 0..NODES n = node_child[root];
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0 or failed) { break; }
+        if (node_rule[n] == 0) {
+            // a token between items, such as the ; after a header
+        } else if (is_rule(n, R_IMPORT)) {
+            // an .ifahr may import other modules; its own public names are what its table carries, so skip here
+        } else if (is_rule(n, R_STRUCT)) {
+            read_struct(n);
+        } else if (is_rule(n, R_HOST)) {
+            read_host(n);
+        } else if (is_rule(n, R_HEADER)) {
+            read_header_body(n, n);
+        } else {
+            not_yet(n, "only structs, hosts and functions in an .ifahr so far");
+        }
+        if (failed and not set_aside(n)) { ret; }
+        n = node_next[n];
+    }
+    in_interface = false;
+}
+
+// ---- Reading a signature table back in ----
+
+// The next non-space byte at or after the cursor, leaving it on that byte; 0 at a newline or the table's end.
+u8 sig_look() {
+    for (i64 i = 0; i < 65537; i++) {
+        if (sig_at >= sig_len or sig_at >= 65536) { ret 0; }
+        u8 c = sig_src[sig_at];
+        if (c == '\n') { ret 0; }
+        if (c != ' ') { ret c; }
+        sig_at = sig_at + 1;
+    }
+    ret 0;
+}
+
+// Interns the next space- or newline-delimited token; 0 when the line has no more.
+i64 in 0..NAMES sig_token() {
+    if (sig_look() == 0) { ret 0; }
+    i64 in 0..65537 start = sig_at;
+    for (i64 i = 0; i < 65537; i++) {
+        if (sig_at >= sig_len or sig_at >= 65536) { break; }
+        u8 c = sig_src[sig_at];
+        if (c == ' ' or c == '\n') { break; }
+        sig_at = sig_at + 1;
+    }
+    i64 in 0..65537 count = 0;
+    i64 d = sig_at - start;
+    if (d in 0..65537) { count = d; }
+    ret name_of(sig_src, start, count);
+}
+
+// The next integer token, as read_number reads a source literal.
+i64 in LOW..HIGH sig_int() {
+    sig_look();
+    bool neg = false;
+    if (sig_at < sig_len and sig_at < 65536 and sig_src[sig_at] == '-') {
+        neg = true;
+        sig_at = sig_at + 1;
+    }
+    modulo u64 v = 0;
+    for (i64 i = 0; i < 65537; i++) {
+        if (sig_at >= sig_len or sig_at >= 65536) { break; }
+        u8 c = sig_src[sig_at];
+        if (c < '0' or c > '9') { break; }
+        v = v * 10 + digit_value(c) as u64;
+        if (sig_at < 65536) { sig_at = sig_at + 1; }
+    }
+    i64 w = v as i64 else { ret 0; };
+    if (w in LOW..HIGH) {
+        if (neg and w > LOW) { ret 0 - w; }
+        if (neg) { ret 0; }
+        ret w;
+    }
+    ret 0;
+}
+
+// Advances the cursor past the end of the current line.
+void sig_line_end() {
+    for (i64 i = 0; i < 65537; i++) {
+        if (sig_at >= sig_len or sig_at >= 65536) { ret; }
+        u8 c = sig_src[sig_at];
+        sig_at = sig_at + 1;
+        if (c == '\n') { ret; }
+    }
+}
+
+// A type in prefix form. Arrays are collected in a small stack, then wrapped round the base.
+i64 in 0..TYPES read_type_sig() {
+    bool[16] arr_open = 0;
+    i64 in LOW..HIGH[16] arr_len = 0;
+    i64 in 0..17 depth = 0;
+    for (i64 k = 0; k < 16; k++) {
+        if (sig_look() != 'a') { break; }
+        sig_token();
+        i64 open = sig_int();
+        i64 alen = sig_int();
+        if (depth < 16) {
+            arr_open[depth] = open == 1;
+            arr_len[depth] = alen;
+            depth = depth + 1;
+        }
+    }
+    u8 h = sig_look();
+    i64 in 0..TYPES t = 0;
+    if (h == 'b') {
+        sig_token();
+        t = plain_type(F_BOOL);
+    } else if (h == 'v') {
+        sig_token();
+        t = plain_type(F_VOID);
+    } else if (h == 't') {
+        sig_token();
+        t = plain_type(F_TEXT);
+    } else if (h == 'i') {
+        sig_token();
+        i64 width = sig_int();
+        i64 mode = sig_int();
+        i64 ranged = sig_int();
+        i64 in LOW..HIGH from = 0;
+        i64 in LOW..HIGH to = 0;
+        if (ranged == 1) {
+            from = sig_int();
+            to = sig_int();
+        }
+        if (width in 0..8 and mode in 0..7) {
+            if (ranged == 1) {
+                t = make_type(F_INT, width, mode, true, from, to, 0, 0, false, 0);
+            } else {
+                t = int_type(width, mode);
+            }
+        }
+    } else if (h == 's') {
+        sig_token();
+        i64 in 0..NAMES name = sig_token();
+        i64 in 0..SYMS st = name_sym[name];
+        t = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, st);
+    } else {
+        sig_token();
+    }
+    for (i64 d = 15; d >= 0; d--) {
+        if (d < depth and t != 0) {
+            i64 count = arr_len[d];
+            if (count in 0..LONG) { t = array_type(t, count, arr_open[d]); }
+        }
+    }
+    ret t;
+}
+
+// A symbol from a signature table, with no defining node.
+i64 in 0..SYMS declare_sig(i64 in 0..NAMES name, u8 what, i64 in 0..TYPES type) {
+    if (syms >= SYMS - 1) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS s = syms;
+    sym_kind[s] = what;
+    sym_name[s] = name;
+    sym_type[s] = type;
+    sym_node[s] = 0;
+    sym_pass[s] = P_COPY;
+    ret s;
+}
+
+void add_part_sig(i64 in 0..SYMS s, i64 in 0..NAMES name, i64 in 0..TYPES type, u8 pass) {
+    i64 in 0..PARTS count = sym_count[s];
+    if (parts >= PARTS - 1 or count >= PARTS - 1) {
+        too_big("too many parameters and fields");
+        ret;
+    }
+    part_name[parts] = name;
+    part_type[parts] = type;
+    part_pass[parts] = pass;
+    parts = parts + 1;
+    sym_count[s] = count + 1;
+}
+
+// One record of a signature table. For an import, it becomes a symbol of the module; for an expect it is compared
+// against the unit's own symbol of the same name (conformance). `module` is the section's module name, `tag` its kind.
+void read_record(u8 tag, i64 in 0..NAMES module) {
+    i64 in 0..NAMES head = sig_token();
+    i64 in 0..NAMES name = sig_token();
+    i64 in 0..NAMES nm_struct = name_of("struct", 0, 6);
+    i64 in 0..NAMES nm_fn = name_of("fn", 0, 2);
+    i64 in 0..NAMES nm_host = name_of("host", 0, 4);
+    if (tag == 'e') {
+        check_expected(head, name, nm_struct, nm_fn, nm_host);
+        ret;
+    }
+    if (head == nm_struct) {
+        i64 clear = sig_int();
+        i64 ranged = sig_int();
+        i64 nf = sig_int();
+        i64 in 0..SYMS s = declare_sig(name, S_STRUCT, 0);
+        if (s == 0) { ret; }
+        sym_first[s] = parts;
+        sym_count[s] = 0;
+        sym_clear[s] = clear == 1;
+        sym_ranged[s] = ranged == 1;
+        sym_module[s] = module;
+        sym_imported[s] = true;
+        name_sym[name] = s;
+        for (i64 f = 0; f < PARTS; f++) {
+            if (f >= nf) { break; }
+            i64 in 0..NAMES fname = sig_token();
+            i64 in 0..TYPES ft = read_type_sig();
+            add_part_sig(s, fname, ft, P_COPY);
+        }
+    } else if (head == nm_fn or head == nm_host) {
+        i64 a = sig_int();
+        i64 b = sig_int();
+        i64 np = sig_int();
+        i64 in 0..TYPES ret_type = read_type_sig();
+        u8 kind = S_FUNCTION;
+        if (head == nm_host) { kind = S_HOST; }
+        i64 in 0..SYMS s = declare_sig(name, kind, ret_type);
+        if (s == 0) { ret; }
+        sym_first[s] = parts;
+        sym_count[s] = 0;
+        sym_module[s] = module;
+        sym_imported[s] = true;
+        sym_proved[s] = true;               // the library proved itself against this .ifahr; a consumer trusts it
+        if (head == nm_fn) {
+            sym_recursive[s] = a == 1;
+            sym_unbound[s] = b == 1;
+        }
+        name_sym[name] = s;
+        for (i64 p = 0; p < PARTS; p++) {
+            if (p >= np) { break; }
+            i64 pass = sig_int();
+            i64 in 0..NAMES pname = sig_token();
+            i64 in 0..TYPES pt = read_type_sig();
+            u8 pp = P_COPY;
+            if (pass == 1) { pp = P_READ; }
+            if (pass == 2) { pp = P_EDIT; }
+            add_part_sig(s, pname, pt, pp);
+        }
+        name_sym[name] = 0;
+    }
+}
+
+// Reads one tag's sections from the preamble, leaving the cursor at the end. The others are skipped.
+void read_sigs(u8 only_tag) {
+    sig_at = 0;
+    i64 in 0..NAMES module = 0;
+    u8 tag = 0;
+    i64 in 0..NAMES nm_import = name_of("import", 0, 6);
+    for (i64 line = 0; line < 65537; line++) {
+        if (sig_at >= sig_len) { break; }
+        if (sig_look() == 0 and (sig_at >= sig_len or sig_at >= 65536 or sig_src[sig_at] != 30)) {
+            sig_line_end();
+        } else if (sig_at < 65536 and sig_src[sig_at] == 30) {
+            sig_at = sig_at + 1;
+            sig_token();                    // "sigs"
+            i64 in 0..NAMES tagword = sig_token();
+            module = sig_token();
+            i64 in 0..NAMES libid = sig_token();
+            if (tagword == nm_import) { tag = 'i'; } else { tag = 'e'; }
+            if (tag == 'i' and only_tag == 'i' and imports < 255) {
+                import_name[imports] = module;
+                import_lib[imports] = libid;
+                imports = imports + 1;
+            }
+            sig_line_end();
+        } else {
+            if (tag == only_tag) {
+                read_record(tag, module);
+            }
+            sig_line_end();
+        }
+    }
+}
+
+// ---- The preamble, split off the front of the source ----
+
+bool is_body_marker(i64 in 0..SRC1 at) {
+    if (at + 6 > len) { ret false; }
+    ret byte(at) == 30 and byte(at + 1) == ' ' and byte(at + 2) == 'b' and byte(at + 3) == 'o' and byte(at + 4) == 'd' and byte(at + 5) == 'y';
+}
+
+// If the source begins with a signature-table preamble (its first byte is 0x1E), that preamble, up to a line
+// "\x1e body", is moved out to sig_src and the body proper is shifted to the front of src.
+void take_preamble() {
+    if (len < 1 or src[0] != 30) { ret; }
+    i64 in 0..SRC1 marker = 0;
+    bool found = false;
+    bool at_start = true;
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= len) { break; }
+        if (at_start and is_body_marker(i)) {
+            marker = i;
+            found = true;
+            break;
+        }
+        at_start = src[i] == '\n';
+    }
+    if (not found) { ret; }
+    sig_len = 0;
+    for (i64 i = 0; i < 65536; i++) {
+        if (i >= marker) { break; }
+        sig_src[i] = src[i];
+        sig_len = i + 1;
+    }
+    i64 in 0..SRC1 body = len;
+    for (i64 i = 0; i < SRC; i++) {
+        i64 p = marker + i;
+        if (p >= len or p >= SRC) { break; }
+        if (src[p] == '\n') {
+            if (p + 1 < SRC1) { body = p + 1; }
+            break;
+        }
+    }
+    i64 in 0..SRC1 nlen = 0;
+    for (i64 i = 0; i < SRC; i++) {
+        i64 p = body + i;
+        if (p >= len or p >= SRC) { break; }
+        src[i] = src[p];
+        nlen = i + 1;
+    }
+    len = nlen;
+}
+
+// ---- Binding a program's imports to the modules that were loaded ----
+
+void qual_add_name(i64 in 0..NAMES name) {
+    i64 in 0..POOL from = name_at[name];
+    i64 in 0..POOL n = name_len[name];
+    for (i64 i = 0; i < POOL; i++) {
+        if (i >= n or qual_len >= 1024) { break; }
+        i64 p = from + i;
+        if (p < POOL) {
+            qual_buf[qual_len] = pool[p];
+            qual_len = qual_len + 1;
+        }
+    }
+}
+
+// Interns the qualified name module.local.
+i64 in 0..NAMES qualify(i64 in 0..NAMES module, i64 in 0..NAMES local) {
+    qual_len = 0;
+    qual_add_name(module);
+    if (qual_len < 1024) {
+        qual_buf[qual_len] = '.';
+        qual_len = qual_len + 1;
+    }
+    qual_add_name(local);
+    ret name_of(qual_buf, 0, qual_len);
+}
+
+// The library identity recorded for a module when its section was read, or 0 if the module was not provided.
+i64 in 0..NAMES lib_of(i64 in 0..NAMES module) {
+    for (i64 i = 0; i < 256; i++) {
+        if (i >= imports) { break; }
+        if (import_name[i] == module) { ret import_lib[i]; }
+    }
+    ret 0;
+}
+
+// Binds every public name of `module` under the qualified prefix `prefix` (module, or its `as` alias).
+void bind_qualified(i64 in 0..NAMES module, i64 in 0..NAMES prefix) {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sym_imported[s] and sym_module[s] == module) {
+            name_sym[qualify(prefix, sym_name[s])] = s;
+        }
+    }
+}
+
+// Binds one name brought in by a brace list, or complains if the module does not make it public, or it clashes.
+void bind_one(i64 in 0..NODES at, i64 in 0..NAMES module, i64 in 0..NAMES local) {
+    i64 in 0..SYMS found = 0;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sym_imported[s] and sym_module[s] == module and sym_name[s] == local) { found = s; }
+    }
+    if (found == 0) {
+        if (wrong(at)) {
+            say("this module does not make ");
+            say_name(local);
+            say(" public\n");
+        }
+        go_on();
+        ret;
+    }
+    if (name_sym[local] != 0) {
+        if (wrong(at)) {
+            say("this name is already taken: ");
+            say_name(local);
+            put('\n');
+        }
+        go_on();
+        ret;
+    }
+    name_sym[local] = found;
+}
+
+void bind_imports(i64 in 0..NODES root) {
+    // Clear the bare bindings read_record left so that each import decides, by its form, how its names are seen.
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sym_imported[s]) { name_sym[sym_name[s]] = 0; }
+    }
+    i64 in 0..NAMES[256] seen_lib = 0;
+    i64 in 0..257 seen = 0;
+    i64 in 0..NODES n = node_child[root];
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0) { break; }
+        if (is_rule(n, R_IMPORT)) {
+            i64 in 0..NODES k = node_child[n];
+            i64 in 0..NODES m = node_next[k];
+            i64 in 0..NAMES module = dotted_name(m);
+            i64 in 0..NAMES libid = lib_of(module);
+            if (libid == 0) {
+                if (wrong(m)) {
+                    say("cannot find a module named ");
+                    say_name(module);
+                    put('\n');
+                }
+                go_on();
+            } else {
+                bool twice = false;
+                for (i64 j = 0; j < 256; j++) {
+                    if (j >= seen) { break; }
+                    if (seen_lib[j] == libid) { twice = true; }
+                }
+                if (twice) {
+                    if (wrong(m)) {
+                        say("this library is already imported, so importing it again, even under another name, is not allowed\n");
+                    }
+                    go_on();
+                } else {
+                    if (seen < 256) {
+                        seen_lib[seen] = libid;
+                        seen = seen + 1;
+                    }
+                    i64 in 0..NODES after = node_next[m];
+                    if (sort_of(after) == K_AS) {
+                        bind_qualified(module, name_at_node(node_next[after]));
+                    } else if (sort_of(after) == K_LBRACE) {
+                        i64 in 0..NODES b = node_next[after];
+                        for (i64 j = 0; j < NODES; j++) {
+                            if (b == 0 or sort_of(b) == K_RBRACE) { break; }
+                            if (sort_of(b) == K_NAME or sort_of(b) == K_TYPENAME) {
+                                bind_one(b, module, name_at_node(b));
+                            } else if (is_rule(b, R_IMPORTED)) {
+                                bind_one(b, module, name_at_node(last_kid(b)));
+                            }
+                            b = node_next[b];
+                        }
+                    } else {
+                        bind_qualified(module, module);
+                    }
+                }
+            }
+        }
+        n = node_next[n];
+    }
+}
+
+// ---- Conformance: a .fahr against the .ifahr it is paired with ----
+
+void conform_missing(i64 in 0..NAMES name, read u8[] what) {
+    if (error_at(0)) {
+        say("this file does not define the ");
+        say(what);
+        put(' ');
+        say_name(name);
+        say(" that its interface declares\n");
+    }
+    go_on();
+}
+
+void conform_bad(i64 in 0..SYMS s, read u8[] what) {
+    if (wrong(sym_node[s])) {
+        say("this does not match the interface: ");
+        say(what);
+        put('\n');
+    }
+    go_on();
+}
+
+// Reads one expected record and checks the unit defines a matching symbol. Types are hash-consed, so equal types have
+// equal numbers, and a mismatch shows up as different numbers.
+void check_expected(i64 in 0..NAMES head, i64 in 0..NAMES name, i64 in 0..NAMES nm_struct, i64 in 0..NAMES nm_fn, i64 in 0..NAMES nm_host) {
+    i64 in 0..SYMS s = name_sym[name];
+    if (head == nm_struct) {
+        sig_int();
+        sig_int();
+        i64 np = sig_int();
+        bool bad = s == 0 or sym_kind[s] != S_STRUCT;
+        if (bad) { conform_missing(name, "struct"); }
+        bool count_ok = not bad and sym_count[s] == np;
+        i64 in 0..PARTS ai = 0;
+        if (not bad) { ai = sym_first[s]; }
+        for (i64 f = 0; f < PARTS; f++) {
+            if (f >= np) { break; }
+            i64 in 0..NAMES fname = sig_token();
+            i64 in 0..TYPES ft = read_type_sig();
+            if (count_ok and f < sym_count[s]) {
+                if (part_name[ai] != fname or part_type[ai] != ft) { conform_bad(s, "a field differs"); }
+                if (ai < PARTS - 1) { ai = ai + 1; }
+            }
+        }
+        if (not bad and not count_ok) { conform_bad(s, "the number of fields differs"); }
+    } else if (head == nm_fn or head == nm_host) {
+        sig_int();
+        sig_int();
+        i64 np = sig_int();
+        i64 in 0..TYPES rt = read_type_sig();
+        u8 want = S_FUNCTION;
+        if (head == nm_host) { want = S_HOST; }
+        bool bad = s == 0 or sym_kind[s] != want;
+        if (bad) {
+            if (head == nm_host) { conform_missing(name, "host"); } else { conform_missing(name, "function"); }
+        } else {
+            if (sym_type[s] != rt) { conform_bad(s, "what it gives differs"); }
+            if (sym_count[s] != np) { conform_bad(s, "the number of parameters differs"); }
+        }
+        bool count_ok = not bad and sym_count[s] == np;
+        i64 in 0..PARTS ai = 0;
+        if (not bad) { ai = sym_first[s]; }
+        for (i64 p = 0; p < PARTS; p++) {
+            if (p >= np) { break; }
+            i64 pass = sig_int();
+            i64 in 0..NAMES pname = sig_token();
+            i64 in 0..TYPES pt = read_type_sig();
+            u8 pp = P_COPY;
+            if (pass == 1) { pp = P_READ; }
+            if (pass == 2) { pp = P_EDIT; }
+            if (count_ok and p < sym_count[s]) {
+                if (part_type[ai] != pt or part_pass[ai] != pp) { conform_bad(s, "a parameter differs"); }
+                if (ai < PARTS - 1) { ai = ai + 1; }
+            }
+        }
+    }
+}

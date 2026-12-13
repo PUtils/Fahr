@@ -488,7 +488,7 @@ void write_functions() {
     for (i64 i = 0; i < 16; i++) { needs[i] = false; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= end or failed) { break; }
-        if (sym_kind[s] == S_FUNCTION) { write_function(s); }
+        if (sym_kind[s] == S_FUNCTION and not sym_imported[s]) { write_function(s); }
     }
 }
 
