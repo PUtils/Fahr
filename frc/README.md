@@ -20,12 +20,20 @@ frc/frc version                     # the versions of frc, nanoFahr and microFah
 frc/frc fix a.fahr                  # shows a change for the first error, or the choices. --write makes it, --pick N takes a choice, --all makes each fix in turn
 ```
 
-`frc build` takes microFahr's assembler and runner from `../microFahr/build`, or from where `MFAHR` says.
+**No variable is needed where Fahr, nanoFahr and microFahr are checked out side by side,** as `git clone` of each into one folder makes
+them: frc finds microFahr's assembler and runner in `../microFahr/build`, and nanoFahr in `../nanoFahr`, next to this repository, also
+through the link `install.sh` makes. Four variables override that, or add what is not part of the three:
+
+| Variable | What it says | Needed |
+|---|---|---|
+| `MFAHR` | where microFahr's `nfas` and `mfrun` are | only where microFahr is not next to Fahr |
+| `NANOFAHR` | where nanoFahr is, for `frc version` | only where nanoFahr is not next to Fahr |
+| `HOLDIR` | HOL4's folder | only for `frc prove` |
+| `CAKEMLDIR` | CakeML's folder | only for `frc version` to show it |
 
 **To run frc from anywhere,** `sh frc/install.sh` puts a link to this checkout's `frc/frc` in `~/.local/bin`, which needs no sudo, or in the
 folder it is given, as `sudo sh frc/install.sh /usr/local/bin` for every user. The link runs the checkout as it changes. The script says
-where the folder is not on `PATH`, and which of `MFAHR`, `NANOFAHR` (nanoFahr, for `frc version`), `HOLDIR` and `CAKEMLDIR` need setting
-in the shell's profile; microFahr and nanoFahr next to this repository need none.
+where the folder is not on `PATH`, and which of the variables above are not set where they would be needed.
 
 **Versions.** Fahr, nanoFahr and microFahr each have a `VERSION` file, and a tag `vVERSION` for each release. `frc version` shows the three,
 with the commits past each tag, the commit, and `-dirty` for changes not committed; nanoFahr's backends with their tier, from nanoFahr's
