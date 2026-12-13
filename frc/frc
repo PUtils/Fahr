@@ -10,6 +10,7 @@
 #   frc tree FILE             prints FILE's tree
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
 #   frc explain CODE          says what a message's code, as F0042, or a part of the message, is about
+#   frc update [--dry-run] [--no-build] [--only REPO]   brings Fahr, nanoFahr and microFahr up to date where that is safe, and builds what changed
 #   frc version [--short]     the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, and HOL4 and CakeML; frc --version is --short
 #   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
 #
@@ -26,7 +27,11 @@ while [ -L "$real" ]; do
 done
 here=$(dirname "$real")
 usage() { sed -n 's/^#   /usage: /p' "$real" >&2; exit 2; }
-case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; explain|version|--version) ;; *) usage ;; esac
+case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; explain|version|--version|update) ;; *) usage ;; esac
+if [ "$1" = update ]; then
+    shift
+    exec "$here/update.sh" "$here/.." "$@"
+fi
 if [ "$1" = version ] || [ "$1" = --version ]; then
     [ "$1" = --version ] && set -- version --short
     [ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = --short ]; } || usage

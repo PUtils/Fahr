@@ -44,6 +44,11 @@
 .Op Fl \-short
 .Nm
 .Fl \-version
+.Nm
+.Cm update
+.Op Fl \-dry-run
+.Op Fl \-no-build
+.Op Fl \-only Ar repo
 .Sh DESCRIPTION
 .Nm
 compiles the core of the Fahr language and says where each of a program's
@@ -167,6 +172,50 @@ or as
 only the first line, the version of
 .Nm .
 Colour follows the same rules as messages do.
+.It Cm update Oo Fl \-dry-run Oc Oo Fl \-no-build Oc Oo Fl \-only Ar repo Oc
+Bring Fahr, nanoFahr and microFahr up to date with their origin,
+and build again what that changed.
+Each is fetched, and moved on only by a fast-forward to its origin's
+default branch, only where it is on that branch, has no changes to
+tracked files, and has no commits of its own that origin lacks.
+Any other is left as it is, and its line says why:
+.Cm update
+never switches a branch, stashes, resets, rebases, merges or commits.
+.Pp
+microFahr's
+.Pa build/mfc ,
+.Pa build/mfrun
+and
+.Pa build/nfas
+are built again when microFahr or nanoFahr moved, as they carry
+nanoFahr inside them, and only where nanoFahr is clean on its default
+branch; inside the opam switch
+.Ic nanofahr-vst
+where CompCert's
+.Ic ccomp
+is not on
+.Ev PATH .
+.Pa build/frc
+is built again when Fahr or microFahr's mfc moved, or when it is not there.
+A build that fails keeps the old one.
+nanoFahr's own builds, HOL4 and CakeML are never touched.
+It ends with
+.Cm version .
+.Bl -tag -width "--only repo"
+.It Fl \-dry-run
+Fetch, and say what would be updated and built, changing nothing else.
+.It Fl \-no-build
+Update, and build nothing.
+.It Fl \-only Ar repo
+Update only
+.Ar repo ,
+one of
+.Ic Fahr ,
+.Ic nanoFahr
+and
+.Ic microFahr ,
+and build what it changed.
+.El
 .It Cm fix Ar file Oo Fl \-write Oc Oo Fl \-pick Ar n Oc Oo Fl \-all Oc
 Show a change that would fix
 .Ar file Ns 's

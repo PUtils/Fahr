@@ -1,0 +1,21 @@
+# frc's source files, in the order mfc takes them: tests/check_frc.py and frc update build frc from this list.
+tables.mfahr
+store.mfahr
+text.mfahr
+tokens.mfahr
+parse.mfahr
+types.mfahr
+config.mfahr
+exprs.mfahr
+stmts.mfahr
+hol.mfahr
+prove.mfahr
+vows.mfahr
+follow.mfahr
+proofs.mfahr
+emit.mfahr
+circle.mfahr
+gen.mfahr
+code.mfahr
+modules.mfahr
+main.mfahr
