@@ -2,8 +2,8 @@
 .\" Written in mdoc. Render with:  man ./frc/frc.1   or   mandoc frc/frc.1
 .\"
 .\" This page documents the command surface that is settled on main. The parts
-.\" that are still being finished are marked below with TODO(strings) and
-.\" TODO(import); fill them in when that work lands, not before.
+.\" that are still being finished are marked below with TODO(strings); fill
+.\" them in when that work lands, not before.
 .\"
 .Dd December 13, 2026
 .Dt FRC 1
@@ -139,6 +139,61 @@ first error, or, where there is a choice, the choices.
 See
 .Sx OPTIONS .
 .El
+.Ss Separate compilation
+A library is one or more
+.Pa .fahr
+files, each with a
+.Pa .ifahr
+interface beside it that declares the names the library makes public, as
+declarations with no body.
+A library is checked and proved on its own; a program that uses it needs only
+the interfaces.
+.Pp
+A program brings a module in with
+.Ic import :
+.Bl -tag -width "import M as N ;"
+.It Ic import Ar M Ns \&;
+The module's public names are reached as
+.Ar M Ns .name .
+.It Ic import Ar M Cm as Ar N Ns \&;
+The same, under the alias
+.Ar N .
+.It Ic import Ar M Cm { Ar a , b Cm } Ns \&;
+Brings
+.Ar a
+and
+.Ar b
+into scope directly.
+.El
+.Pp
+A program sees only the names an interface declares, and nothing else the
+library defines.
+A library has one identity, the real path of its
+.Pa .ifahr ,
+so importing the same library twice, under any names, is refused, and the order
+of imports never matters.
+When
+.Nm
+runs
+.Cm check , asm , build
+or
+.Cm prove
+on a file, the launcher finds each imported module's
+.Pa .ifahr
+under the project folder \(em a dot in a module name stands for a folder \(em
+and gives the interfaces to the compiler ahead of the source.
+An imported function is trusted at its declared signature, and final code is
+still written for the whole program at once.
+.Cm read , tree
+and
+.Cm hol
+do not resolve names, so they ignore imports.
+.Pp
+Calling a qualified name as
+.Ql M.f(x)
+is not compiled yet: import the name in braces to call it.
+.Pa examples/modules
+is a library, its interface and a program that imports it.
 .Ss A built program's arguments
 .\" TODO(strings): document args() and the entry point's command-line
 .\" parameters here once the strings/args work merges from pr1nted/strings.
@@ -331,6 +386,12 @@ The default is 300.
 .Bl -tag -width "FILE.proved"
 .It Pa *.fahr
 A Fahr source file.
+.It Pa *.ifahr
+A library's interface: the public names of the
+.Pa .fahr
+beside it, as declarations with no body.
+The launcher reads it when a program or library that imports or declares it is
+checked, assembled, built or proved.
 .It Pa FILE.proved
 What HOL4 has proved about
 .Pa FILE ,
@@ -346,12 +407,6 @@ The project's options.
 See
 .Sx fahr.config .
 .El
-.\" TODO(import): document the .ifahr file and separate compilation here once
-.\" the import work lands.
-.Pp
-Separate compilation, in which a file is compiled on its own and imported, is
-being built.
-The file it produces, and how it is read, will be documented here when it lands.
 .Sh EXIT STATUS
 .Bl -tag -width "0"
 .It 0
