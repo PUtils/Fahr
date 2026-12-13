@@ -16,10 +16,20 @@ frc/frc read examples/life.fahr     # only how it is written
 frc/frc tree examples/life.fahr     # its tree
 frc/frc hol examples/life.fahr      # the program as the definition in HOL4 has it
 frc/frc explain F0042               # what an error's code is about
+frc/frc version                     # the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, HOL4 and CakeML
 frc/frc fix a.fahr                  # shows a change for the first error, or the choices. --write makes it, --pick N takes a choice, --all makes each fix in turn
 ```
 
 `frc build` takes microFahr's assembler and runner from `../microFahr/build`, or from where `MFAHR` says.
+
+**To run frc from anywhere,** `sh frc/install.sh` puts a link to this checkout's `frc/frc` in `~/.local/bin`, which needs no sudo, or in the
+folder it is given, as `sudo sh frc/install.sh /usr/local/bin` for every user. The link runs the checkout as it changes. The script says
+where the folder is not on `PATH`, and which of `MFAHR`, `NANOFAHR` (nanoFahr, for `frc version`), `HOLDIR` and `CAKEMLDIR` need setting
+in the shell's profile; microFahr and nanoFahr next to this repository need none.
+
+**Versions.** Fahr, nanoFahr and microFahr each have a `VERSION` file, and a tag `vVERSION` for each release. `frc version` shows the three,
+with the commits past each tag, the commit, and `-dirty` for changes not committed; nanoFahr's backends with their tier, from nanoFahr's
+`backends.txt`, and whether each is built; its modules; and HOL4 and CakeML. `frc version --short`, or `frc --version`, is the first line.
 
 There is a man page, [`frc.1`](frc.1), for the commands, options, `fahr.config` and environment at a glance: `man ./frc/frc.1`.
 
@@ -317,6 +327,10 @@ the long form, `--concise`, `--pedantic`, `report` with its log, and `frc fix` w
 misspelled names and words, every error of a file and of a whole project at once, files with carriage returns or no last newline, and a file that cannot be written.
 Each entry of `reports.txt` has a program of its own that gets its message, and its long form has to name the entry's code; the few with none say why. It checks
 `--json`, colour and `frc explain` too.
+
+**Versions and the install.** [`check_version.py`](../tests/check_version.py) runs `frc version`, `--short` and `--version` against a
+made-up nanoFahr and microFahr, with their colours and what it says of what it cannot find, and `install.sh`, whose link has to run frc
+from another folder.
 
 **Errors do not stop frc.** [`fuzz_frc.py`](../tests/fuzz_frc.py) breaks the examples and the test programs at random, by a token taken out, put in twice, swapped
 with the next or by a character put in, 300 times, and frc has to end, with 0 or 1, and write only errors, warnings and notes at places in the file. A seed

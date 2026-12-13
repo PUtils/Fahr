@@ -10,15 +10,28 @@
 #   frc tree FILE             prints FILE's tree
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
 #   frc explain CODE          says what a message's code, as F0042, or a part of the message, is about
+#   frc version [--short]     the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, and HOL4 and CakeML; frc --version is --short
 #   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
 #
 # Each takes --json, which writes each error and warning as a JSON object on one line, for editors, --concise, which writes each on one line, --pedantic, which makes warnings errors, and --first, which keeps
 # only the first error that frc finds.
 # prove needs HOL4 in HOLDIR. What it proves is written to FILE.proved, and check and build use that as long as FILE is the same.
 # build uses microFahr's assembler and runner. MFAHR is where they are, and otherwise they are looked for in microFahr/build next to this repository.
-here=$(dirname "$0")
-usage() { sed -n 's/^#   /usage: /p' "$0" >&2; exit 2; }
-case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; explain) ;; *) usage ;; esac
+# version looks for nanoFahr in NANOFAHR, or next to this repository, and for CakeML in CAKEMLDIR.
+# Where frc's files are: next to this file, also where frc is a link to it, as frc/install.sh makes
+real=$0
+while [ -L "$real" ]; do
+    link=$(readlink "$real")
+    case $link in /*) real=$link ;; *) real=$(dirname "$real")/$link ;; esac
+done
+here=$(dirname "$real")
+usage() { sed -n 's/^#   /usage: /p' "$real" >&2; exit 2; }
+case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; explain|version|--version) ;; *) usage ;; esac
+if [ "$1" = version ] || [ "$1" = --version ]; then
+    [ "$1" = --version ] && set -- version --short
+    [ $# -eq 1 ] || { [ $# -eq 2 ] && [ "$2" = --short ]; } || usage
+    exec "$here/version.sh" "$here/.." "$2"
+fi
 if [ "$1" = explain ]; then
     [ $# -eq 2 ] || usage
     LC_ALL=C awk -f "$here/explain.awk" -v want="$2" "$here/reports.txt" || { echo "frc explain: no message has the code or the words $2" >&2; exit 2; }
