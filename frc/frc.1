@@ -1,0 +1,443 @@
+.\" frc(1) -- the Fahr compiler.
+.\" Written in mdoc. Render with:  man ./frc/frc.1   or   mandoc frc/frc.1
+.\"
+.\" This page documents the command surface that is settled on main. The parts
+.\" that are still being finished are marked below with TODO(strings) and
+.\" TODO(import); fill them in when that work lands, not before.
+.\"
+.Dd December 13, 2026
+.Dt FRC 1
+.Os Fahr
+.Sh NAME
+.Nm frc
+.Nd the Fahr compiler
+.Sh SYNOPSIS
+.Nm
+.Cm build
+.Ar file
+.Op Fl o Ar out
+.Op Ar report-flag ...
+.Nm
+.Cm prove
+.Ar file
+.Op Ar report-flag ...
+.Nm
+.Cm check
+.Op Ar file | Ar folder
+.Op Ar report-flag ...
+.Nm
+.Cm asm | read | tree | hol
+.Ar file
+.Op Ar report-flag ...
+.Nm
+.Cm fix
+.Ar file
+.Op Fl \-write
+.Op Fl \-pick Ar n
+.Op Fl \-all
+.Op Ar report-flag ...
+.Nm
+.Cm explain
+.Ar code
+.Sh DESCRIPTION
+.Nm
+compiles the core of the Fahr language and says where each of a program's
+mistakes is.
+It goes on after every error, so one run reports them all, each with where it
+is, why it is a mistake, and what can be done about it.
+.Pp
+.Nm
+is a small launcher.
+It runs the compiler built at
+.Pa build/frc ,
+which is made by
+.Ic python3 tests/check_frc.py ;
+without it,
+.Nm
+says so and stops.
+.Pp
+The first word is the command:
+.Bl -tag -width "explain code"
+.It Cm build Ar file Op Fl o Ar out
+Make a program from
+.Ar file .
+The program is written to
+.Ar out ,
+or, with no
+.Fl o ,
+to
+.Ar file
+without its
+.Pa .fahr
+suffix, in the current folder.
+Building needs microFahr's
+.Ic nfas
+and
+.Ic mfrun
+.Pq see Sx ENVIRONMENT .
+.It Cm prove Ar file
+Have HOL4 prove
+.Ar file Ns 's
+contracts, and that its functions never go wrong.
+What is proved is written to
+.Ar file Ns Pa .proved ,
+with a checksum of the file and of what
+.Pa fahr.config
+says about it;
+.Cm check
+and
+.Cm build
+use that proof as long as the checksum still matches.
+Proving needs HOL4
+.Pq see Sx ENVIRONMENT .
+.It Cm check Oo Ar file | Ar folder Oc
+Check names, types and proofs, and say nothing if they are right.
+With a
+.Ar file ,
+check that one file.
+With a
+.Ar folder ,
+or with nothing, check the whole project: every
+.Pa .fahr
+file under
+.Ar folder ,
+or under the nearest folder with a
+.Pa fahr.config
+from the current directory up, or else the current directory.
+Folders whose names begin with a dot, and
+.Pa build ,
+are left out.
+A
+.Pa fahr.config
+with an error is reported first and stops the check.
+.It Cm asm Ar file
+Print
+.Ar file
+as nanoFahr assembly.
+.It Cm read Ar file
+Check only how
+.Ar file
+is written, against the whole of Fahr's grammar.
+.It Cm tree Ar file
+Print
+.Ar file Ns 's
+parse tree.
+.It Cm hol Ar file
+Print
+.Ar file
+as the definition HOL4 has of it.
+.It Cm explain Ar code
+Say what a message is about.
+.Ar code
+is a message code, such as
+.Ic F0042 ,
+or a few words taken from a message.
+.It Cm fix Ar file Oo Fl \-write Oc Oo Fl \-pick Ar n Oc Oo Fl \-all Oc
+Show a change that would fix
+.Ar file Ns 's
+first error, or, where there is a choice, the choices.
+See
+.Sx OPTIONS .
+.El
+.Ss A built program's arguments
+.\" TODO(strings): document args() and the entry point's command-line
+.\" parameters here once the strings/args work merges from pr1nted/strings.
+A built program does not yet take arguments from the command line.
+That, together with the string, list, map and sorting surface it would use, is
+being finished and will be documented here when it lands.
+.Sh OPTIONS
+.Ss Report flags
+Every command takes these.
+They change only how errors and warnings are written, never what is found.
+.Bl -tag -width "--pedantic"
+.It Fl \-concise
+Write each error and warning on one line, as
+.Ql a.fahr:2:5: error: ... ,
+in place of the long form.
+.It Fl \-json
+Write each error and warning as one JSON object on its own line, for editors.
+.It Fl \-pedantic
+Treat warnings as errors for this run.
+.It Fl \-first
+Keep only the first error that
+.Nm
+finds, with its notes.
+.El
+.Ss build
+.Bl -tag -width "-o out"
+.It Fl o Ar out
+Write the built program to
+.Ar out .
+.El
+.Ss fix
+.Bl -tag -width "--pick n"
+.It Fl \-write
+Make the change, in place.
+With no other flag,
+.Cm fix
+only shows it.
+.It Fl \-pick Ar n
+Choose change
+.Ar n ,
+counting from 1, where a message offers several.
+.It Fl \-all
+Make each fix in turn.
+.El
+.Sh fahr.config
+.Nm
+reads the
+.Pa fahr.config
+in the file's folder, or in the nearest folder above it that has one.
+An option applies to the whole project with
+.Ic all ,
+or to named files with
+.Ic file { \&"a.fahr\&" \&"b.fahr\&" } .
+A project with no
+.Pa fahr.config ,
+or one that leaves an option out, gets the default.
+These are the options
+.Nm
+acts on:
+.Bl -tag -width "underentry"
+.It Ic recursion
+.Ic recursion disable ;
+is the default: the stack is sized when the program is built, so it cannot run
+out.
+.Ic recursion enable all ;
+allows it everywhere;
+.Ic recursion enable file { ... } ;
+allows it only for the functions marked
+.Ic recursive
+in those files.
+.It Ic cbit
+Off by default:
+.Ql &
+and
+.Ql \&|
+are logical,
+.Ql &&
+and
+.Ql \&|\&|
+bitwise, as in microFahr.
+.Ic cbit all ;
+gives them C's meanings;
+.Ic cbit exclude file { ... } ;
+gives them C's meanings everywhere but those files.
+.It Ic memory
+Both
+.Ic gc
+and
+.Ic ngc
+are allowed by default, chosen per function.
+.Ic memory gc ... ;
+and
+.Ic memory ngc ... ;
+restrict a project or named files to one, for code that wants a guarantee.
+.It Ic pedantic
+.Ic pedantic all ;
+makes warnings errors for the project, as
+.Fl \-pedantic
+does for one run.
+.It Ic underentry
+.Ic underentry error ;
+is the default: a result of
+.Ic Undefined
+from the entry point is refused unless it is proved not to happen.
+.Ic underentry print 70 ;
+prints it instead and ends the program with that exit code, which is from 0 to
+255.
+.It Ic entry
+The entry point is
+.Ic main
+in
+.Pa main.fahr
+by default.
+.Ic entry(\&"file\&", name) ;
+names another file and function.
+.It Ic order
+.Ic order ( ... ) all ;
+fixes the order of the words that may stand in front of a function \(em
+.Ic recursive , unbound , gc , hot , nondet , async
+and
+.Ic throws
+\(em for files that want to look alike.
+Any order is allowed by default.
+.It Ic report
+.Ic report long ;
+is the default: each message says where it is, why, what to do and which pages
+to read.
+.Ic report short ;
+writes each on one line, as
+.Fl \-concise
+does for one run.
+.Ic report long \&"logs\&" \&"frc.log\&" ;
+also writes the messages to
+.Pa logs/frc.log ,
+next to
+.Pa fahr.config ;
+if that name is taken, the next is
+.Pa frc-1.log ,
+then
+.Pa frc-2.log .
+A log is never coloured.
+.El
+.Pp
+.Nm
+reads
+.Ic express end
+and a first array index other than 0 in
+.Pa fahr.config ,
+but does not compile them yet, and says so rather than ignoring them.
+The full set of options, with every default and the reason for it, is in
+.Pa docs/default.md ;
+the language behind them is in
+.Pa docs/design.md .
+.Sh ENVIRONMENT
+.Bl -tag -width "FRC_COLOR"
+.It Ev HOLDIR
+HOL4's folder, needed by
+.Cm prove .
+It must hold
+.Pa bin/hol
+and
+.Pa bin/Holmake .
+.It Ev MFAHR
+Where microFahr's
+.Ic nfas
+and
+.Ic mfrun
+are, needed by
+.Cm build .
+Without it they are looked for in
+.Pa microFahr/build
+next to this repository.
+.It Ev FRC_COLOR
+.Ic always
+or
+.Ic never
+decides colour for every run.
+Unset, messages are coloured only when they go to a terminal.
+.It Ev NO_COLOR
+When set, and
+.Ev FRC_COLOR
+is unset, messages are never coloured.
+.It Ev FRC_LIMIT
+How long, in seconds,
+.Cm prove
+gives HOL4 for each function.
+The default is 300.
+.El
+.Sh FILES
+.Bl -tag -width "FILE.proved"
+.It Pa *.fahr
+A Fahr source file.
+.It Pa FILE.proved
+What HOL4 has proved about
+.Pa FILE ,
+with a checksum so an out-of-date proof is not used.
+Written by
+.Cm prove ,
+read by
+.Cm check
+and
+.Cm build .
+.It Pa fahr.config
+The project's options.
+See
+.Sx fahr.config .
+.El
+.\" TODO(import): document the .ifahr file and separate compilation here once
+.\" the import work lands.
+.Pp
+Separate compilation, in which a file is compiled on its own and imported, is
+being built.
+The file it produces, and how it is read, will be documented here when it lands.
+.Sh EXIT STATUS
+.Bl -tag -width "0"
+.It 0
+The file is right, or a proof holds.
+.It 1
+.Nm
+found errors, or a proof was left open.
+.It 2
+A usage error, or the environment is not ready:
+.Nm
+is not built, the file does not exist, HOL4 or microFahr's tools are missing, or
+a program asks for a capability the runner does not offer.
+.El
+.Sh EXAMPLES
+Build a program and run it:
+.Bd -literal -offset indent
+frc/frc build examples/life.fahr
+\&./life
+.Ed
+.Pp
+Check a whole project from inside it:
+.Bd -literal -offset indent
+frc/frc check
+.Ed
+.Pp
+Prove a file's contracts, telling
+.Nm
+where HOL4 is:
+.Bd -literal -offset indent
+HOLDIR=~/HOL frc/frc prove examples/sum_to.fahr
+.Ed
+.Pp
+Show the first fix for a file and make it:
+.Bd -literal -offset indent
+frc/frc fix a.fahr
+frc/frc fix a.fahr --write
+.Ed
+.Pp
+Ask what a message code means:
+.Bd -literal -offset indent
+frc/frc explain F0042
+.Ed
+.Sh DIAGNOSTICS
+Errors and warnings are written in the long form by default: each gives the
+line with carets under what it is about, the reason, what can be done, and the
+documentation to read.
+Where
+.Pa fahr.config
+changes the outcome, the message names the option; where
+.Cm fix
+has a change, the message shows the line as it would be after it.
+When more than one error is found, the long form ends with a count.
+.Pp
+.Ic report short ;
+or
+.Fl \-concise
+writes each message on one line.
+.Fl \-json
+writes each as a JSON object on one line.
+.Pp
+Every message has a code of the form
+.Ic F Ns Ar NNNN .
+.Nm
+.Cm explain Ar code
+says what that code, or a phrase from a message, is about.
+.Pp
+Colour follows
+.Ev FRC_COLOR ,
+.Ev NO_COLOR
+and whether output is a terminal
+.Pq see Sx ENVIRONMENT .
+The JSON form and log files are never coloured.
+.Sh SEE ALSO
+.Pa frc/README.md
+for a fuller walk through the commands,
+.Pa docs/default.md
+for every
+.Pa fahr.config
+option and its default,
+.Pa docs/design.md
+for the language, and
+.Pa docs/grammar.md
+for its grammar.
+.Pp
+Building a program uses microFahr's
+.Ic nfas
+assembler and
+.Ic mfrun
+runner.

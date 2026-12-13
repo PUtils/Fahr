@@ -21,6 +21,8 @@ frc/frc fix a.fahr                  # shows a change for the first error, or the
 
 `frc build` takes microFahr's assembler and runner from `../microFahr/build`, or from where `MFAHR` says.
 
+There is a man page, [`frc.1`](frc.1), for the commands, options, `fahr.config` and environment at a glance: `man ./frc/frc.1`.
+
 ## Errors and warnings
 
 frc says every error it can find, in a file or a whole project. Each error and warning says where it is, why, and what can be done about it:
