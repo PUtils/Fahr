@@ -43,18 +43,22 @@ date=$(git -C "$fahr" log -1 --format=%cd --date=short 2>/dev/null)
 printf '%s %s\n' "$(bold frc)" "$(version_of "$fahr" "$date" Fahr)"
 [ "$short" = --short ] && exit 0
 
+# nanoFahr is in NANOFAHR, or next to this repository, as microFahr is. A checkout is known by its assembler's source, so that one from
+# before VERSION and backends.txt is found too, and its line says what it lacks.
 nano=$(where "${NANOFAHR:-$fahr/../nanoFahr}")
-if [ -n "$nano" ] && [ -f "$nano/VERSION" ]; then
+if [ -n "$nano" ] && [ -f "$nano/tools/nfas.c" ]; then
     printf '%s %s, in %s\n' "$(bold nanoFahr)" "$(version_of "$nano")" "$nano"
 else
-    printf '%s %s\n' "$(bold nanoFahr)" "$(warn "not found: set NANOFAHR to where it is")"
+    if [ -n "${NANOFAHR:-}" ]; then m="not found: NANOFAHR is $NANOFAHR"; else m="not found next to this repository: set NANOFAHR to where it is"; fi
+    printf '%s %s\n' "$(bold nanoFahr)" "$(warn "$m")"
     nano=
 fi
 tools=$(where "${MFAHR:-$fahr/../microFahr/build}")
 if [ -n "$tools" ] && [ -x "$tools/mfrun" ]; then
     printf '%s %s, in %s: frc build runs on its mfrun\n' "$(bold microFahr)" "$(version_of "$tools/..")" "$tools"
 else
-    printf '%s %s\n' "$(bold microFahr)" "$(warn "not found: set MFAHR to its build folder, which frc build needs")"
+    if [ -n "${MFAHR:-}" ]; then m="not found: MFAHR is $MFAHR"; else m="not found next to this repository: set MFAHR to its build folder, which frc build needs"; fi
+    printf '%s %s\n' "$(bold microFahr)" "$(warn "$m")"
 fi
 echo
 
@@ -78,8 +82,10 @@ if [ -n "$nano" ] && [ -f "$nano/backends.txt" ]; then
     done < "$nano/backends.txt"
     modules=$(sed -n 's/^module //p' "$nano/backends.txt" | paste -s -d, - | sed 's/,/, /g')
     [ -n "$modules" ] && printf '%s%s, in every build\n' "$(bold "Modules             ")" "$modules"
+elif [ -n "$nano" ]; then
+    printf '%s%s\n' "$(bold "Backends            ")" "$(warn "not known: this nanoFahr has no backends.txt")"
 else
-    printf '%s%s\n' "$(bold "Backends            ")" "$(warn "not known: nanoFahr has no backends.txt")"
+    printf '%s%s\n' "$(bold "Backends            ")" "$(warn "not known: nanoFahr is not found")"
 fi
 echo
 

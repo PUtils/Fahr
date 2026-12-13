@@ -6,6 +6,7 @@ usage: check_version.py
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,8 @@ def git(d, *args):
 with tempfile.TemporaryDirectory() as d:
     nano, micro = os.path.join(d, "nanoFahr"), os.path.join(d, "microFahr")
     os.makedirs(os.path.join(nano, "build"))
+    os.makedirs(os.path.join(nano, "tools"))
+    open(os.path.join(nano, "tools", "nfas.c"), "w").close()
     os.makedirs(os.path.join(micro, "build"))
     open(os.path.join(nano, "VERSION"), "w").write("0.2.0\n")
     open(os.path.join(nano, "backends.txt"), "w").write(
@@ -80,11 +83,33 @@ with tempfile.TemporaryDirectory() as d:
     gone = dict(env, NANOFAHR=os.path.join(d, "none"), MFAHR=os.path.join(d, "none"), HOLDIR=os.path.join(d, "none"))
     status, out, err = run(LAUNCHER, "version", env=gone)
     same("frc version, with nothing found", (status, [line for line in out.splitlines() if "not " in line]), (0, [
-        "nanoFahr not found: set NANOFAHR to where it is",
-        "microFahr not found: set MFAHR to its build folder, which frc build needs",
-        "Backends            not known: nanoFahr has no backends.txt",
+        f"nanoFahr not found: NANOFAHR is {os.path.join(d, 'none')}",
+        f"microFahr not found: MFAHR is {os.path.join(d, 'none')}",
+        "Backends            not known: nanoFahr is not found",
         f"HOL4                not found: HOLDIR is {os.path.join(d, 'none')}",
         "CakeML              not set: CAKEMLDIR"]))
+    # Side by side, as git clone of each into one folder makes them, frc needs no variable: it finds nanoFahr and microFahr next to Fahr,
+    # also through a link, and a nanoFahr from before VERSION and backends.txt is found too, and says what it lacks
+    side = os.path.join(d, "side")
+    os.makedirs(side)
+    shutil.copytree(os.path.join(ROOT, "frc"), os.path.join(side, "Fahr", "frc"))
+    shutil.copy(os.path.join(ROOT, "VERSION"), os.path.join(side, "Fahr", "VERSION"))
+    shutil.copytree(nano, os.path.join(side, "nanoFahr"))
+    shutil.copytree(micro, os.path.join(side, "microFahr"))
+    bare = {k: v for k, v in env.items() if k not in ("NANOFAHR", "MFAHR")}
+    copy = os.path.join(side, "Fahr", "frc", "frc")
+    status, out, err = run(copy, "version", env=bare)
+    same("frc version, side by side with no variable", (status, out.splitlines()[1:3], out.splitlines()[5]), (0, [
+        f"nanoFahr 0.2.0+1 ({commit}), in {os.path.realpath(os.path.join(side, 'nanoFahr'))}",
+        f"microFahr 0.3.0, in {os.path.realpath(os.path.join(side, 'microFahr', 'build'))}: frc build runs on its mfrun"],
+        "  arm64-macos       proved and tested           built"))
+    run("sh", os.path.join(side, "Fahr", "frc", "install.sh"), os.path.join(d, "sidebin"), env=bare)
+    same("frc version, side by side, through a link", run(os.path.join(d, "sidebin", "frc"), "version", env=bare, cwd=d)[1], out)
+    os.remove(os.path.join(side, "nanoFahr", "VERSION"))
+    os.remove(os.path.join(side, "nanoFahr", "backends.txt"))
+    lines2 = run(copy, "version", env=bare)[1].splitlines()
+    same("frc version, an older nanoFahr side by side", (lines2[1].startswith("nanoFahr (no VERSION) ("), lines2[4]),
+         (True, "Backends            not known: this nanoFahr has no backends.txt"))
     # install.sh: a link in a folder, through which frc runs from anywhere
     status, out, err = run("sh", os.path.join(ROOT, "frc", "install.sh"), os.path.join(d, "bin"), env=env)
     link = os.path.join(d, "bin", "frc")
@@ -99,5 +124,6 @@ with tempfile.TemporaryDirectory() as d:
 
 for b in bad:
     print(b)
-print("version: frc version, --short, --version, its colours, what it cannot find, and install.sh" if not bad else f"{len(bad)} are wrong")
+print("version: frc version, --short, --version, its colours, nanoFahr and microFahr side by side with no variable, what it cannot find,"
+      " and install.sh" if not bad else f"{len(bad)} are wrong")
 sys.exit(1 if bad else 0)

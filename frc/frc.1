@@ -383,6 +383,21 @@ The full set of options, with every default and the reason for it, is in
 the language behind them is in
 .Pa docs/design.md .
 .Sh ENVIRONMENT
+None is needed where Fahr, nanoFahr and microFahr are checked out side by side:
+.Nm
+finds the other two next to this repository.
+.Ev MFAHR
+and
+.Ev NANOFAHR
+override that for another layout,
+.Ev HOLDIR
+is needed only by
+.Cm prove ,
+and
+.Ev CAKEMLDIR
+only lets
+.Cm version
+show CakeML.
 .Bl -tag -width "FRC_COLOR"
 .It Ev HOLDIR
 HOL4's folder, needed by
@@ -502,14 +517,21 @@ are needed and not found, and ends with
 It changes no shell profile: what it asks for goes in one, as
 .Bd -literal -offset indent
 export PATH="$HOME/.local/bin:$PATH"
-export HOLDIR=/path/to/HOL
-export CAKEMLDIR=/path/to/cakeml
 .Ed
 .Pp
+With Fahr, nanoFahr and microFahr side by side, that is all:
 .Ev MFAHR
 and
 .Ev NANOFAHR
-are needed only where microFahr and nanoFahr are not next to this repository.
+are only for another layout,
+.Ev HOLDIR
+only for
+.Cm prove ,
+and
+.Ev CAKEMLDIR
+only for
+.Cm version
+to show CakeML.
 .Sh EXIT STATUS
 .Bl -tag -width "0"
 .It 0
