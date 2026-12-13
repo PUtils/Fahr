@@ -74,8 +74,8 @@ A new page is written once its feature is designed.
 | [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. The destination's mode decides, and microFahr's rule that one `modulo` operand wraps is gone: [overflow modes](../design.md#overflow-modes) |
 | `clamp` | New, decided | Stays at its limit. [Overflow modes](../design.md#overflow-modes) |
 | `panic` | New, decided | Gives `Undefined` on a signed type, and is proved not to wrap on an unsigned one. [Overflow modes](../design.md#overflow-modes) |
-| `assertive` | New, decided | Stops with an error. [Overflow modes](../design.md#overflow-modes) |
-| `wassertive` | New, decided | Warns and wraps. [Overflow modes](../design.md#overflow-modes) |
+| `assertive` | New, decided | Ends the program with exit code 126, saying nothing. [Overflow modes](../design.md#overflow-modes) |
+| `wassertive` | New, decided | Wraps, saying nothing. [Overflow modes](../design.md#overflow-modes) |
 | `over` | New, decided | A keyword: `over(x, modulo);` changes a variable's or field's mode to the end of its scope, for the code written there only. Needs its page: [over](../design.md#changing-a-mode-over) |
 
 ## Keywords and statements

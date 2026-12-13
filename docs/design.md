@@ -1577,8 +1577,11 @@ There is no default, and a type without a mode is a compile error.
 - **`panic` on an unsigned type** means its arithmetic is proved not to wrap, or it is a compile error, as microFahr's plain unsigned
   types do now. On a signed type, overflow gives `Undefined`.
 - **A range type's mode is optional.** Without one, every write is proved to be in range. With one, the mode handles a value outside
-  the range, at the range's ends: `clamp` stops there, `modulo` wraps around the range, `assertive` stops the program, `wassertive` warns and wraps,
+  the range, at the range's ends: `clamp` stops there, `modulo` wraps around the range, `assertive` stops the program, `wassertive` wraps,
   and `panic` is the same as no mode.
+- **`assertive` and `wassertive` say nothing** (decided 2026-12-13). A `wassertive` value that does not fit wraps, as `modulo` does,
+  with no message. An `assertive` one ends the program with exit code 126, with no message. No text goes anywhere, so neither needs a
+  host call.
 - **After each operation.** Each `+`, `-`, `*`, `/` and `%` fits its own result, so with `clamp i16`, `30000 + 30000 - 30000` is 2767.
   [`fahr.config`](#the-project-config) can apply the mode once instead, to the exact value of the whole expression, which makes it 30000:
 
@@ -1859,7 +1862,7 @@ proof manual;       // a build only checks what was proved, and fails where some
 
 | What | Decided | Where |
 |---|---|---|
-| **Overflow per variable** | Part of the type: `clamp i16 x` stays at its limit, `modulo i16 x` wraps, `panic i16 x` gives `Undefined`, `assertive i16 x` stops with an error, `wassertive i16 x` warns and wraps. An expression follows the mode of where it is written, so `a + b` going into a `clamp` clamps. Only `panic` on a signed type reserves its lowest value and needs proof before use. In detail: [overflow modes](#overflow-modes) | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
+| **Overflow per variable** | Part of the type: `clamp i16 x` stays at its limit, `modulo i16 x` wraps, `panic i16 x` gives `Undefined`, `assertive i16 x` ends the program with code 126, `wassertive i16 x` wraps, both saying nothing. An expression follows the mode of where it is written, so `a + b` going into a `clamp` clamps. Only `panic` on a signed type reserves its lowest value and needs proof before use. In detail: [overflow modes](#overflow-modes) | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **Loops must end** | A loop not proved to end is a compile error, unless marked `unbound`. A reachable `break` alone is not a reason; a counter moving towards a bound is. Some loops that end will be refused. In detail: [loops and contracts](#loops-and-contracts) | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang nano (read a, write b) { ... }`** | Inline nanoFahr, as C's `asm volatile`. No optimiser moves or removes it. The variables it reads and writes are named in front, and it declares its registers. What comes out counts as unproved. No C blocks | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang fahrgpu { kernel blur { ... } }`** | The second `lang`, for FahrGPU. The block has named kernels, which the program starts with `gpu.dispatch(blur, 64);` through the `gpu` capability. A kernel is the text of FahrGPU's own assembler at first, and in Fahr's syntax later. The channel's meaning is sequential, and what comes out is unproved unless Fahr proves the kernel race-free | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
@@ -2008,7 +2011,6 @@ The language was decided from 2026-11-22 to 2026-12-13. These are left, and none
 | **How a parse block is defined in HOL4** | [Parse blocks](#parse-blocks) |
 | **Where a registry is** | [Packages](#packages) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
-| **Where a `wassertive` warning goes,** and what an `assertive` stop says. A host call for messages is needed. Until then the first says nothing, and the second ends the program with code 126 | [Overflow modes](#overflow-modes) |
 
 ## Order
 
