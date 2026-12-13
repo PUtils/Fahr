@@ -17,6 +17,7 @@ frc/frc tree examples/life.fahr     # its tree
 frc/frc hol examples/life.fahr      # the program as the definition in HOL4 has it
 frc/frc explain F0042               # what an error's code is about
 frc/frc version                     # the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, HOL4 and CakeML
+frc/frc update                      # Fahr, nanoFahr and microFahr up to date where that is safe, and what that changed built again
 frc/frc fix a.fahr                  # shows a change for the first error, or the choices. --write makes it, --pick N takes a choice, --all makes each fix in turn
 ```
 
@@ -34,6 +35,14 @@ through the link `install.sh` makes. Four variables override that, or add what i
 **To run frc from anywhere,** `sh frc/install.sh` puts a link to this checkout's `frc/frc` in `~/.local/bin`, which needs no sudo, or in the
 folder it is given, as `sudo sh frc/install.sh /usr/local/bin` for every user. The link runs the checkout as it changes. The script says
 where the folder is not on `PATH`, and which of the variables above are not set where they would be needed.
+
+**Updates.** `frc update` fetches Fahr, nanoFahr and microFahr, and fast-forwards each to its origin's default branch where it is on that
+branch, clean, and has no commits of its own; any other is left as it is, with a line that says why, and nothing is ever switched,
+stashed, reset or merged. It then builds what moved: microFahr's `mfc`, `mfrun` and `nfas` when microFahr or nanoFahr moved, and only
+where nanoFahr is clean on its default branch, as they carry it, inside the opam switch `nanofahr-vst` where `ccomp` is not on `PATH`;
+and `build/frc` when Fahr or `mfc` moved, or it is not there. A failed build keeps the old one. nanoFahr's own builds, HOL4 and CakeML are
+left alone. `--dry-run` says what it would do, `--no-build` only updates, and `--only REPO` takes one of the three. It ends with
+`frc version`, and with 1 if a fetch, a fast-forward or a build failed.
 
 **Versions.** Fahr, nanoFahr and microFahr each have a `VERSION` file, and a tag `vVERSION` for each release. `frc version` shows the three,
 with the commits past each tag, the commit, and `-dirty` for changes not committed; nanoFahr's backends with their tier, from nanoFahr's
@@ -339,6 +348,10 @@ Each entry of `reports.txt` has a program of its own that gets its message, and 
 **Versions and the install.** [`check_version.py`](../tests/check_version.py) runs `frc version`, `--short` and `--version` against a
 made-up nanoFahr and microFahr, with their colours and what it says of what it cannot find, and `install.sh`, whose link has to run frc
 from another folder.
+
+**Updates, on made-up repositories.** [`check_update.py`](../tests/check_update.py) runs `frc update` on clones of made-up origins,
+with stand-ins for microFahr's build: what it updates and builds, each reason it leaves a repository as it is, a fetch and a build that
+fail, and its flags.
 
 **Errors do not stop frc.** [`fuzz_frc.py`](../tests/fuzz_frc.py) breaks the examples and the test programs at random, by a token taken out, put in twice, swapped
 with the next or by a character put in, 300 times, and frc has to end, with 0 or 1, and write only errors, warnings and notes at places in the file. A seed
