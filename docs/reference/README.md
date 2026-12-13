@@ -8,8 +8,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 |---|---|---|
 | **From microFahr** | The page carries over unchanged, and links to microFahr's | 49 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 37 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 136 |
-| | Total | 222, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 139 |
+| | Total | 225, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -35,6 +35,7 @@ A new page is written once its feature is designed.
 | [`void`](https://github.com/PUtils/microFahr/blob/main/docs/reference/void.md) | From microFahr |  |
 | [Arrays](https://github.com/PUtils/microFahr/blob/main/docs/reference/arrays.md) | From microFahr |  |
 | [`struct`](https://github.com/PUtils/microFahr/blob/main/docs/reference/struct.md) | From microFahr | `ordered` keeps its order, and `lazy` allows `over` on all of it: [sizes](../design.md#sizes-bit-casts-and-no-unions). A literal is [still open](../design.md#what-is-still-open) |
+| Struct literals | New, decided | `Point { x: 1, y: 2 }`: every field named and given, in any order. Needs its page: [struct literals](../design.md#struct-literals) |
 | [Pointers: `*`, `&`, `ptr`, `adr`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ptr.md) | Changed, decided | Both `T *` with `&` and `ptr<T>` with `pointer_to`: [memory](../design.md#memory) |
 | [Range types, `T in from..to`](https://github.com/PUtils/microFahr/blob/main/docs/reference/range.md) | Changed, decided | An [overflow mode](../design.md#overflow-modes) is optional: without one every write is proved in range, with one it handles a value outside, at the range's ends |
 | `i128` | New, decided | Signed 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
@@ -62,7 +63,7 @@ A new page is written once its feature is designed.
 | `list<T>` | New, decided | A built-in linked list, which `sort` and loops take as they take arrays. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | `map<K,V>` | New, decided | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | Function pointers and closures | New, decided | `panic i64 fn(panic i64) f = (panic i64 x) => x + n;`. A closure keeps a copy of what it uses. [Methods and traits](../design.md#methods-and-traits) |
-| Generics | New, decided | `struct Pair<A, B>`, `T max<T>(T a, T b)`: types after the name, worked out at a call or written, with an optional trait as a bound. No numbers. Needs its page: [generics](../design.md#generics) |
+| Generics | New, decided | `struct Pair<A, B>`, `T max<T>(T a, T b)`: types after the name, worked out at a call or written, with an optional trait as a bound. A bound can take types, as in `T : Into<str>`. No numbers. Needs its page: [generics](../design.md#generics) |
 | Methods and traits | New, decided | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. Needs its page: [methods and traits](../design.md#methods-and-traits) |
 | `impl`, `trait`, `self` | New, decided | The keywords of methods and traits. Needs its page: [methods and traits](../design.md#methods-and-traits) |
 
@@ -221,11 +222,13 @@ A new page is written once its feature is designed.
 | `cbit` | New, decided | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
 | Memory and library options | New, decided | `memory ngc strict all;` and [`libs { }`](../design.md#packages). [Memory](../design.md#memory) |
 | `libs` | New, decided | The block in `fahr.config` that lists dependencies, from a folder or git first, with a lock file. Needs its page: [packages](../design.md#packages) |
+| `modules` | New, decided | `modules "./lib", "./vendor";` in `fahr.config`: the folders where modules are looked for, in order. A module in two is a compile error. Needs its page: [modules](../design.md#modules-and-host-calls) |
 | `version` | New, decided | `geometry version "1.4.2";`, an exact version. Needs its page: [packages](../design.md#packages) |
 | `latest` | New, decided | The newest version, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
 | `first` | New, decided | The earliest available version, for compatibility, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
 | `lock` | New, decided | Resolve `latest` or `first` at `frc update`, and pin it in the lock file. Needs its page: [packages](../design.md#packages) |
 | `build` in `libs` | New, decided | Resolve `latest` or `first` at every compile, which is not reproducible. Needs its page: [packages](../design.md#packages) |
+| `window`, `draw`, `sound` | New, decided | The packages for windows and their events, fahrdraw's drawing, and sound out with mixing. Needs their pages: [windows, drawing and sound](../design.md#windows-drawing-and-sound) |
 | `report` | New, decided | `report long;`, the default, or `report short;`: how frc writes errors and warnings. `report short "logs" "frc.log";` also writes them to a log. `--concise` is `report short` for one run. Needs its page: [the compiler and the prover](../design.md#the-compiler-and-the-prover) |
 | Hot reload option | New, decided | `hot all;` or `hot file { }`. [Language](../design.md#language) |
 

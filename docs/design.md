@@ -274,6 +274,19 @@ ordered struct Header {
 
 - **A bit cast of a struct** sees its fields in the order written, with no gaps, whatever the order in memory.
 
+### Struct literals
+
+**Decided 2026-12-13.** A struct is written with its fields named, in any order: `Point { x: 1, y: 2 }`. Every field is given, so a
+field added to the struct is a compile error at every literal that leaves it out, as a case added to an enum is at every `match`.
+
+```
+Point p = Point { y: 2, x: 1 };
+Line l = Line { from: Point { x: 0, y: 0 }, to: p };
+```
+
+A field's value follows the field's type, as any destination does. Where the type is known, `{ x: 1, y: 2 }` with no name is not
+allowed: the name keeps a struct literal apart from a map's `{ "a": 1 }`.
+
 ### Bit operations
 
 **Decided 2026-11-22.** C-like, with changes.
@@ -284,7 +297,7 @@ ordered struct Header {
 | `&&`, `\|\|` | Bitwise and and or: the reverse of C |
 | `<<`, `>>` | Shifts, as in C |
 | `<<\|`, `\|>>` | Rotate left and right: bits that leave one end come back at the other |
-| `^` | Bitwise xor, as in C. Follows from "C-like"; still to confirm |
+| `^` | Bitwise xor, as in C |
 | `~` | Bitwise not, as in C. `!` stays logical not, as in microFahr |
 | `x#n` | Bit `n` of `x`, as a `bool`. `n` past the type's width is a compile error |
 | `x##n` | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles |
@@ -686,7 +699,8 @@ sum(numbers...);
 - **A match on a type needs an `else` arm,** since the types that may come are not listed.
 - **`many` works with `read` and `edit`:** `many read Point ps`, `many edit Point ps`.
 
-**Open:** what the type tag is, and how pointer maps see it. A number per type in the program, whose map the compiler knows, is recommended.
+**The type tag** (decided 2026-12-13) is a number per type in the program, and the compiler keeps the map from numbers to types. Pointer maps read
+the tag to find which words of an argument are pointers.
 
 ### The project config
 
@@ -1040,7 +1054,8 @@ It changes how a file writes its indexes, not how an array is stored, so an arra
 **Keys that do not fit the method are a compile error.** So `u8[]` and `i64 in 0..1000` with `count` are fine, plain `i64[]` with
 `count` is an error, as its range is not bounded, and `f64[]` with `radix` is an error.
 
-**A stable version** of `quick` or `select` costs memory or time, and each method's page says what.
+**All eight methods have a stable version** (decided 2026-12-13), so `sortStable` never refuses on account of the method. The stable version of
+`quick` or `select` costs memory or time, and each method's page says what.
 
 **It works under `ngc`,** with no hidden collected allocation.
 
@@ -1194,6 +1209,10 @@ nondet async void serve(...) {
 
 **`import name;` imports a module by its name.** The compiler finds `name.ifahr` along the paths `fahr.config` lists, and folders
 give dotted names. Source never names a file path.
+
+**The folders are listed in order** (decided 2026-12-13), in `fahr.config`: `modules "./lib", "./vendor";`. They are searched in that order, and a
+module found in two of them is a compile error, so the order never decides which one is used. With no `modules`, only the folder of
+`fahr.config` is searched.
 
 ```
 import geometry;
@@ -1435,7 +1454,73 @@ w.show(frame);
 - **A resized window gives an event** with the new size, and the program decides what to draw.
 - **Sound is blocks of `i16` samples,** two channels at 48000 a second. A call says how many are still waiting to be played.
 
-**Open:** what `draw` and `sound` have in them, and the kinds of event.
+**`draw`, `sound` and the events** (decided 2026-12-13). `draw` follows [fahrdraw](https://github.com/PUtils/fahrdraw)'s API, so what fahrdraw proves of a
+frame holds for a Fahr program's.
+
+**`draw`.** A frame is a list of commands. It is drawn when it is shown, by fahrdraw's kernel. Each call gives a `result`, with the
+reason in a `DrawError`, and a refused call changes nothing.
+
+| Call | What it draws |
+|---|---|
+| `Frame f = draw.frame(w, h)?` | A frame of `w` by `h` pixels, each at most 2048 |
+| `f.clear(c)` | Every pixel, in the clip |
+| `f.rect(x0, y0, x1, y1, c)` | Whole pixels `x0 <= x < x1`, `y0 <= y < y1` |
+| `f.tri(a, b, c, colour)` | A triangle, its corners in 1/16 pixel, either winding, filling the pixels whose centres are inside |
+| `f.cover(rule, a, b, c)`, `f.shape(colour)` | Smooth edges: triangles added to a shape, by `union` or `evenOdd`, then painted once, with 16 samples a pixel |
+| `f.image(img, to, from, filter, opacity)` | Part of an `Image`, scaled into a rectangle, by `nearest` or `bilinear` |
+| `f.text(font, s, x, y, c)` | A `str` from a `Font`, with kerning. A character the font lacks is U+FFFD, or `?` |
+| `f.paint(p)` | What the following rectangles, triangles, shapes and text are filled with: `solid`, `linear`, `radial` or `conic`, with up to 256 stops |
+| `f.clip(x0, y0, x1, y1)` | One rectangle that the following commands may change |
+| `f.blend(mode)` | `over`, the default, or `replace` |
+
+- **A colour is a `Color`:** sRGB bytes, premultiplied by alpha, mixed as they are stored. `rgba(r, g, b, a)` premultiplies.
+- **A point is a `Point16`,** in 1/16 pixel, below 32768. `px(x, y)` makes one from whole pixels.
+- **An `Image`** is made once from its pixels, `draw.image(w, h, read Color[] pixels)`, and kept with the window, not sent each frame.
+- **A `Font`** is an atlas and its table, made by a tool from a font file. `draw` reads no font files.
+- **The limits** are fahrdraw's: 2048 pixels a side, 256 stops, and a frame's commands within the size it was given.
+
+**Events.** `w.events()` gives each waiting `Event`, and `w.wait()` waits for one:
+
+```
+enum Event {
+    keyDown(Key key, Mods mods, bool again),     // again: held down and repeated
+    keyUp(Key key, Mods mods),
+    text(str s),                                 // what was typed, after the keyboard's layout
+    mouseMove(panic i32 x, panic i32 y),
+    buttonDown(Button b, panic i32 x, panic i32 y),
+    buttonUp(Button b, panic i32 x, panic i32 y),
+    wheel(panic i32 dx, panic i32 dy),
+    resize(u32 in 1..65536 w, u32 in 1..65536 h),
+    focus(bool on),
+    close,
+}
+```
+
+- **`Key`** names a key by where it is, as USB HID's usages do, so `Key.w` is the same key on every layout. Typed text comes in `text`.
+- **`Mods`** has `shift`, `ctrl`, `alt` and `meta`, each a `bool`. **`Button`** is `left`, `right`, `middle`, `back` or `forward`.
+- **Coordinates** are pixels of the window's frame, from its top left. They can be outside it while a button is held.
+- **`close`** asks; the window stays open until the program calls `w.close()`.
+
+**`sound`.** Sound out is blocks of `i16` samples, two channels at 48000 a second, left then right:
+
+| Call | What it does |
+|---|---|
+| `Out o = sound.open()?` | Opens the output |
+| `o.queue(read panic i16[] samples)?` | Adds samples, an even number, to be played after those waiting |
+| `o.waiting()` | How many frames, a left and a right each, are still to be played |
+| `o.pause()`, `o.resume()`, `o.close()` | As named |
+
+**Mixing** is in `sound` too, in Fahr, and adds no host calls:
+
+| Call | What it does |
+|---|---|
+| `Clip c = sound.clip(read panic i16[] samples)` | Samples kept to be played, two channels |
+| `Mixer m = sound.mixer()` | Voices mixed into one block |
+| `Voice v = m.play(c, volume, pan, loop)` | Starts a clip. Volume and pan are `clamp f64`, 0 to 1 and -1 to 1 |
+| `v.stop()`, `v.set(volume, pan)` | As named |
+| `m.render(edit panic i16[] out)` | Fills a block, which then goes to `o.queue` |
+
+Mixing adds in 32 bits and clamps to `i16` once, so the same voices give the same samples on every platform.
 
 ### Changing a mode: `over`
 
@@ -1703,7 +1788,26 @@ clamp i16 m = max(a, b);
 - **Several bounds are joined with `+`:** `T : Shape + Named`.
 - **A proof about a generic is done once** where a trait with contracts bounds it, and otherwise once per copy.
 
-**Open:** bounds that take types, as in `T : Into<str>`.
+**Bounds that take types** (decided 2026-12-13). A trait can have type parameters, and a bound can name it with its types, as in `T : Into<str>`:
+
+```
+trait Into<U> {
+    U into(read self);
+}
+
+impl Into<str> for Point {
+    gc str into(read self) { ret `(${self.x}, ${self.y})`; }
+}
+
+gc void show<T : Into<str>>(read T x) {
+    print(x.into());
+}
+```
+
+- **A type can implement the same trait for several types,** as `Into<str>` and `Into<f64>`. A call that could mean either is a compile
+  error until the types are written, as in `x.into<str>()`.
+- **The bound's types can name the generic's own parameters,** as `T : Into<U>` in `U convert<T, U>(read T x)`.
+- **Still one copy per type used,** so the compiler knows every type at every call, and pointer maps are unchanged.
 
 ### Names and returns
 
@@ -1759,7 +1863,7 @@ proof manual;       // a build only checks what was proved, and fails where some
 | **Loops must end** | A loop not proved to end is a compile error, unless marked `unbound`. A reachable `break` alone is not a reason; a counter moving towards a bound is. Some loops that end will be refused. In detail: [loops and contracts](#loops-and-contracts) | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang nano (read a, write b) { ... }`** | Inline nanoFahr, as C's `asm volatile`. No optimiser moves or removes it. The variables it reads and writes are named in front, and it declares its registers. What comes out counts as unproved. No C blocks | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **`lang fahrgpu { kernel blur { ... } }`** | The second `lang`, for FahrGPU. The block has named kernels, which the program starts with `gpu.dispatch(blur, 64);` through the `gpu` capability. A kernel is the text of FahrGPU's own assembler at first, and in Fahr's syntax later. The channel's meaning is sequential, and what comes out is unproved unless Fahr proves the kernel race-free | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr), [graphics.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/graphics.md#writing-a-kernel) |
-| **Hot reload per function** | `hot`, with the other words in front of a function, marks one that can be replaced while the program runs. It is off until `fahr.config` allows it, with `hot all;` or `hot file { }`. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Proving it is required, later. Not a JIT | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
+| **Hot reload per function** | `hot`, with the other words in front of a function, marks one that can be replaced while the program runs. It is off until `fahr.config` allows it, with `hot all;` or `hot file { }`. New code is checked, then runs as bytecode in the function's slot, in the sandbox. Before it is swapped in, it is proved against the function's `.ifahr` signature and contracts (decided 2026-12-13), and nothing else is proved again. Not a JIT | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **File extensions** | `.fahr` for Fahr source, `.ifahr` for what a file imports, like a header. `.mfahr` is microFahr's, `.nfahr` nanoFahr's. microFahr does not use `.fahr` | [roadmap](https://github.com/PUtils/nanoFahr/blob/main/docs/roadmap.md#3-above-nanofahr) |
 | **Integer widths** | Stated in the type, `i32`, `i64`. No `int` or `long`. The machine word is 64 bits on every target. The widths themselves are under [number widths](#number-widths) | [fahr-memory.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/fahr-memory.md#globals) |
 
@@ -1897,20 +2001,13 @@ ngc void pay(panic i64 amount) {
 
 ## What is still open
 
-The language was decided from 2026-11-22 to 2026-12-03. These are left, and none holds up the first compiler.
+The language was decided from 2026-11-22 to 2026-12-13. These are left, and none holds up the first compiler.
 
 | Question | Where |
 |---|---|
-| **What the type tag of `many any` is,** and how pointer maps see it | [Any number of arguments](#any-number-of-arguments) |
-| **How `fahr.config` lists the folders** where modules are looked for | [Modules](#modules-and-host-calls) |
-| **A struct's literal,** such as `Point { x: 1, y: 2 }`. Until then a struct starts as `= 0` or a copy | |
 | **How a parse block is defined in HOL4** | [Parse blocks](#parse-blocks) |
-| **Bounds that take types,** as in `T : Into<str>` | [Generics](#generics) |
-| **What `draw` and `sound` have in them,** and the kinds of event | [Windows, drawing and sound](#windows-drawing-and-sound) |
 | **Where a registry is** | [Packages](#packages) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
-| **Which sort methods have no stable version,** if any | [Sort](#sort) |
-| **How `hot` functions are proved** | [Language](#language) |
 | **Where a `wassertive` warning goes,** and what an `assertive` stop says. A host call for messages is needed. Until then the first says nothing, and the second ends the program with code 126 | [Overflow modes](#overflow-modes) |
 
 ## Order
