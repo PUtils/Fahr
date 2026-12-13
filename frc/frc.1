@@ -39,6 +39,11 @@
 .Nm
 .Cm explain
 .Ar code
+.Nm
+.Cm version
+.Op Fl \-short
+.Nm
+.Fl \-version
 .Sh DESCRIPTION
 .Nm
 compiles the core of the Fahr language and says where each of a program's
@@ -132,6 +137,36 @@ Say what a message is about.
 is a message code, such as
 .Ic F0042 ,
 or a few words taken from a message.
+.It Cm version Op Fl \-short
+Print the versions of
+.Nm ,
+nanoFahr and microFahr; nanoFahr's backends, each with its tier
+.Pq proved and tested, tested and not proved, a CakeML backend not built yet, or no CakeML backend
+and whether it is built here; nanoFahr's modules; and the HOL4 and CakeML that
+.Nm
+finds.
+A version is the repository's
+.Pa VERSION ,
+then
+.Ic +N
+where the repository is
+.Ar N
+commits past its tag
+.Ic vVERSION ,
+then its commit, with
+.Ic -dirty
+where it has changes not committed.
+The tiers come from nanoFahr's
+.Pa backends.txt .
+Where a part is not found, its line says so.
+With
+.Fl \-short ,
+or as
+.Nm
+.Fl \-version ,
+only the first line, the version of
+.Nm .
+Colour follows the same rules as messages do.
 .It Cm fix Ar file Oo Fl \-write Oc Oo Fl \-pick Ar n Oc Oo Fl \-all Oc
 Show a change that would fix
 .Ar file Ns 's
@@ -366,6 +401,14 @@ are, needed by
 Without it they are looked for in
 .Pa microFahr/build
 next to this repository.
+.It Ev NANOFAHR
+Where nanoFahr is, for
+.Cm version .
+Without it, it is looked for next to this repository.
+.It Ev CAKEMLDIR
+CakeML's folder, which
+.Cm version
+shows.
 .It Ev FRC_COLOR
 .Ic always
 or
@@ -406,7 +449,67 @@ and
 The project's options.
 See
 .Sx fahr.config .
+.It Pa VERSION
+The version of the repository it is in, read by
+.Cm version .
+.It Pa frc/install.sh
+Puts
+.Nm
+on
+.Ev PATH ;
+see
+.Sx INSTALLATION .
 .El
+.Sh INSTALLATION
+.Nm
+runs from its checkout.
+.Pp
+.Dl sh frc/install.sh Op Ar folder
+.Pp
+puts a link to the checkout's
+.Pa frc/frc
+in
+.Ar folder ,
+by default
+.Pa ~/.local/bin ,
+which needs no
+.Ic sudo ;
+.Pa ~/bin
+is another.
+For every user:
+.Dl sudo sh frc/install.sh /usr/local/bin
+.Pp
+The link runs the checkout as it changes, so a
+.Ic git pull
+updates
+.Nm .
+.Nm
+is built with
+.Dl python3 tests/check_frc.py
+The script says where
+.Ar folder
+is not on
+.Ev PATH ,
+and which of
+.Ev MFAHR ,
+.Ev NANOFAHR ,
+.Ev HOLDIR
+and
+.Ev CAKEMLDIR
+are needed and not found, and ends with
+.Nm
+.Cm version .
+It changes no shell profile: what it asks for goes in one, as
+.Bd -literal -offset indent
+export PATH="$HOME/.local/bin:$PATH"
+export HOLDIR=/path/to/HOL
+export CAKEMLDIR=/path/to/cakeml
+.Ed
+.Pp
+.Ev MFAHR
+and
+.Ev NANOFAHR
+are needed only where microFahr and nanoFahr are not next to this repository.
 .Sh EXIT STATUS
 .Bl -tag -width "0"
 .It 0
