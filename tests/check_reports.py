@@ -137,8 +137,13 @@ def check_bad(bad):
     return shown, none
 
 
+# frc is on PATH here, so that the reports name it frc, as they do for a programmer who has it there.
+ON_PATH = dict(os.environ, PATH=os.path.dirname(LAUNCHER) + os.pathsep + os.environ.get("PATH", ""))
+
+
 def launch(cwd, *args, stdin=""):
-    r = subprocess.run([LAUNCHER, *args], cwd=cwd, input=stdin, capture_output=True, text=True, timeout=300)
+    env = dict(ON_PATH, **{k: v for k, v in os.environ.items() if k.startswith("FRC_") or k == "NO_COLOR"})
+    r = subprocess.run([LAUNCHER, *args], cwd=cwd, input=stdin, capture_output=True, text=True, timeout=300, env=env)
     return r.returncode, r.stdout, r.stderr
 
 
@@ -476,7 +481,16 @@ def check_launcher(bad):
         painted = launch(d, "check", "--concise", "modes.fahr")[1]
         del os.environ["FRC_COLOR"]
         plain = launch(d, "check", "--concise", "modes.fahr")[1]
-        same("colour", ("\033[1;31merror\033[0m" in painted, "\033" in plain, re.sub("\033\\[[0-9;]*m", "", painted) == plain), (True, False, True))
+        same("colour", ("\033[1;31merror:\033[0m" in painted, "\033" in plain, re.sub("\033\\[[0-9;]*m", "", painted) == plain), (True, False, True))
+        os.environ["FRC_COLOR"] = "always"
+        flagged = launch(d, "check", "modes.fahr")[1]
+        del os.environ["FRC_COLOR"]
+        same("--color=always, the long form", ("\033[1;35m" in flagged, "\033[1;31mhas an error!" in flagged, "\033[32m* " in flagged,
+                                               re.sub("\033\\[[0-9;]*m", "", flagged) == launch(d, "check", "modes.fahr")[1]), (True, True, True, True))
+        # Where frc is not on PATH, the report names it by its whole path, so that what it says to run can be run
+        r = subprocess.run([LAUNCHER, "check", "modes.fahr"], cwd=d, capture_output=True, text=True, timeout=300,
+                           env=dict(os.environ, PATH="/usr/bin:/bin"))
+        same("frc as it was called", (f"* More about it: {LAUNCHER} explain F" in r.stdout + r.stderr, f"{LAUNCHER} fix modes.fahr" in r.stdout + r.stderr), (True, True))
         write("proofs.fahr", "ngc i64 in 0..10 g(panic i64 x)\n    ensures ret < 10\n{\n    panic u8[3] q = 0;\n    q[3] = 1;\n    ret 5;\n}\n\n"
               "ngc void main() {\n    panic u8[3] a = 0;\n    a[3] = 1;\n    a[4] = 2;\n    panic u8[10] b = 0;\n    b[g(1)] = 1;\n}\n")
         same("several errors in proofs", launch(d, "check", "--concise", "proofs.fahr"), (1, "".join(

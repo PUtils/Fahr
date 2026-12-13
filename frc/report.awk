@@ -1,6 +1,6 @@
 # Writes frc's messages in the long form, or as they are in the short one. Other lines go through as they are.
 #
-#   awk -f token.awk -f fixes.awk -f report.awk -v form=long -v table=frc/reports.txt -v grammar=docs/grammar.md -v config=PATH -v fixer="frc fix"
+#   awk -f token.awk -f fixes.awk -f report.awk -v form=long -v table=frc/reports.txt -v grammar=docs/grammar.md -v config=PATH -v self=frc
 #
 # wide keeps, in the short form, where what each message is about ends, as frc gives it. form is long or short, or fix, for frc fix: the first error, as its path, line, column and text, with the byte 037 between them, and then a line for
 # its fix, as fix, the action and its argument, or one for each choice, as choose, the action, the argument and what it does.
@@ -37,19 +37,28 @@ BEGIN {
     }
     close(table)
     if (grammar != "") load_keywords(grammar)
-    if (fixer == "") fixer = "frc fix"
+    # frc as it was called, so that what the report says to run can be run as it is
+    if (self == "") self = "frc"
+    if (fixer == "") fixer = self " fix"
     told = 0
     # Colour, where the launcher asks for it: errors red, warnings yellow, notes cyan.
-    ERROR = "31"; WARNING = "33"; NOTE = "36"; BOLD = "1"; DIM = "2"; ESC = sprintf("%c", 27)
+    # Errors red, warnings yellow, notes cyan, the caret under the place purple, what can be done green, and the rest in the terminal's own
+    # colour.
+    ERROR = "31"; WARNING = "33"; NOTE = "36"; MARK = "35"; HINT = "32"; BOLD = "1"; DIM = "2"; ESC = sprintf("%c", 27)
+    BODY = ""
 }
 
-function paint(s, code) { return colour && s != "" ? ESC "[" code "m" s ESC "[0m" : s }
+function paint(s, code) { return colour && s != "" && code != "" ? ESC "[" code "m" s ESC "[0m" : s }
+function prose(s) { return paint(s, BODY) }
+function strong(s) { return paint(s, BOLD (BODY != "" ? ";" BODY : "")) }
+# A line of what can be done
+function hint(s) { return paint("* " s, HINT) }
 
 # A short message with its kind in colour, and what is before it in bold.
 function short_paint(l, mark, code,    k) {
     k = index(l, mark)
     if (!k) return l
-    return paint(substr(l, 1, k - 1), BOLD) ": " paint(substr(mark, 3, length(mark) - 4), BOLD ";" code) ": " substr(l, k + length(mark))
+    return strong(substr(l, 1, k - 1) ":") " " paint(substr(mark, 3, length(mark) - 4) ":", BOLD ";" code) " " prose(substr(l, k + length(mark)))
 }
 
 function unquote(s) { gsub(/^"|"$/, "", s); return s }
@@ -215,7 +224,7 @@ function show_span(path, r, c, er, ec, label, w0,    i, s, from, to, w, line, j,
         to = i == er ? ec : length(s)
         if (i < er) while (to > from && substr(s, to, 1) ~ /[ \t]/) to--
         if (to < from) to = from
-        print sprintf("%" w "s", i) " " s
+        print prose(sprintf("%" w "s", i) " " s)
         line = under(s, from - 1) marks(s, from, to - from + 1, "^")
         # The notes about other places on the line of an error that has only that line: - under them, and what they say below.
         if (r == er) for (j = 1; j <= nn; j++) if (nr[j] == r && nc[j] != c) {
@@ -223,7 +232,7 @@ function show_span(path, r, c, er, ec, label, w0,    i, s, from, to, w, line, j,
             while (length(line) < nto) line = line " "
             line = substr(line, 1, nc[j] - 1) marks(s, nc[j], nto - nc[j] + 1, "-") substr(line, nto + 1)
         }
-        print under(sprintf("%" w "s", i) " ", w + 1) paint(line (i == er && label != "" ? " " label : ""), hue)
+        print under(sprintf("%" w "s", i) " ", w + 1) paint(line, BOLD ";" MARK) (i == er && label != "" ? " " paint(label, NOTE) : "")
         if (r == er) for (j = 1; j <= nn; j++) if (nr[j] == r && nc[j] != c) print under(sprintf("%" w "s", i) " ", w + 1) under(s, nc[j] - 1) paint(nt[j], NOTE)
     }
 }
@@ -320,7 +329,7 @@ function show_note(i, w,    s, from, to) {
     s = line_of(path, nr[i])
     from = nc[i]
     to = ner[i] == nr[i] && nec[i] >= from ? nec[i] : from + token_len(s, from) - 1
-    print sprintf("%" w "s", nr[i]) " " s
+    print prose(sprintf("%" w "s", nr[i]) " " s)
     print under(sprintf("%" w "s", nr[i]) " ", w + 1) under(s, from - 1) paint(marks(s, from, to - from + 1, "-") " " nt[i], NOTE)
 }
 
@@ -379,8 +388,8 @@ function render(    w, i, label, sep) {
     if (form == "json") { render_json(); return }
     if (told++) print ""
     hue = kind == "error" ? ERROR : WARNING
-    if (kind == "error") print paint("line " r0 " in " path " has an error!", BOLD ";" ERROR)
-    else print paint("line " r0 " in " path " has a warning", BOLD ";" WARNING)
+    if (kind == "error") print strong("line " r0 " in " path) " " paint("has an error!", BOLD ";" ERROR)
+    else print strong("line " r0 " in " path) " " paint("has a warning", BOLD ";" WARNING)
     print paint(rule, DIM)
     src = line_of(path, r0)
     pad = under(r0 " ", length(r0) + 1)
@@ -389,7 +398,7 @@ function render(    w, i, label, sep) {
         split(fp, at, " ")
         fs_ = line_of(path, at[1])
         if (at[1] != r0) {
-            print at[1] " " fs_
+            print prose(at[1] " " fs_)
             print under(at[1] " ", length(at[1]) + 1) under(fs_, at[2] - 1) paint(marks(fs_, at[2], token_len(fs_, at[2]), "-") " first here", NOTE)
         }
     }
@@ -407,34 +416,34 @@ function render(    w, i, label, sep) {
         first = substr(msg, k + length(cut[e]))
     }
     if (reason !~ /\.$/) reason = reason "."
-    print paint("The reason is, that ", BOLD)  (e ? lead[e] : "") reason (likely != "" ? likely : e && because[e] != "" ? " " because[e] : "")
+    print strong("The reason is, that ") prose((e ? lead[e] : "") reason (likely != "" ? likely : e && because[e] != "" ? " " because[e] : ""))
     print paint(rule, DIM)
-    print paint("What you can do:", BOLD)
+    print paint("What you can do:", BOLD ";" HINT)
     print ""
     if (e && fix[e] != "") {
         a = fix[e]; k = index(a, " ")
         p = preview(path, r0, c0, msg, k ? substr(a, 1, k - 1) : a, k ? unquote(substr(a, k + 1)) : "")
-        if (p != "") print "* You can try to fix it using fahr compiler fixer: " fixer " " path ", which writes:" p
+        if (p != "") print hint("You can try to fix it using fahr compiler fixer: " fixer " " path ", which writes:") p
     } else if (nch) {
         shown = 0
         for (i = 1; i <= nch; i++) {
             p = preview(path, r0, c0, msg, ch_action[i], ch_arg[i])
             if (p == "") continue
-            if (!shown++) print "* You can try to fix it using fahr compiler fixer: " fixer " " path " --pick N, with one of these:"
-            print "    " i ". " ch_label[i] p
+            if (!shown++) print hint("You can try to fix it using fahr compiler fixer: " fixer " " path " --pick N, with one of these:")
+            print paint("    " i ". " ch_label[i], HINT) p
         }
     }
     if (e && conf[e] != "") {
-        if (config != "") print "* Change fahr.config: " conf[e]
-        else print "* Add a fahr.config next to the project's files: " conf[e]
+        if (config != "") print hint("Change fahr.config: " conf[e])
+        else print hint("Add a fahr.config next to the project's files: " conf[e])
     }
-    if (first != "") print "* " upper(first)
-    m = split(substr(notes, 2), items, "\n"); for (i = 1; i <= m; i++) print "* " items[i]
-    if (e) { m = split(substr(dos[e], 2), items, "\n"); for (i = 1; i <= m; i++) if (items[i] != "") print "* " items[i] }
+    if (first != "") print hint(upper(first))
+    m = split(substr(notes, 2), items, "\n"); for (i = 1; i <= m; i++) print hint(items[i])
+    if (e) { m = split(substr(dos[e], 2), items, "\n"); for (i = 1; i <= m; i++) if (items[i] != "") print hint(items[i]) }
     if (e && ignore[e] != "") {
-        if (kind == "error") print "* Not using --pedantic, or leaving this file out of pedantic in fahr.config"
-        else print "* Ignore it, with consideration of " ignore[e]
+        if (kind == "error") print hint("Not using --pedantic, or leaving this file out of pedantic in fahr.config")
+        else print hint("Ignore it, with consideration of " ignore[e])
     }
-    if (e && code[e] != "") print "* More about it: frc explain " code[e]
-    print "* Using reference for: " (e ? see[e] : "the design (docs/design.md), and what frc checks (frc/README.md#what-it-checks)")
+    if (e && code[e] != "") print hint("More about it: " self " explain ") paint(code[e], BOLD ";" HINT)
+    print hint("Using reference for: " (e ? see[e] : "the design (docs/design.md), and what frc checks (frc/README.md#what-it-checks)"))
 }

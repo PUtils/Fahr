@@ -77,11 +77,19 @@ fi
 # Errors and warnings: the long form or the short one, as fahr.config's report says, and --concise for this run. report can also name a log, which
 # gets them too, with a number added to its name if there is one already.
 form=long logdir= logname=
+# frc as it was called, for what the report says to run: frc where that is the one on PATH, and otherwise its whole path.
+case $0 in
+    /*) self=$0 ;;
+    */*) self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0") ;;
+    *) self=$0 ;;
+esac
+[ "$(command -v frc 2>/dev/null)" -ef "$self" ] && self=frc
+case $self in *[!A-Za-z0-9_./-]*) self="'$(printf '%s' "$self" | sed "s/'/'\\\\''/g")'" ;; esac
 show() {
     cat > "$dir0/raw"
     render() {
         LC_ALL=C awk -f "$here/token.awk" -f "$here/fixes.awk" -f "$here/report.awk" -v form="$form" -v table="$here/reports.txt" \
-            -v grammar="$here/../docs/grammar.md" -v config="$config" -v wide="$FRC_WIDE" -v colour="$1" < "$dir0/raw"
+            -v grammar="$here/../docs/grammar.md" -v config="$config" -v wide="$FRC_WIDE" -v colour="$1" -v self="$self" < "$dir0/raw"
     }
     render > "$dir0/shown"
     # In colour where it goes to a terminal, unless NO_COLOR is set; FRC_COLOR=always or never decides it for every run. A log has none.
