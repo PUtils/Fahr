@@ -68,13 +68,14 @@ if [ -n "$nano" ] && [ -f "$nano/backends.txt" ]; then
         [ "$kind" = target ] || continue
         case $tier in
             proved) t=$(good "proved and tested") ;;
+            proved-direct) t=$(good "proved, direct backend") ;;
             tested) t=$(warn "tested, not proved") ;;
             cakeml-unbuilt) t=$(dim "CakeML backend, not built") ;;
             none) t=$(dim "no CakeML backend") ;;
             *) t=$tier ;;
         esac
         # The columns are padded by the plain text's length, as the colour codes take no room
-        case $tier in proved) w=17 ;; tested) w=18 ;; cakeml-unbuilt) w=25 ;; none) w=17 ;; *) w=${#tier} ;; esac
+        case $tier in proved) w=17 ;; proved-direct) w=22 ;; tested) w=18 ;; cakeml-unbuilt) w=25 ;; none) w=17 ;; *) w=${#tier} ;; esac
         if [ "$built" = - ]; then h=$(dim -)
         elif [ -e "$nano/$built" ]; then h=$(good built)
         else h=$(dim "not built"); fi
