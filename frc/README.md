@@ -347,9 +347,11 @@ the bytecode level, and with it the source level switches on. The format is [`de
 - **The call convention frc declares.** nanoFahr has no call stack: `jal rA, t` writes the return index to register `A`. frc returns
   through `r15`, keeps the stack in memory at `r14` growing down, and a function that calls out saves its return index at the start of
   its frame. The sidecar says so in a `frame` record, and the debugger rebuilds the call stack from it.
-- **The variables it shows.** A named `i8`..`u64` or `bool`, in its register or its frame slot, and a struct as the bytes of its slot.
-  A variable lives over the whole function, where register allocation keeps it. An array, and a parameter held by address, are left out
-  for now, as the format has one tag per variable and none for them yet.
+- **The variables it shows.** A named `i8`..`u64` or `bool`, in its register or its frame slot; a struct as the bytes of its slot; an
+  array as its bytes with its element's tag, so its length is those bytes over the element's width; and a `read` or `edit` parameter,
+  which keeps an address, as a `ptr` that names what it points at: `ptr:<elem>` for a scalar or struct, and `ptr:<elem>*<count>` for an
+  array, with `count` a `?` when only the run knows it. Each tag is one the format already has. A variable lives over the whole
+  function, where register allocation keeps it.
 - **Catching a stale sidecar.** `target code_len` is the number of instructions, which the debugger checks against the program, and
   `filehash` is a hash of the source, to catch an edit.
 
