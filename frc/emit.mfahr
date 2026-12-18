@@ -640,19 +640,41 @@ void debug_fun_at(i64 in 0..SYMS s) {
 }
 
 // One local of the function being written. Its value is where register allocation left it, over the whole function.
-// All with the tags the format already has: a read/edit parameter (or a whole lent one) keeps an address, so it is a
-// ptr; an array is the element's tag over its bytes, and its length is those bytes over the element's width.
+// All with the tags the format already has: a read/edit parameter keeps an address, so it is a ptr that names what it
+// points at; an array is the element's tag over its bytes, and its length is those bytes over the element's width.
 void debug_var_at(i64 in 0..SYMS v) {
     if (not want_debug or mute) { ret; }
     i64 in 0..TYPES t = sym_type[v];
     u8 f = ty_form[t];
-    // A read/edit parameter keeps an address in its slot, not the value, so it is a ptr to what it stands for. A lent
-    // local is different: its data is still in its own slot, and only its address is handed to a call, so it is laid
-    // out below like any other local.
+    // A read/edit parameter keeps an address in its slot, not the value. The location word is a ptr, and the composite
+    // names what it points at from existing element tags: ptr:<elem> for a scalar or struct it stands for, and
+    // ptr:<elem>*<count> for an array, with count '?' when only the run knows it. A reader that understands no more than
+    // ptr takes the part before the colon. A lent local is different: its data is still in its own slot, and only its
+    // address is handed to a call, so it is laid out below like any other local.
     if (sym_far[v]) {
         say("#@nfdbg var mem 14 ");
         say_value(sym_slot[v]);
-        say(" 8 ptr ");
+        say(" 8 ptr");
+        if (f == F_ARRAY) {
+            i64 in 0..MEM count = 0;
+            i64 in 0..TYPES e = innermost(t, count);
+            // Any open dimension makes the whole count a run-time fact, which the token writes as '?'.
+            bool dynamic = false;
+            i64 in 0..TYPES w = t;
+            for (i64 i = 0; i < TYPES; i++) {
+                if (ty_form[w] != F_ARRAY) { break; }
+                if (ty_open[w]) { dynamic = true; }
+                w = ty_elem[w];
+            }
+            put(':');
+            debug_type(e);
+            put('*');
+            if (dynamic) { put('?'); } else { say_value(count); }
+        } else if (f == F_INT or f == F_BOOL or f == F_STRUCT) {
+            put(':');
+            debug_type(t);
+        }
+        put(' ');
         say_name(sym_name[v]);
         put('\n');
         ret;
