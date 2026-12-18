@@ -640,16 +640,25 @@ void debug_fun_at(i64 in 0..SYMS s) {
 }
 
 // One local of the function being written. Its value is where register allocation left it, over the whole function.
-// Far and lent variables hold an address rather than the value, and an array has no tag in version 1, so both are left out.
+// All with the tags the format already has: a read/edit parameter (or a whole lent one) keeps an address, so it is a
+// ptr; an array is the element's tag over its bytes, and its length is those bytes over the element's width.
 void debug_var_at(i64 in 0..SYMS v) {
     if (not want_debug or mute) { ret; }
     i64 in 0..TYPES t = sym_type[v];
-    if (sym_far[v] or sym_lent[v]) { ret; }
     u8 f = ty_form[t];
+    // A read/edit parameter keeps an address in its slot, not the value, so it is a ptr to what it stands for. A lent
+    // local is different: its data is still in its own slot, and only its address is handed to a call, so it is laid
+    // out below like any other local.
+    if (sym_far[v]) {
+        say("#@nfdbg var mem 14 ");
+        say_value(sym_slot[v]);
+        say(" 8 ptr ");
+        say_name(sym_name[v]);
+        put('\n');
+        ret;
+    }
     bool scalar = f == F_INT or f == F_BOOL;
-    bool strukt = f == F_STRUCT;
-    if (not scalar and not strukt) { ret; }
-    if (sym_reg[v] != 0 and not is_big(t)) {
+    if (scalar and sym_reg[v] != 0) {
         say("#@nfdbg var reg ");
         say_number(reg_of(sym_reg[v]));
         put(' ');
@@ -657,18 +666,25 @@ void debug_var_at(i64 in 0..SYMS v) {
         put(' ');
         say_name(sym_name[v]);
         put('\n');
-    } else {
-        // A scalar local lives in its frame slot as a whole 8-byte word (store64/load64); a struct takes its own size.
-        say("#@nfdbg var mem 14 ");
-        say_value(sym_slot[v]);
-        put(' ');
-        if (scalar) { say_value(8); } else { say_value(bytes_of(t)); }
-        put(' ');
-        debug_type(t);
-        put(' ');
-        say_name(sym_name[v]);
-        put('\n');
+        ret;
     }
+    if (not scalar and f != F_STRUCT and f != F_ARRAY) { ret; }
+    // In memory: a scalar as a whole 8-byte word (store64/load64), a struct as its own size, an array as its bytes with
+    // the element's tag, so a reader has its address, its element type, and its length as the bytes over the width.
+    say("#@nfdbg var mem 14 ");
+    say_value(sym_slot[v]);
+    put(' ');
+    if (scalar) { say_value(8); } else { say_value(bytes_of(t)); }
+    put(' ');
+    if (f == F_ARRAY) {
+        i64 in 0..MEM count = 0;
+        debug_type(innermost(t, count));
+    } else {
+        debug_type(t);
+    }
+    put(' ');
+    say_name(sym_name[v]);
+    put('\n');
 }
 
 // After a function's body: a var record for each of its locals, then endfun to close the function's instruction range.
