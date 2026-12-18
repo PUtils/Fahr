@@ -1,7 +1,7 @@
 #!/bin/sh
 # frc, the Fahr compiler. So far it compiles the core of the language, and says where each of a program's mistakes is.
 #
-#   frc build FILE [-o OUT]   makes a program from FILE
+#   frc build FILE [-o OUT] [-g]   makes a program from FILE; -g also writes OUT.nfdbg, a debug-info sidecar for the debugger
 #   frc prove FILE            has HOL4 prove FILE's contracts, and that its functions never go wrong
 #   frc check FILE            checks FILE's names, types and proofs, and says nothing if they are right
 #   frc check [FOLDER]        checks every .fahr file of the project: under the folder with the nearest fahr.config, from here up, or FOLDER
@@ -44,13 +44,14 @@ if [ "$1" = explain ]; then
 fi
 command=$1
 shift
-file= out= concise= pedantic= write= pick= all= first= json=
+file= out= concise= pedantic= write= pick= all= first= json= debug=
 while [ $# -gt 0 ]; do
     case "$1" in
         --concise) concise=1 ;;
         --json) json=1 ;;
         --first) first=1 ;;
         --pedantic) pedantic=p ;;
+        -g) [ "$command" = build ] || usage; debug=1 ;;
         --write) [ "$command" = fix ] || usage; write=1 ;;
         --all) [ "$command" = fix ] || usage; all=1 ;;
         --pick) [ "$command" = fix ] && [ $# -ge 2 ] || usage; case $2 in *[!0-9]*|''|0) echo "frc: --pick takes the number of a choice, from 1" >&2; exit 2 ;; esac; pick=$2; shift ;;
@@ -182,7 +183,10 @@ if [ "$command" != prove ] && [ -f "$file.proved" ] && [ "$(sed -n 1p "$file.pro
 fi
 # w: each message also says where what it is about ends, for the carets of the long form. report.awk takes it out of the short one.
 # The source is FILE, or the one given after the command.
-ask() { { printf '%s %s%sw%s\n%s\n' "$1" "$options" "$pedantic" "$proved" "$file"; [ -n "$preamble" ] && cat "$preamble"; cat "${2:-$file}"; } | "$exe"; }
+# build -g asks the compiler, with the D option, to weave .nfdbg debug-info markers into the assembly as comments.
+dbgflag=
+[ -n "$debug" ] && dbgflag=D
+ask() { { printf '%s %s%s%sw%s\n%s\n' "$1" "$options" "$pedantic" "$dbgflag" "$proved" "$file"; [ -n "$preamble" ] && cat "$preamble"; cat "${2:-$file}"; } | "$exe"; }
 
 # frc tells every error it finds, as it goes on after each from the next statement. With --first, only the first that it found is kept.
 # Leaves what frc said in $dir0/out.
@@ -266,3 +270,13 @@ chmod +x "$dir/out"
 # A new file, since macOS stops a program whose file was written over.
 rm -f "$out"
 mv "$dir/out" "$out"
+# With -g, turn the markers frc wove into the assembly into the .nfdbg sidecar the debugger reads (debug/nfdbg-format.md
+# in nanoFahr). nfdbg.awk counts the instructions to index the line table, functions and variables; the source hash
+# catches an edited source. This is its own artifact, apart from check and --json.
+if [ -n "$debug" ]; then
+    ver=$(sed -n 1p "$here/../VERSION" 2> /dev/null)
+    hash=$(shasum -a 256 "$file" 2> /dev/null | cut -d ' ' -f 1)
+    [ -z "$hash" ] && hash=$(sha256sum "$file" 2> /dev/null | cut -d ' ' -f 1)
+    rm -f "$out.nfdbg"
+    LC_ALL=C awk -f "$here/nfdbg.awk" -v producer="frc ${ver:-0}" -v filehash="${hash:+sha256:$hash}" "$dir/a.nfahr" > "$out.nfdbg"
+fi

@@ -16,6 +16,7 @@
 .Cm build
 .Ar file
 .Op Fl o Ar out
+.Op Fl g
 .Op Ar report-flag ...
 .Nm
 .Cm prove
@@ -68,7 +69,7 @@ says so and stops.
 .Pp
 The first word is the command:
 .Bl -tag -width "explain code"
-.It Cm build Ar file Op Fl o Ar out
+.It Cm build Ar file Oo Fl o Ar out Oc Op Fl g
 Make a program from
 .Ar file .
 The program is written to
@@ -85,6 +86,16 @@ Building needs microFahr's
 and
 .Ic mfrun
 .Pq see Sx ENVIRONMENT .
+With
+.Fl g ,
+also write
+.Ar out Ns Pa .nfdbg ,
+a debug-info sidecar for the debugger: the source span of each instruction, the functions, and the named variables with
+their registers or frame slots.
+It is a separate artifact from
+.Cm check
+and
+.Fl \-json .
 .It Cm prove Ar file
 Have HOL4 prove
 .Ar file Ns 's
@@ -307,6 +318,10 @@ finds, with its notes.
 .It Fl o Ar out
 Write the built program to
 .Ar out .
+.It Fl g
+Also write
+.Ar out Ns Pa .nfdbg ,
+the debug-info sidecar.
 .El
 .Ss fix
 .Bl -tag -width "--pick n"

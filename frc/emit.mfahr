@@ -570,3 +570,140 @@ void memory_routines() {
         say("N12b:\n    li r4, 1\n    bnz r3, N12c\n    jr r15\nN12c:\n    store8 r11, r1, 0\n    add r1, r1, r4\n    sub r3, r3, r4\n    jmp N12b\n");
     }
 }
+
+// ---- Debug info (frc build -g) ----
+//
+// With -g, frc weaves these comment lines into the assembly. nfas ignores them (a # starts a comment), and nfdbg.awk
+// turns them into the records of debug/nfdbg-format.md, counting the instructions between them to resolve the ranges.
+// All of it is written only in the real pass (not mute) and only when want_debug is on, so plain output is unchanged.
+// A marker sits right before the instruction it is about: say/put first writes out the held instruction (the previous
+// one), then the comment, so the next instruction the assembler sees is the one the marker names.
+
+// The 1-based source line of byte offset at.
+i64 in 1..SRC1 debug_line_of(i64 in 0..SRC1 at) {
+    i64 in 1..SRC1 line = 1;
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= at) { break; }
+        if (src[i] == '\n' and line < SRC) { line = line + 1; }
+    }
+    ret line;
+}
+
+// The 1-based character column of byte offset at. A UTF-8 continuation byte (0x80..0xBF) does not begin a character.
+i64 in 1..SRC1 debug_col_of(i64 in 0..SRC1 at) {
+    i64 in 0..SRC1 start = 0;
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= at) { break; }
+        if (src[i] == '\n') { start = i + 1; }
+    }
+    i64 in 1..SRC1 col = 1;
+    for (i64 p = start; p < SRC; p++) {
+        if (p >= at) { break; }
+        u8 c = src[p];
+        if ((c < 128 or c >= 192) and col < SRC) { col = col + 1; }
+    }
+    ret col;
+}
+
+// The tag the adapter renders a type by: i8..u64, u8 for a bool, @name for a struct, else ptr.
+void debug_type(i64 in 0..TYPES t) {
+    u8 f = ty_form[t];
+    if (f == F_INT) {
+        i64 in 0..8 w = ty_int[t];
+        if (w < 4) { put('i'); } else { put('u'); }
+        if (w == 0 or w == 4) { put('8'); }
+        else if (w == 1 or w == 5) { say("16"); }
+        else if (w == 2 or w == 6) { say("32"); }
+        else { say("64"); }
+    } else if (f == F_BOOL) {
+        say("u8");
+    } else if (f == F_STRUCT) {
+        put('@');
+        say_name(sym_name[ty_struct[t]]);
+    } else {
+        say("ptr");
+    }
+}
+
+// Before a function's first instruction: its declaration place and name. nfdbg.awk makes the fun record, its range the
+// instructions up to the matching endfun.
+void debug_fun_at(i64 in 0..SYMS s) {
+    if (not want_debug or mute) { ret; }
+    i64 in 0..SRC1 at = tok_at[node_tok[sym_node[s]]];
+    say("#@nfdbg fun ");
+    say_number(debug_line_of(at));
+    put(' ');
+    say_number(debug_col_of(at));
+    put(' ');
+    say_name(sym_name[s]);
+    put('\n');
+}
+
+// One local of the function being written. Its value is where register allocation left it, over the whole function.
+// Far and lent variables hold an address rather than the value, and an array has no tag in version 1, so both are left out.
+void debug_var_at(i64 in 0..SYMS v) {
+    if (not want_debug or mute) { ret; }
+    i64 in 0..TYPES t = sym_type[v];
+    if (sym_far[v] or sym_lent[v]) { ret; }
+    u8 f = ty_form[t];
+    bool scalar = f == F_INT or f == F_BOOL;
+    bool strukt = f == F_STRUCT;
+    if (not scalar and not strukt) { ret; }
+    if (sym_reg[v] != 0 and not is_big(t)) {
+        say("#@nfdbg var reg ");
+        say_number(reg_of(sym_reg[v]));
+        put(' ');
+        debug_type(t);
+        put(' ');
+        say_name(sym_name[v]);
+        put('\n');
+    } else {
+        // A scalar local lives in its frame slot as a whole 8-byte word (store64/load64); a struct takes its own size.
+        say("#@nfdbg var mem 14 ");
+        say_value(sym_slot[v]);
+        put(' ');
+        if (scalar) { say_value(8); } else { say_value(bytes_of(t)); }
+        put(' ');
+        debug_type(t);
+        put(' ');
+        say_name(sym_name[v]);
+        put('\n');
+    }
+}
+
+// After a function's body: a var record for each of its locals, then endfun to close the function's instruction range.
+void debug_locals_of(i64 in 0..SYMS s) {
+    if (not want_debug or mute) { ret; }
+    for (i64 v = sym_locals[s]; v < SYMS; v++) {
+        if (v > sym_last[s]) { break; }
+        if (sym_kind[v] == S_LOCAL) { debug_var_at(v); }
+    }
+    say("#@nfdbg endfun\n");
+}
+
+// Before a statement's first instruction: the source span it came from. nfdbg.awk makes the line-table row.
+void debug_line_at(i64 in 0..NODES n) {
+    if (not want_debug or mute) { ret; }
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = node_stop(n);
+    say("#@nfdbg line ");
+    say_number(debug_line_of(from));
+    put(' ');
+    say_number(debug_col_of(from));
+    put(' ');
+    say_number(debug_line_of(end));
+    put(' ');
+    say_number(debug_col_of(end));
+    put('\n');
+}
+
+// Once, at the top of the program: the source file and frc's calling convention (what nanoFahr leaves to the compiler).
+void debug_program_header() {
+    if (not want_debug or mute) { ret; }
+    say("#@nfdbg file 0 ");
+    for (i64 i = 0; i < 256; i++) {
+        if (i < path_len) { put(path[i]); }
+    }
+    put('\n');
+    say("#@nfdbg frame ret_reg=15 sp_reg=14 stack=mem grows=down ret_slot=0 zero_reg=11\n");
+}
