@@ -128,6 +128,7 @@ void now_holds(i64 in 0..SYMS s, i64 in 0..NODES value) {
         set_fact(s, v_known, v_from, v_to, below, true);
     } else {
         has_value(s);
+        if (is_text(sym_type[s])) { forget_below(s); }
     }
 }
 
@@ -332,6 +333,31 @@ i64 in 0..NODES follow_loop(i64 in 0..NODES n) {
         learn(cond, true);
         ret node_next[node_child[body]];
     }
+    if (is_rule(l, R_FOR_EACH)) {
+        // What it walks is worked out once. Each turn, the variable is any value of its type.
+        i64 in 0..NODES p = kid(l, 2);
+        if (sort_of(p) == K_EDIT) { p = node_next[p]; }
+        i64 in 0..NODES name = node_next[p];
+        prove(node_next[node_next[name]], node_over[l]);
+        show_invariants(l);
+        forget_written(l);
+        i64 in 0..TRAIL before = trail;
+        trust_invariants(l);
+        i64 in 0..SYMS v = node_sym[name];
+        i64 in 0..TYPES t = sym_type[v];
+        if (ty_form[t] == F_INT and is_text(node_over[l])) {
+            set_fact(v, true, 0, 1114111, 0, true);
+        } else if (ty_form[t] == F_INT) {
+            set_fact(v, not can_be_undefined(t), lowest(t), highest(t), 0, true);
+        } else {
+            set_fact(v, true, 0, 0, 0, true);
+        }
+        follow_open(after, Q_LOOP, 0);
+        open_before[deep] = before;
+        open_loop[deep] = n;
+        open_counts[deep] = false;
+        ret node_next[node_child[body]];
+    }
     i64 in 0..NODES p = kid(l, 2);
     i64 in 0..SYMS s = 0;
     if (sort_of(p) != K_SEMI) {
@@ -408,7 +434,7 @@ i64 in 0..NODES follow_statement(i64 in 0..NODES n) {
         learn(cond, true);
         ret node_next[node_child[kid(n, 4)]];
     }
-    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR)) { ret follow_loop(n); }
+    if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR) or is_rule(n, R_FOR_EACH)) { ret follow_loop(n); }
     if (is_rule(n, R_RETURN)) {
         follow_return(n);
         ret after;

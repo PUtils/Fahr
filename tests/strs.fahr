@@ -1,0 +1,38 @@
+host void print(read str text) = 1;
+ngc void line(str s) {
+    print(s);
+    print("\n");
+}
+ngc str twice(str s) {
+    ret s + s;
+}
+ngc panic i64 main() {
+    str a = "  Héllo, Wörld ΣΑΣ  ";
+    line(a.upper());
+    line(a.lower());
+    line(a.trim() + "|");
+    line(a.trimStart() + "|");
+    line(a.trimEnd() + "|");
+    line(a.count().toStr());
+    line(a.len.toStr());
+    line(a.indexOf("l").toStr() + " " + a.lastIndexOf("l").toStr());
+    line(a.includes("Wö").toStr() + " " + a.startsWith("  H").toStr() + " " + a.endsWith("x").toStr());
+    panic i64 i = 3;
+    if (i in 0..a.count()) { line(a.at(i)); }
+    line(a.slice(2, 7) + "|" + a.slice(-5) + "|" + a.slice(7, 2) + "|");
+    line("ab".repeat(3));
+    line("7".padStart(3, "0") + " " + "7".padEnd(4, "xy"));
+    line(a.replace("l", "L") + "|" + a.replaceFirst("l", "L") + "|" + a.replaceLast("l", "L") + "|" + a.replaceIndex[1]("l", "_"));
+    line(twice("ha"));
+    panic i64 n = -42;
+    modulo u8 b = 200;
+    line(n.toStr() + " " + b.toStr() + " " + true.toStr() + " " + false.toStr());
+    bool same = a == a.slice(0) and "a" < "b" and "b" >= "b" and "é" > "z" and "x" != "y";
+    line(same.toStr());
+    str k = "";
+    for (panic i64 j = 0; j < 3; j++) {
+        k = keep(j.toStr() + "!");
+    }
+    line(k);
+    ret 0;
+}

@@ -313,6 +313,13 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **`i128` to `u256`** are kept in memory, the low word first, and in a register as their address, as a struct is. Arithmetic is exact: both sides are
   made into nine words, which hold any sum, difference or product, and a routine puts the result in the type by its mode. Division goes bit by bit. A shift's
   amount or a bit's number of one of these types is used by its low word, as it is proved to be inside the type.
+- **`str`** is a length word and then the UTF-8 bytes, in room that frc works out from the whole program: each variable, parameter, result and part of an expression
+  has the most bytes it can hold, and a read of a local counts only what was put in it before, so `s = s + "!"` is fine. What grows in a loop without a bound is refused.
+  Every `str` in an array or a struct has the same room, so a program has one size for all of them. `keep()` copies; a function that writes a `str` it is given works on
+  its own copy, unless it is lent to edit. The methods are a library written in microFahr, [`lib/str.mfahr`](lib/str.mfahr), whose code is put in frc by
+  [`lib/make.py`](lib/make.py), and only what a program uses goes in it. Case and white space are Unicode's, from one table. A template, `` `${a} and ${b}` ``, is read as
+  `("" + (a).toStr() + " and " + (b).toStr() + "")`. `c"..."` is an `i8` array ending in 0. `for (T x in e)` walks an array, or the code points of a `str`, and
+  `for (edit T x in e)` writes the elements where they are.
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
   `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 
@@ -320,8 +327,12 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 |---|---|
 | [`emit.mfahr`](emit.mfahr) | Single instructions, where things are in memory, the routines that some operations call, and the debug-info markers |
 | [`gen.mfahr`](gen.mfahr) | Expressions, places and calls |
+| [`wide.mfahr`](wide.mfahr) | `i128` to `u256`: their arithmetic, bits and casts, and the routines for them |
 | [`code.mfahr`](code.mfahr) | Statements, functions and the whole program. It is gone through twice: first to see how much room everything takes, then to write it |
 | [`nfdbg.awk`](nfdbg.awk) | Turns the markers `build -g` leaves in the assembly into the `.nfdbg` sidecar |
+| [`strs.mfahr`](strs.mfahr) | `str`: text in quotes, the methods' types, what has to be proved of them, `keep()`, and how long each `str` can be |
+| [`strgen.mfahr`](strgen.mfahr) | The code for `str`, and the calls to the library |
+| [`strcode.mfahr`](strcode.mfahr) | The library, as `lib/make.py` writes it. Not to be changed by hand |
 
 ## Debug info
 
@@ -359,7 +370,9 @@ ends of their types, and must never do what the definition has no meaning for. T
 
 **The code does what the definition says.** [`check_code.py`](../tests/check_code.py) compiles each operation, cast and comparison, in each mode, on each integer type and on
 ranges, and runs it with numbers at the ends of the types and past them. It does the same with the made-up programs, which print what their functions give back and what is in
-their variables, and with [`structs.fahr`](../tests/structs.fahr) and [`kept.fahr`](../tests/kept.fahr), about what is kept in registers. All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
+their variables, and with [`structs.fahr`](../tests/structs.fahr) and [`kept.fahr`](../tests/kept.fahr), about what is kept in registers. Programs of `str` methods on
+characters whose case and white space are not simple, and [`strs.fahr`](../tests/strs.fahr), are run the same way, and [`each.fahr`](../tests/each.fahr) has to print what it should.
+`lib/make.py --test` runs the library on thousands of calls and compares each with Python. All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
 have to be what `mfc` makes of them. These are tests and not proofs, and nothing relates the code to the definition in HOL4 yet.
 
 **HOL4 proves what is right, and nothing else.** [`check_prove.py`](../tests/check_prove.py) runs `frc prove` on [`prove.fahr`](../tests/prove.fahr) and two examples, where it has to prove
@@ -393,7 +406,6 @@ A million bytes of source, 262,143 tokens and 65,535 different names. A file tha
 ## How fast it is
 
 60 frames of [the fire](../examples/fire.fahr), 320 by 200, without its window, in processor time on an M1 Pro, 2026-12-03:
-| [`wide.mfahr`](wide.mfahr) | `i128` to `u256`: their arithmetic, bits and casts, and the routines for them |
 
 | | nanoFahr's first interpreter | Its [prepared interpreter](https://github.com/PUtils/nanoFahr/blob/main/docs/design/speed.md) |
 |---|---|---|
@@ -405,5 +417,6 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 
 ## What comes next
 
-1. `frc prove` for arrays, structs, globals and host calls, then `spec` and `theorem` in the program.
-2. The rest of the language: `f64`, bits, `enum` and `match`, strings, pointers, `gc`, modules. Each needs its meaning in [the definition](../hol/README.md) first.
+1. The rest of the language, compiled before it is proved: `switch`, `enum` and `match`, `option` and `result`, errors, `f64`, methods and traits, generics,
+   pointers and `gc`, lists and maps, modules, threads.
+2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.

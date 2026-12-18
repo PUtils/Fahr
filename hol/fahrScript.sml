@@ -4,16 +4,16 @@
    mode at every line is known when the program is compiled. Not yet covered: f64, pointers, generics and threads. *)
 Theory fahr
 Ancestors
-  fahrInt integer list rich_list alist arithmetic string option
+  fahrInt fahrStr integer list rich_list alist arithmetic string option
 Libs
   intLib
 
-(* An array is its elements, in order, a grid is an array of arrays, and a struct is its fields, in order. *)
-Datatype: value = Num int | Undefined | Bool bool | Arr (value list) | Rec ((string # value) list)
+(* An array is its elements, in order, a grid is an array of arrays, and a struct is its fields, in order. A str is its code points. *)
+Datatype: value = Num int | Undefined | Bool bool | Arr (value list) | Rec ((string # value) list) | Str (num list)
 End
 
-(* A type. An array's length is left out only in a read or edit parameter. *)
-Datatype: kind = Int dest | Truth | Array (num option) kind | Struct ((string # kind) list)
+(* A type. An array's length is left out only in a read or edit parameter. Utf8 is str. *)
+Datatype: kind = Int dest | Truth | Array (num option) kind | Struct ((string # kind) list) | Utf8
 End
 
 Datatype: name = Local string | Global string
@@ -58,6 +58,7 @@ Definition has_def:
   (has (Array n k) v <=>
      case v of Arr vs => (case n of SOME m => LENGTH vs = m | NONE => T) /\ EVERY (has k) vs | _ => F) /\
   (has (Struct fs) v <=> case v of Rec vs => has_fields fs vs | _ => F) /\
+  (has Utf8 v <=> case v of Str cs => EVERY code_point cs | _ => F) /\
   (has_fields [] vs <=> vs = []) /\
   (has_fields ((f, k)::fs) vs <=>
      case vs of (g, v)::r => f = g /\ has k v /\ has_fields fs r | [] => F)
@@ -72,6 +73,7 @@ Definition zero_def:
        SOME m => (case zero k of SOME v => SOME (Arr (REPLICATE m v)) | NONE => NONE)
      | NONE => NONE) /\
   (zero (Struct fs) = case zero_fields fs of SOME vs => SOME (Rec vs) | NONE => NONE) /\
+  (zero Utf8 = SOME (Str [])) /\
   (zero_fields [] = SOME []) /\
   (zero_fields ((f, k)::fs) =
      case zero k of
@@ -86,6 +88,19 @@ End
 Datatype: cmp = Equal | Less | AtMost
 End
 
+(* The methods of str, by what they take after the str itself: nothing, a str, or an integer. *)
+Datatype: sone = Upper | Lower | Trim | TrimStart | TrimEnd | Count
+End
+
+Datatype: stext = IndexOf | LastIndexOf | Includes | StartsWith | EndsWith
+End
+
+Datatype: snum = At | SliceFrom | Repeat
+End
+
+Datatype: sreplace = Replace | ReplaceFirst | ReplaceLast
+End
+
 (* Bin has no destination of its own: it follows that of where the expression is written. A comparison and an index say theirs. Cast c b e is e as c,
    where b is what e has before it: the operations in e follow b, not c. Bit wrap c x n and WithBit wrap c x n v take the bits of x as type c, and
    wrap says n is wrapped round c's width, as in x##n. *)
@@ -94,6 +109,9 @@ Datatype:
       | BoolConst bool | Compare cmp dest exp exp | In dest exp int int | IsUndefined dest exp
       | Not exp | And exp exp | Or exp exp | Choose exp exp exp
       | Flip exp | Bit bool dest exp exp | WithBit bool dest exp exp exp | Implies exp exp | Iff exp exp
+      | Chars (num list) | Join exp exp | Order cmp exp exp | ToStr (dest option) exp
+      | SOne sone exp | SText stext exp exp | SNum snum exp exp | Slice exp exp exp | Pad bool exp exp exp | Swap sreplace exp exp exp
+      | SwapAt exp exp exp exp
 End
 
 (* fahr.config's express: whether a mode applies after each operation, or once at the end. *)
@@ -245,7 +263,90 @@ Definition field_def:
 End
 
 Definition length_def:
-  length v = case v of Arr vs => Done (Num (&LENGTH vs)) 0 | _ => Refuse
+  length v = case v of Arr vs => Done (Num (&LENGTH vs)) 0 | Str cs => Done (Num (&bytes cs)) 0 | _ => Refuse
+End
+
+(* ---- str ---- *)
+
+(* What a str's integer arguments are worked out in *)
+Definition plain_def:
+  plain = <| mode := SOME Panic ; ity := I64 ; range := NONE |>
+End
+
+Definition str_order_def:
+  str_order c v w =
+    case (v, w) of
+      (Str a, Str b) => Done (Bool (case c of Equal => a = b | Less => str_less a b | AtMost => a = b \/ str_less a b)) 0
+    | _ => Refuse
+End
+
+(* toStr(): an integer in decimal, Undefined as "Undefined", a bool as true or false *)
+Definition to_text_def:
+  to_text v =
+    case v of
+      Num i => Done (Str (int_str i)) 0
+    | Undefined => Done (Str undefined_str) 0
+    | Bool b => Done (Str (bool_str b)) 0
+    | Str cs => Done (Str cs) 0
+    | _ => Refuse
+End
+
+Definition str_one_def:
+  str_one f v =
+    case v of
+      Str s =>
+        Done (case f of
+                Upper => Str (upper s) | Lower => Str (lower s) | Trim => Str (trim s)
+              | TrimStart => Str (trim_start s) | TrimEnd => Str (trim_end s) | Count => Num (&LENGTH s)) 0
+    | _ => Refuse
+End
+
+Definition str_text_def:
+  str_text f v w =
+    case (v, w) of
+      (Str s, Str p) =>
+        Done (case f of
+                IndexOf => Num (index_of p s) | LastIndexOf => Num (last_index p s) | Includes => Bool (includes p s)
+              | StartsWith => Bool (starts_with p s) | EndsWith => Bool (ends_with p s)) 0
+    | _ => Refuse
+End
+
+Definition str_num_def:
+  str_num f v w =
+    case (v, w) of
+      (Str s, Num i) =>
+        (case f of
+           At => (case at i s of SOME t => Done (Str t) 0 | NONE => Refuse)
+         | SliceFrom => Done (Str (slice i (&LENGTH s) s)) 0
+         | Repeat => (case repeat i s of SOME t => Done (Str t) 0 | NONE => Refuse))
+    | _ => Refuse
+End
+
+Definition str_slice_def:
+  str_slice v a b =
+    case (v, a, b) of (Str s, Num i, Num j) => Done (Str (slice i j s)) 0 | _ => Refuse
+End
+
+Definition str_pad_def:
+  str_pad start v n w =
+    case (v, n, w) of
+      (Str s, Num i, Str p) => Done (Str (if start then pad_start i p s else pad_end i p s)) 0
+    | _ => Refuse
+End
+
+Definition str_swap_def:
+  str_swap f v w x =
+    case (v, w, x) of
+      (Str s, Str p, Str t) =>
+        Done (Str (case f of Replace => replace_all p t s | ReplaceFirst => replace_first p t s | ReplaceLast => replace_last p t s)) 0
+    | _ => Refuse
+End
+
+Definition str_swap_at_def:
+  str_swap_at v n w x =
+    case (v, n, w, x) of
+      (Str s, Num i, Str p, Str t) => (case replace_index i p t s of SOME r => Done (Str r) 0 | NONE => Refuse)
+    | _ => Refuse
 End
 
 Definition truth_def:
@@ -253,10 +354,7 @@ Definition truth_def:
   (truth _ = Refuse)
 End
 
-(* Where there is no integer to follow, operations are in panic i64. *)
-Definition plain_def:
-  plain = <| mode := SOME Panic ; ity := I64 ; range := NONE |>
-End
+(* Where there is no integer to follow, operations are in panic i64, which plain is. *)
 
 (* eval h s d e: e's value, its operations following d. and, or and ?: work out only what they need. *)
 Definition eval_def:
@@ -302,7 +400,28 @@ Definition eval_def:
   (eval h s d (Implies a b) =
      bind (bind (eval h s d a) truth) (\t. if t then eval h s d b else Done (Bool T) 0)) /\
   (eval h s d (Iff a b) =
-     bind (bind (eval h s d a) truth) (\t. bind (bind (eval h s d b) truth) (\u. Done (Bool (t = u)) 0)))
+     bind (bind (eval h s d a) truth) (\t. bind (bind (eval h s d b) truth) (\u. Done (Bool (t = u)) 0))) /\
+  (eval h s d (Chars cs) = Done (Str cs) 0) /\
+  (eval h s d (Join a b) =
+     bind (eval h s plain a) (\v. bind (eval h s plain b) (\w.
+       case (v, w) of (Str x, Str y) => Done (Str (x ++ y)) 0 | _ => Refuse))) /\
+  (eval h s d (Order f a b) = bind (eval h s plain a) (\v. bind (eval h s plain b) (str_order f v))) /\
+  (eval h s d (ToStr c e) =
+     case c of
+       SOME t => bind (bind (eval h s t e) (put t)) to_text
+     | NONE => bind (eval h s plain e) to_text) /\
+  (eval h s d (SOne f a) = bind (eval h s plain a) (str_one f)) /\
+  (eval h s d (SText f a b) = bind (eval h s plain a) (\v. bind (eval h s plain b) (str_text f v))) /\
+  (eval h s d (SNum f a b) = bind (eval h s plain a) (\v. bind (bind (eval h s plain b) (put plain)) (str_num f v))) /\
+  (eval h s d (Slice a b c) =
+     bind (eval h s plain a) (\v. bind (bind (eval h s plain b) (put plain)) (\i. bind (bind (eval h s plain c) (put plain)) (str_slice v i)))) /\
+  (eval h s d (Pad start a b c) =
+     bind (eval h s plain a) (\v. bind (bind (eval h s plain b) (put plain)) (\n. bind (eval h s plain c) (str_pad start v n)))) /\
+  (eval h s d (Swap f a b c) =
+     bind (eval h s plain a) (\v. bind (eval h s plain b) (\w. bind (eval h s plain c) (str_swap f v w)))) /\
+  (eval h s d (SwapAt a n b c) =
+     bind (eval h s plain a) (\v. bind (bind (eval h s plain n) (put plain)) (\i.
+       bind (eval h s plain b) (\w. bind (eval h s plain c) (str_swap_at v i w)))))
 End
 
 (* An expression's value, put where a type is wanted. Only an integer is changed on the way. *)
@@ -371,10 +490,12 @@ Datatype: arg = Value exp | Lend name (step list)
 End
 
 (* Loop name cond step body is for and while: step runs after each turn, and after a continue. Assign x is a declaration of a local or an assignment
-   to all of it, and Store one to a global or to part of a variable. Call to f args puts f's result in a local, if to names one. *)
+   to all of it, and Store one to a global or to part of a variable. Call to f args puts f's result in a local, if to names one. Each name x d e
+   body is for (c in s), with x in d taking each code point of the str e in turn: Walk is how far it has got. *)
 Datatype:
   stmt = Skip | Assign string kind exp | Store name (step list) kind exp
        | Seq stmt stmt | If exp stmt stmt | Loop (string option) exp stmt stmt
+       | Each (string option) string dest exp stmt | Walk (string option) string dest (num list) stmt
        | Break (string option) | Continue (string option)
        | Return kind exp | ReturnVoid
        | Call ((string # kind) option) string (arg list)
@@ -512,12 +633,13 @@ End
 
 (* ---- Host calls ---- *)
 
-(* A range cannot be promised by a host, which writes any number. *)
+(* A range cannot be promised by a host, which writes any number. A str is only sent, as its bytes. *)
 Definition host_kind_def:
   (host_kind (Int d) <=> d.range = NONE) /\
   (host_kind Truth <=> T) /\
   (host_kind (Array n k) <=> host_kind k) /\
   (host_kind (Struct fs) <=> host_fields fs) /\
+  (host_kind Utf8 <=> T) /\
   (host_fields [] <=> T) /\
   (host_fields ((f, k)::fs) <=> host_kind k /\ host_fields fs)
 End
@@ -528,6 +650,7 @@ Definition raw_def:
   (raw Truth v = case v of Bool b => [if b then 1 else 0] | _ => []) /\
   (raw (Array n k) v = case v of Arr vs => FLAT (MAP (raw k) vs) | _ => []) /\
   (raw (Struct fs) v = case v of Rec vs => raw_fields fs vs | _ => []) /\
+  (raw Utf8 v = case v of Str cs => MAP (\b. &b) (FLAT (MAP utf8 cs)) | _ => []) /\
   (raw_fields [] vs = []) /\
   (raw_fields ((f, k)::fs) vs = case vs of (g, v)::r => raw k v ++ raw_fields fs r | [] => [])
 End
@@ -589,7 +712,7 @@ End
 (* A host takes no Undefined by value, and gives back one number or nothing. *)
 Definition host_ok_def:
   host_ok ps m res <=>
-    EVERY (\(x, p, k). host_kind k) ps /\ EVERY (\(x, v). v <> Undefined) m /\
+    EVERY (\(x, p, k). host_kind k /\ (k = Utf8 ==> p <> Edit)) ps /\ EVERY (\(x, v). v <> Undefined) m /\
     (case res of NONE => T | SOME (Int d) => d.range = NONE | SOME Truth => T | _ => F)
 End
 
@@ -634,6 +757,10 @@ Definition broken_def:
   (broken name (Returns v) <=> F)
 End
 
+Definition str_of_def:
+  str_of v = case v of Str cs => SOME cs | _ => NONE
+End
+
 (* Fuel is how deep the running goes, not a limit the program has: a program that ends, ends for some fuel. *)
 Definition run_def:
   (run 0 h P s c = NoFuel) /\
@@ -654,6 +781,17 @@ Definition run_def:
                if out = Next then run n h P w (Loop name c step body) else Rejected)
            else Ended v (if broken name sig then Next else sig))
        else Ended u Next)) /\
+  (run (SUC n) h P s (Each name x d e body) =
+     using (eval h s plain e) s (\v t. case str_of v of SOME cs => run n h P t (Walk name x d cs body) | NONE => Rejected)) /\
+  (run (SUC n) h P s (Walk name x d cs body) =
+     case cs of
+       [] => Ended s Next
+     | c::rest =>
+         using (put d (Num (&c))) s (\i t.
+           ends (assign (Local x) i t) (\u out.
+             ends (run n h P u body) (\v sig.
+               if turns name sig then run n h P v (Walk name x d rest body)
+               else Ended v (if broken name sig then Next else sig))))) /\
   (run (SUC n) h P s (Break lab) = Ended s (Breaks lab)) /\
   (run (SUC n) h P s (Continue lab) = Ended s (Continues lab)) /\
   (run (SUC n) h P s (Return k e) = using (write h s k e) s (\v t. Ended t (Returns (SOME v)))) /\
@@ -725,6 +863,12 @@ Proof
   Cases >> simp[more_same]
 QED
 
+Theorem more_list[local]:
+  !l a a' f g. more a a' /\ (!x xs. more (f x xs) (g x xs)) ==> more (list_CASE l a f) (list_CASE l a' g)
+Proof
+  Cases >> simp[]
+QED
+
 Theorem more_func[local]:
   !v f f' g g'. (!a b. more (f a b) (f' a b)) /\ (!a b c. more (g a b c) (g' a b c)) ==> more (func_CASE v f g) (func_CASE v f' g')
 Proof
@@ -743,7 +887,8 @@ Proof
   Induct >- simp[more_def, run_def] >>
   rpt gen_tac >> Cases_on `c` >> once_rewrite_tac[run_def] >>
   rpt (FIRST [MATCH_ACCEPT_TAC more_same, first_assum MATCH_ACCEPT_TAC, match_mp_tac more_ends, match_mp_tac more_using,
-              match_mp_tac more_if, match_mp_tac more_func, match_mp_tac more_lookup, conj_tac, gen_tac, CHANGED_TAC BETA_TAC, split_lookup])
+              match_mp_tac more_if, match_mp_tac more_func, match_mp_tac more_lookup, match_mp_tac more_list, conj_tac, gen_tac,
+              CHANGED_TAC BETA_TAC, split_lookup])
 QED
 
 Theorem run_more_fuel:
@@ -1095,7 +1240,8 @@ Proof
   Induct >- simp[run_def] >> rpt gen_tac >> Cases_on `?dst f args. c = Call dst f args` >- metis_tac[call_run_kept] >>
   Cases_on `c` >> fs[] >> simp[run_def, kept_ended] >>
   rpt (FIRST [MATCH_ACCEPT_TAC kept_ended, rewrite_tac[kept_rejected] >> NO_TAC, first_assum MATCH_ACCEPT_TAC, MATCH_ACCEPT_TAC store_kept,
-              match_mp_tac kept_using, match_mp_tac kept_ends, match_mp_tac kept_if, conj_tac, gen_tac, strip_tac, CHANGED_TAC BETA_TAC]) >>
+              match_mp_tac kept_using, match_mp_tac kept_ends, match_mp_tac kept_if, conj_tac, gen_tac, strip_tac, CHANGED_TAC BETA_TAC,
+              irule assign_kept >> simp[] >> NO_TAC, CASE_TAC]) >>
   irule assign_kept >> simp[]
 QED
 

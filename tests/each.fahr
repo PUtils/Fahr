@@ -1,0 +1,35 @@
+host void print(read str text) = 1;
+struct P { modulo i64 x; modulo i64 y; }
+ngc modulo i64 total(read modulo i64[] xs) {
+    modulo i64 sum = 0;
+    for (modulo i64 v in xs) { sum = sum + v; }
+    ret sum;
+}
+ngc void zero(edit modulo i64[] xs) {
+    for (edit modulo i64 v in xs) { v = 0; }
+}
+ngc panic i64 main() {
+    modulo i64[5] a = 0;
+    for (panic i64 i = 0; i < 5; i++) { a[i] = (i * 10) as modulo i64; }
+    for (edit modulo i64 v in a) {
+        if (v == 30) { break; }
+        v = v + 1;
+    }
+    print(total(a).toStr() + "\n");
+    P[3] ps = 0;
+    for (edit P p in ps) { p.x = 7; p.y = p.x * 2; }
+    modulo i64 s = 0;
+    for (P p in ps) { s = s + p.x + p.y; p.x = 100; }
+    print(s.toStr() + " " + ps[1].x.toStr() + "\n");
+    str w = "héllo😀";
+    for (modulo u32 c in w) {
+        if (c == 108) { continue; }
+        print(c.toStr() + " ");
+        w = "x";
+    }
+    print(w + "\n");
+    for (modulo u32 c in "ab".upper()) { print(c.toStr() + "\n"); }
+    zero(a);
+    print(total(a).toStr() + "\n");
+    ret 5;
+}
