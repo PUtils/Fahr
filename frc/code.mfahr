@@ -294,6 +294,7 @@ void write_body() {
     say(": ; ");
     say_name(sym_name[s]);
     put('\n');
+    debug_fun_at(s);
     li(SA, sym_size[s]);
     op3("sub", SP, SP, SA);
     if (not sym_leaf[s]) { mem("store64", RA, SP, 0); }
@@ -327,10 +328,12 @@ void write_body() {
             if (deep < 1) { break; }
             n = code_close();
         } else {
+            debug_line_at(n);
             n = code_statement(n);
         }
     }
     if (sym_type[s] == t_void) { leave_function(); }
+    debug_locals_of(s);
     if (mute) {
         sym_temps[s] = temps;
         sym_size[s] = plus(plus(frame_used, 0), times(word, 8));
@@ -565,6 +568,7 @@ void write_program(i64 in 0..NODES root) {
     mute = false;
     held = false;
 
+    debug_program_header();
     say("; ");
     for (i64 i = 0; i < 256; i++) {
         if (i < path_len) { put(path[i]); }

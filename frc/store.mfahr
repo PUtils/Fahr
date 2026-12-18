@@ -93,6 +93,7 @@ global {
     bool no_gc;
     bool no_ngc;
     bool pedantic;
+    bool want_debug;                    // write .nfdbg debug-info markers into the assembly, for frc build -g
     bool under_prints;                  // what main gives back can be Undefined, and then the program prints it and ends with this
     i64 in 0..256 under_code;
     i64 in 0..NAMES entry_name;

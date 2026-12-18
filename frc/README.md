@@ -312,9 +312,29 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 
 | File | What it does |
 |---|---|
-| [`emit.mfahr`](emit.mfahr) | Single instructions, where things are in memory, and the routines that some operations call |
+| [`emit.mfahr`](emit.mfahr) | Single instructions, where things are in memory, the routines that some operations call, and the debug-info markers |
 | [`gen.mfahr`](gen.mfahr) | Expressions, places and calls |
 | [`code.mfahr`](code.mfahr) | Statements, functions and the whole program. It is gone through twice: first to see how much room everything takes, then to write it |
+| [`nfdbg.awk`](nfdbg.awk) | Turns the markers `build -g` leaves in the assembly into the `.nfdbg` sidecar |
+
+## Debug info
+
+`frc build FILE -g` also writes `OUT.nfdbg`, the sidecar the [debugger](https://github.com/PUtils/nanoFahr) reads to work at the source
+level: which source span each instruction came from, where each function is and over which instructions, and which register or
+memory slot holds each named variable. It is a distinct artifact, apart from `check` and `--json`; the debugger runs without it at
+the bytecode level, and with it the source level switches on. The format is [`debug/nfdbg-format.md`](https://github.com/PUtils/nanoFahr) in the nanoFahr repository.
+
+- **How.** With `-g`, frc weaves `#@nfdbg` comment lines into the assembly, each right before the instruction it is about. `nfas`
+  ignores them, so the program is the same; [`nfdbg.awk`](nfdbg.awk) counts the instructions between them to turn each into a record with the
+  right instruction indices, and writes the sidecar next to the program.
+- **The call convention frc declares.** nanoFahr has no call stack: `jal rA, t` writes the return index to register `A`. frc returns
+  through `r15`, keeps the stack in memory at `r14` growing down, and a function that calls out saves its return index at the start of
+  its frame. The sidecar says so in a `frame` record, and the debugger rebuilds the call stack from it.
+- **The variables it shows.** A named `i8`..`u64` or `bool`, in its register or its frame slot, and a struct as the bytes of its slot.
+  A variable lives over the whole function, where register allocation keeps it. An array, and a parameter held by address, are left out
+  for now, as the format has one tag per variable and none for them yet.
+- **Catching a stale sidecar.** `target code_len` is the number of instructions, which the debugger checks against the program, and
+  `filehash` is a hash of the source, to catch an edit.
 
 ## How it is tested
 
