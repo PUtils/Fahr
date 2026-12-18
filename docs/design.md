@@ -1011,6 +1011,9 @@ for (edit Point p in points) { p.x = 0; }
 - **`hash` always names its method:** `hash("ada", xxh3)`, with one of `xxh3`, `siphash`, `fnv1a`, `crc32`, `sha256` and `blake3`. So no method has to be kept for
   good as a default.
 
+**Running out of room for nodes** (decided 2026-12-18). When a list or a map needs a node or a table and there is no memory left for it, the
+program ends with exit code 125, with no message, as an `assertive` stop does.
+
 **The first index** (decided 2026-12-02). An array starts at 0. `fahr.config` can change that for a project or for the files listed:
 
 ```
@@ -1086,6 +1089,9 @@ join(w);
 ```
 
 `recv` blocks. **`spawn` starts a named function** (decided 2026-12-02), so everything a thread gets is in the call.
+
+**When every thread waits** (decided 2026-12-18), on a `recv`, a `send` or a `join`, none can go on, and the program ends with exit code 124,
+with no message. Its own code keeps it apart from running out of nodes, 125, and from an `assertive` stop, 126.
 
 **The thread theorem rules out the two most common problems, races and deadlocks.**
 
