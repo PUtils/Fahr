@@ -7,7 +7,7 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 | Status | Meaning | Entries |
 |---|---|---|
 | **Written** | The page is here, and `tests/check_reference.py` checks its examples | 8 |
-| **From microFahr** | The page carries over unchanged, and links to microFahr's | 41 |
+| **From microFahr** | Its meaning carries over, and the page is ported: written here with examples in Fahr's form, which the reference's checks compile | 41 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 37 |
 | **New, decided** | Not in microFahr, and decided. Needs its page | 139 |
 | | Total | 225, of which 86 are microFahr's pages |
@@ -16,7 +16,7 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
 is. Every example is checked by a test, as microFahr's `tests/check_reference.py` checks its own: an example compiles and does what
 the page says, and an example marked as refused is refused. Each page states a fact about Fahr's definition in HOL4, by
-[the rule](../design.md#the-rule). A page from microFahr is linked until Fahr has a compiler to check it against, then copied here.
+[the rule](../design.md#the-rule). A page from microFahr is ported (decided 2026-12-18): its meaning is kept, and its examples are written again in Fahr's form, with `gc` or `ngc` on every function and an overflow mode on every integer type, since microFahr's do not compile as they are.
 A new page is written once its feature is designed.
 
 ## Types
