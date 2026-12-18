@@ -1,7 +1,7 @@
 (* The meaning of Fahr's core: expressions, statements, calls, structs, globals and host calls.
 
    A program here is one the compiler has already read. Each place an integer goes to carries its destination, with any over applied, since the
-   mode at every line is known when the program is compiled. Not yet covered: f64, pointers, bit operations, generics and threads. *)
+   mode at every line is known when the program is compiled. Not yet covered: f64, pointers, generics and threads. *)
 Theory fahr
 Ancestors
   fahrInt integer list rich_list alist arithmetic string option
@@ -79,18 +79,21 @@ Definition zero_def:
      | NONE => NONE)
 End
 
-Datatype: op = Plus | Minus | Times | Divide | Remainder
+(* && || ^ << >> <<| |>> are BitAnd BitOr BitXor Shl Shr Rotl Rotr. *)
+Datatype: op = Plus | Minus | Times | Divide | Remainder | BitAnd | BitOr | BitXor | Shl | Shr | Rotl | Rotr
 End
 
 Datatype: cmp = Equal | Less | AtMost
 End
 
 (* Bin has no destination of its own: it follows that of where the expression is written. A comparison and an index say theirs. Cast c b e is e as c,
-   where b is what e has before it: the operations in e follow b, not c. *)
+   where b is what e has before it: the operations in e follow b, not c. Bit wrap c x n and WithBit wrap c x n v take the bits of x as type c, and
+   wrap says n is wrapped round c's width, as in x##n. *)
 Datatype:
   exp = Const int | Var name | Text string | Clear kind | Field exp string | Length exp | Bin op exp exp | Cast dest dest exp | Index exp dest exp
       | BoolConst bool | Compare cmp dest exp exp | In dest exp int int | IsUndefined dest exp
       | Not exp | And exp exp | Or exp exp | Choose exp exp exp
+      | Flip exp | Bit bool dest exp exp | WithBit bool dest exp exp exp | Implies exp exp | Iff exp exp
 End
 
 (* fahr.config's express: whether a mode applies after each operation, or once at the end. *)
@@ -140,12 +143,84 @@ Definition arith_def:
   (arith Remainder a b = if b = 0 then NONE else SOME (a rem b:int))
 End
 
+(* ---- Bits ---- *)
+
+(* A number of type t as its bits, from 0 up to the type's size, and back. *)
+Definition unsigned_def:
+  unsigned t (i:int) = i % size t
+End
+
+Definition from_bits_def:
+  from_bits t (u:int) = if signed t /\ half t <= u then u - size t else u
+End
+
+(* The lowest n bits of two numbers, put together bit by bit by f. *)
+Definition bits_op_def:
+  (bits_op 0 f (a:num) (b:num) = 0n) /\
+  (bits_op (SUC n) f a b = 2 * bits_op n f (a DIV 2) (b DIV 2) + (if f (ODD a) (ODD b) then 1 else 0))
+End
+
+(* Bit k of a number. *)
+Definition bit_of_def:
+  bit_of k (a:num) = ODD (a DIV 2 ** k)
+End
+
+Definition bitwise_def:
+  bitwise t f (a:int) (b:int) = from_bits t (& (bits_op (width t) f (Num (unsigned t a)) (Num (unsigned t b))))
+End
+
+(* A shift or rotate by the width or more is refused: it has to be proved smaller. << lets bits fall off whatever the mode, and >> keeps the sign. *)
+Definition shift_ok_def:
+  shift_ok t (n:int) <=> 0 <= n /\ n < & (width t)
+End
+
+Definition rotl_def:
+  rotl t (a:int) n = let u = unsigned t a ; k = 2 ** n in from_bits t ((u * & k + u / (size t / & k)) % size t)
+End
+
+(* Bit operations work on the bits of the type the expression follows. *)
+Definition opr_def:
+  opr t f a b =
+    case f of
+      BitAnd => SOME (bitwise t $/\ a b)
+    | BitOr => SOME (bitwise t $\/ a b)
+    | BitXor => SOME (bitwise t (\x y. x <> y) a b)
+    | Shl => if shift_ok t b then SOME (from_bits t (unsigned t (a * & (2 ** Num b)))) else NONE
+    | Shr => if shift_ok t b then SOME (a / & (2 ** Num b)) else NONE
+    | Rotl => if shift_ok t b then SOME (rotl t a (Num b)) else NONE
+    | Rotr => if shift_ok t b then SOME (rotl t a ((width t - Num b) MOD width t)) else NONE
+    | _ => arith f a b
+End
+
+(* ~ *)
+Definition flip_def:
+  flip t (a:int) = from_bits t (size t - 1 - unsigned t a)
+End
+
+(* x#n, and x##n when wrap is set. *)
+Definition bit_at_def:
+  bit_at t wrap (a:int) (n:int) =
+    if wrap then SOME (bit_of (Num (n % & (width t))) (Num (unsigned t a)))
+    else if shift_ok t n then SOME (bit_of (Num n) (Num (unsigned t a))) else NONE
+End
+
+(* x with #n = v *)
+Definition with_bit_def:
+  with_bit t wrap (a:int) (n:int) v =
+    let k = (if wrap then SOME (Num (n % & (width t))) else if shift_ok t n then SOME (Num n) else NONE) in
+      case k of
+        NONE => NONE
+      | SOME k =>
+          let u = unsigned t a ; set = bit_of k (Num u) in
+            SOME (from_bits t (if v = set then u else if v then u + & (2 ** k) else u - & (2 ** k)))
+End
+
 Definition compute_def:
   compute h d f v w =
     case (v, w) of
-      (Num a, Num b) => (case arith f a b of SOME i => after h d (Num i) | NONE => Refuse)
+      (Num a, Num b) => (case opr d.ity f a b of SOME i => after h d (Num i) | NONE => Refuse)
     | (Num a, Undefined) => if f = Divide \/ f = Remainder then Refuse else after h d Undefined
-    | (Undefined, Num b) => if arith f 0 b = NONE then Refuse else after h d Undefined
+    | (Undefined, Num b) => if opr d.ity f 0 b = NONE then Refuse else after h d Undefined
     | (Undefined, Undefined) => if f = Divide \/ f = Remainder then Refuse else after h d Undefined
     | _ => Refuse
 End
@@ -178,6 +253,11 @@ Definition truth_def:
   (truth _ = Refuse)
 End
 
+(* Where there is no integer to follow, operations are in panic i64. *)
+Definition plain_def:
+  plain = <| mode := SOME Panic ; ity := I64 ; range := NONE |>
+End
+
 (* eval h s d e: e's value, its operations following d. and, or and ?: work out only what they need. *)
 Definition eval_def:
   (eval h s d (Const i) = Done (Num i) 0) /\
@@ -205,12 +285,24 @@ Definition eval_def:
   (eval h s d (Or a b) =
      bind (bind (eval h s d a) truth) (\t. if t then Done (Bool T) 0 else eval h s d b)) /\
   (eval h s d (Choose c a b) =
-     bind (bind (eval h s d c) truth) (\t. if t then eval h s d a else eval h s d b))
-End
-
-(* Where there is no integer to follow, operations are in panic i64. *)
-Definition plain_def:
-  plain = <| mode := SOME Panic ; ity := I64 ; range := NONE |>
+     bind (bind (eval h s d c) truth) (\t. if t then eval h s d a else eval h s d b)) /\
+  (eval h s d (Flip a) =
+     bind (eval h s d a) (\v. case v of Num i => after h d (Num (flip d.ity i)) | Undefined => after h d Undefined | _ => Refuse)) /\
+  (eval h s d (Bit wrap c a n) =
+     bind (bind (eval h s c a) (put c)) (\v. bind (eval h s c n) (\w.
+       case (v, w) of
+         (Num i, Num k) => (case bit_at c.ity wrap i k of SOME b => Done (Bool b) 0 | NONE => Refuse)
+       | _ => Refuse))) /\
+  (eval h s d (WithBit wrap c a n b) =
+     bind (bind (eval h s c a) (put c)) (\v. bind (eval h s c n) (\w. bind (bind (eval h s c b) truth) (\t.
+       case (v, w) of
+         (Num i, Num k) => (case with_bit c.ity wrap i k t of SOME j => put c (Num j) | NONE => Refuse)
+       | (Undefined, Num k) => if bit_at c.ity wrap 0 k = NONE then Refuse else put c Undefined
+       | _ => Refuse)))) /\
+  (eval h s d (Implies a b) =
+     bind (bind (eval h s d a) truth) (\t. if t then eval h s d b else Done (Bool T) 0)) /\
+  (eval h s d (Iff a b) =
+     bind (bind (eval h s d a) truth) (\t. bind (bind (eval h s d b) truth) (\u. Done (Bool (t = u)) 0)))
 End
 
 (* An expression's value, put where a type is wanted. Only an integer is changed on the way. *)

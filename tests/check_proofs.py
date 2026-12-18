@@ -14,7 +14,7 @@ from concurrent.futures import ProcessPoolExecutor
 import check_frc
 import run_hol
 
-INTS = ["panic i64", "panic i64", "panic i32", "panic i8", "panic u8", "panic u64", "modulo u8", "modulo i8", "clamp i64", "clamp i8", "modulo i64", "wassertive i8", "assertive i8"]
+INTS = ["panic i64", "panic i64", "panic i32", "panic i8", "panic u8", "panic u64", "modulo u8", "modulo i8", "clamp i64", "clamp i8", "modulo i64", "wassertive i8", "assertive i8", "panic i4", "modulo u4", "clamp i4"]
 
 
 class Maker:
@@ -47,6 +47,8 @@ class Maker:
         return re.search(r"[iu]\d+", t)[0]
 
     def literal(self, w):
+        if w in ("i4", "u4"):
+            return self.pick(["0", "1", "2", "3", "5", "7"] + (["-1", "-5"] if w == "i4" else ["15"]))
         small = ["0", "1", "2", "3", "4", "5", "7", "10"]
         return self.pick(small + (["100", "127"] if w in ("i8", "u8") else ["100", "127", "128", "255", "1000"]) + (["-1", "-5", "-127"] if w[0] == "i" else []))
 
@@ -145,7 +147,7 @@ class Maker:
     @staticmethod
     def highest(t):
         ends = re.search(r"in (-?\d+)\.\.(-?\d+)", t)
-        return str(int(ends[2]) - 1) if ends else {"i8": "127", "i32": "2147483647", "i64": "9223372036854775807", "u8": "255", "u64": "18446744073709551615"}[Maker.width(t)]
+        return str(int(ends[2]) - 1) if ends else {"i4": "7", "u4": "15", "i8": "127", "i32": "2147483647", "i64": "9223372036854775807", "u8": "255", "u64": "18446744073709551615"}[Maker.width(t)]
 
     def spoil(self, env, n, t, deep=1):
         """Something that may change n after it was tested, or may not."""
@@ -364,7 +366,7 @@ class Maker:
                     elif t in ("panic i64", "panic i8") and self.chance(0.3):
                         v = "big + 1" if w == "i64" else "byte + 1"
                     else:
-                        high = {"i8": 127, "i32": 2147483647, "i64": 9223372036854775807, "u8": 255, "u64": 18446744073709551615}[w]
+                        high = {"i4": 7, "u4": 15, "i8": 127, "i32": 2147483647, "i64": 9223372036854775807, "u8": 255, "u64": 18446744073709551615}[w]
                         v = str(self.pick([0, 1, 3, 4, 5, 10, high, high] + ([-1, -high if w != "i64" else -5] if w[0] == "i" else [])))
                     body.append(f"{t} {n} = {v};")
                     args.append(n)

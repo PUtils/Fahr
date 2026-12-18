@@ -23,6 +23,11 @@
 @V_TEST (20)        // jumps if the part is true, or if it is not
 @V_JUDGE (21)       // the same for a comparison whose sides are worked out
 @V_TELL (18)        // whether the value of a choice is Undefined, where it could also be the lowest number
+@V_FLIP (22)        // ~
+@V_SAME (23)        // whether two bools are the same, for iff
+@V_BIT (24)         // x#n: bit n of the integer below it. of is 1 for ##, which wraps n round
+@V_WITH (25)        // x with #n = v, with x, n and v one above the other
+@V_LOW (26)         // the low word of an integer of more than a word, which is all of a number proved to be small, as a shift's or a bit's
 
 // What a place is in
 @PL_FRAME (0)
@@ -114,17 +119,19 @@ bool wraps(i64 in 0..TYPES t) {
 }
 
 // Only the low bits that an integer type has.
-void cut(i64 in 0..16 r, i64 in 0..16 from, i64 in 0..8 w) {
+void cut(i64 in 0..16 r, i64 in 0..16 from, i64 in 0..14 w) {
     if (w == 0) { op2("sext8", r, from); }
     if (w == 1) { op2("sext16", r, from); }
     if (w == 2) { op2("sext32", r, from); }
     if (w == 4) { op3("and", r, from, number_in(255, 3)); }
     if (w == 5) { op3("and", r, from, number_in(65535, 3)); }
     if (w == 6) { op2("zext32", r, from); }
+    if (w == 8) { sext4(r, from, 3); }
+    if (w == 9) { op3("and", r, from, number_in(15, 3)); }
 }
 
 // A number in a word that is past the ends of a signed type of up to 32 bits is Undefined.
-void check_ends(i64 in 0..16 r, i64 in 0..8 w) {
+void check_ends(i64 in 0..16 r, i64 in 0..14 w) {
     i64 in 0..MEM inside = new_label();
     i64 low = smallest(w) + 1;
     i64 count = too_large(w) - low;
@@ -141,7 +148,7 @@ void check_ends(i64 in 0..16 r, i64 in 0..8 w) {
 
 // Puts the exact number in r1 and r2 in type t, with the routine of its mode, and gives it back in r1.
 void put_exact(i64 in 0..TYPES t) {
-    i64 in 0..8 w = ty_int[t];
+    i64 in 0..14 w = ty_int[t];
     modulo u64 from = smallest(w) as u64;
     modulo u64 last = too_large(w) as u64;
     last = last - 1;
@@ -157,7 +164,7 @@ void put_exact(i64 in 0..TYPES t) {
     if (can_be_undefined(t)) { from = from + 1; }
     constant_to(3, from);
     constant_to(4, last);
-    if (w < 4) { li(5, 1); } else { li(5, 0); }
+    if (signed_int(w)) { li(5, 1); } else { li(5, 0); }
     if (wraps(t)) {
         call_routine(N_WRAP);
     } else if (ty_mode[t] == M_CLAMP) {
@@ -170,12 +177,12 @@ void put_exact(i64 in 0..TYPES t) {
 }
 
 // Puts value temp, which is a number of integer type b in a word, in type t.
-void put_word(i64 in 0..DEEP temp, i64 in 0..8 b, i64 in 0..TYPES t) {
-    i64 in 0..8 w = ty_int[t];
+void put_word(i64 in 0..DEEP temp, i64 in 0..14 b, i64 in 0..TYPES t) {
+    i64 in 0..14 w = ty_int[t];
     i64 in 0..7 m = ty_mode[t];
     bool checked = m == M_NONE or m == M_PANIC;
     // frc has proved these.
-    if (checked and (ty_ranged[t] or w >= 4)) { ret; }
+    if (checked and (ty_ranged[t] or not signed_int(w))) { ret; }
     if (wraps(t) and not ty_ranged[t] and int_size(w) == 8) { ret; }
     if (checked and w == 3 and b != 7) { ret; }
     i64 in 0..16 from = taken(temp, SA);
@@ -186,7 +193,7 @@ void put_word(i64 in 0..DEEP temp, i64 in 0..8 b, i64 in 0..TYPES t) {
         ret;
     }
     move(r, from);
-    if (checked and w < 3 and b != 7) {
+    if (checked and narrow_signed(w) and b != 7) {
         check_ends(r, w);
     } else if (checked and w == 3) {
         i64 in 0..MEM inside = new_label();
@@ -196,7 +203,7 @@ void put_word(i64 in 0..DEEP temp, i64 in 0..8 b, i64 in 0..TYPES t) {
         put_label(inside);
     } else {
         move(1, r);
-        if (b < 4) {
+        if (signed_int(b)) {
             li(2, 63);
             op3("sra", 2, r, 2);
         } else {
@@ -220,25 +227,31 @@ bool surely_in(i64 in 0..TYPES b, i64 in 0..TYPES a) {
 void put_in(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
     if (ty_form[t] != F_INT) { ret; }
     i64 in 0..TYPES from = comes_as(n, on_the_way(t));
+    if (is_wide(t)) {
+        if (node_type[n] == t_number and not chosen_number(n) or fit_put[n] == 1) { ret; }
+        if (from == 0) { from = without_range(t); }
+        if (not surely_in(t, from)) { wide_put(temp, from, t); }
+        ret;
+    }
     if (surely_in(t, from) or node_type[n] == t_number and not chosen_number(n) or fit_put[n] == 1) { ret; }
     if (from == 0) { put_word(temp, ty_int[t], t); } else { put_word(temp, ty_int[from], t); }
 }
 
 // ---- Arithmetic ----
 
-void plain_step(i64 in 0..KINDS k, i64 in 0..8 w, i64 in 0..16 r, i64 in 0..16 a, i64 in 0..16 b) {
+void plain_step(i64 in 0..KINDS k, i64 in 0..14 w, i64 in 0..16 r, i64 in 0..16 a, i64 in 0..16 b) {
     if (k == K_PLUS) { op3("add", r, a, b); }
     if (k == K_MINUS) { op3("sub", r, a, b); }
     if (k == K_STAR) { op3("mul", r, a, b); }
-    if (k == K_SLASH and w < 4) { op3("divs", r, a, b); }
-    if (k == K_SLASH and w >= 4) { op3("divu", r, a, b); }
-    if (k == K_PERCENT and w < 4) { op3("rems", r, a, b); }
-    if (k == K_PERCENT and w >= 4) { op3("remu", r, a, b); }
+    if (k == K_SLASH and signed_int(w)) { op3("divs", r, a, b); }
+    if (k == K_SLASH and not signed_int(w)) { op3("divu", r, a, b); }
+    if (k == K_PERCENT and signed_int(w)) { op3("rems", r, a, b); }
+    if (k == K_PERCENT and not signed_int(w)) { op3("remu", r, a, b); }
 }
 
 // The same with the whole result, in r1 and r2.
-void exact_step(i64 in 0..KINDS k, i64 in 0..8 w, i64 in 0..16 a, i64 in 0..16 b) {
-    bool minus = w < 4;
+void exact_step(i64 in 0..KINDS k, i64 in 0..14 w, i64 in 0..16 a, i64 in 0..16 b) {
+    bool minus = signed_int(w);
     if (k == K_PERCENT or k == K_SLASH and not minus) {
         plain_step(k, w, 1, a, b);
         if (minus) {
@@ -276,7 +289,15 @@ void keep_above(i64 in 0..TYPES way) {
 
 // Value temp and the one after it, in way. The rest says what the two could be besides numbers that way has.
 void operate(i64 in 0..KINDS k, i64 in 0..DEEP temp, i64 in 0..TYPES way, bool a_undefined, i64 in 0..MEM a_told, bool b_undefined, i64 in 0..MEM b_told, bool lowest_number, bool fits) {
-    i64 in 0..8 w = ty_int[way];
+    if (is_wide(way)) {
+        wide_operate(k, temp, way, a_undefined, b_undefined, fits);
+        ret;
+    }
+    if (is_bit_operator(k)) {
+        bit_operate(k, temp, way, a_undefined, b_undefined);
+        ret;
+    }
+    i64 in 0..14 w = ty_int[way];
     i64 in 0..7 m = ty_mode[way];
     bool divides = k == K_SLASH or k == K_PERCENT;
     i64 in 0..16 a = taken(temp, SA);
@@ -287,7 +308,7 @@ void operate(i64 in 0..KINDS k, i64 in 0..DEEP temp, i64 in 0..TYPES way, bool a
     } else if (wraps(way) and not ty_ranged[way]) {
         plain_step(k, w, r, a, b);
         cut(r, r, w);
-    } else if ((m == M_PANIC or m == M_NONE) and w >= 4) {
+    } else if ((m == M_PANIC or m == M_NONE) and not signed_int(w)) {
         // Proved to fit
         plain_step(k, w, r, a, b);
     } else if (m == M_PANIC or m == M_NONE) {
@@ -329,7 +350,7 @@ void operate(i64 in 0..KINDS k, i64 in 0..DEEP temp, i64 in 0..TYPES way, bool a
             if (k == K_MINUS) { op3("csub", r, a, b); }
             if (k == K_STAR) { op3("cmul", r, a, b); }
         }
-        if (w < 3) { check_ends(r, w); }
+        if (narrow_signed(w)) { check_ends(r, w); }
         if (jumped) { put_label(end); }
     } else if (int_size(w) == 8 or w == 6 and k == K_STAR) {
         exact_step(k, w, a, b);
@@ -344,6 +365,94 @@ void operate(i64 in 0..KINDS k, i64 in 0..DEEP temp, i64 in 0..TYPES way, bool a
         ret;
     }
     hold(temp, r);
+}
+
+// ---- Bits ----
+
+bool is_bit_operator(i64 in 0..KINDS k) {
+    ret k == K_BITAND or k == K_BITOR or k == K_CARET or k == K_SHL or k == K_MORE or k == K_ROTL or k == K_ROTR;
+}
+
+// The bits of a signed number of fewer than 64 bits, as a number from 0, in r.
+void low_bits(i64 in 0..16 r, i64 in 0..16 from, i64 in 0..14 w) {
+    if (w == 8) { op3("and", r, from, number_in(15, 3)); }
+    else if (w == 0) { op3("and", r, from, number_in(255, 3)); }
+    else if (w == 1) { op3("and", r, from, number_in(65535, 3)); }
+    else if (w == 2) { op2("zext32", r, from); }
+    else { move(r, from); }
+}
+
+// A number made of a type's bits is put in its way: on a signed type with panic, its lowest number is Undefined, and a range keeps its mode.
+void bits_into(i64 in 0..DEEP temp, i64 in 0..16 r, i64 in 0..TYPES way) {
+    i64 in 0..14 w = ty_int[way];
+    i64 in 0..7 m = ty_mode[way];
+    if (not ty_ranged[way] and (m == M_PANIC or m == M_NONE) and narrow_signed(w)) {
+        i64 in 0..MEM inside = new_label();
+        li(3, smallest(w));
+        op3("eq", 3, r, 3);
+        jump_if_not(3, inside);
+        constant_to(r, UNDEF);
+        put_label(inside);
+    }
+    hold(temp, r);
+    if (ty_ranged[way]) { put_word(temp, w, way); }
+}
+
+// && || ^ << >> <<| |>>, on the bits of way. An Undefined on either side gives Undefined, but a shift's amount is proved to be a number.
+void bit_operate(i64 in 0..KINDS k, i64 in 0..DEEP temp, i64 in 0..TYPES way, bool a_undefined, bool b_undefined) {
+    i64 in 0..14 w = ty_int[way];
+    i64 in 0..257 bits = bits_of(w);
+    bool shift = k == K_SHL or k == K_MORE or k == K_ROTL or k == K_ROTR;
+    i64 in 0..16 a = taken(temp, SA);
+    i64 in 0..16 b = taken(above(temp), SB);
+    i64 in 0..16 r = into(temp, SA);
+    i64 in 0..MEM end = new_label();
+    bool jumped = false;
+    if (a_undefined) {
+        jumped = true;
+        move(r, a);
+        a = r;
+        constant_to(3, UNDEF);
+        op3("eq", 3, 3, a);
+        jump_if(3, end);
+    }
+    if (b_undefined and not shift) {
+        jumped = true;
+        i64 in 0..MEM number = new_label();
+        constant_to(3, UNDEF);
+        op3("eq", 4, 3, b);
+        jump_if_not(4, number);
+        move(r, 3);
+        jump(end);
+        put_label(number);
+    }
+    if (k == K_BITAND) { op3("and", r, a, b); }
+    if (k == K_BITOR) { op3("or", r, a, b); }
+    if (k == K_CARET) { op3("xor", r, a, b); }
+    if (k == K_SHL) {
+        op3("shl", r, a, b);
+        cut(r, r, w);
+    }
+    if (k == K_MORE) {
+        if (signed_int(w)) { op3("sra", r, a, b); } else { op3("shr", r, a, b); }
+    }
+    if (k == K_ROTL or k == K_ROTR) {
+        // The bits that leave one end come back at the other. By 0, the second shift is by the width, which is 0 on 64 bits and leaves nothing below.
+        low_bits(5, a, w);
+        li(3, bits);
+        op3("sub", 3, 3, b);
+        if (k == K_ROTL) {
+            op3("shl", 4, 5, b);
+            op3("shr", 3, 5, 3);
+        } else {
+            op3("shr", 4, 5, b);
+            op3("shl", 3, 5, 3);
+        }
+        op3("or", r, 4, 3);
+        cut(r, r, w);
+    }
+    if (jumped) { put_label(end); }
+    bits_into(temp, r, way);
 }
 
 // n is an operator. left is the value before it, if that is the first one.
@@ -378,6 +487,7 @@ void look_at(i64 in 0..NODES n) {
     pl_moves = false;
     pl_length = false;
     pl_sum = false;
+    pl_packed = false;
     pl_sym = s;
     pl_word = sym_kind[s] == S_LOCAL and not sym_far[s] and not sym_lent[s] and not is_big(t);
     if (sym_kind[s] == S_GLOBAL) {
@@ -388,13 +498,20 @@ void look_at(i64 in 0..NODES n) {
         off = 0;
     }
     for (i64 i = 0; i < NODES; i++) {
-        if (k == 0) { break; }
+        if (k == 0 or is_bit_suffix(k)) { break; }
         i64 in 0..NODES x = node_next[node_child[k]];
         if (sort_of(node_child[k]) == K_LBRACKET) {
             t = ty_elem[t];
+            i64 in 0..MEM size = bytes_of(t);
+            if (packed(t)) {
+                // From here on, halves of a byte are counted.
+                if (not pl_packed) { off = times(off, 2); }
+                pl_packed = true;
+                size = halves_of(t);
+            }
             if (known_index(x)) {
                 i64 in LOW..HIGH v = node_value[x];
-                if (v in 0..MEM) { off = plus(off, times(v, bytes_of(t))); }
+                if (v in 0..MEM) { off = plus(off, times(v, size)); }
             } else {
                 pl_moves = true;
             }
@@ -415,7 +532,7 @@ void look_at(i64 in 0..NODES n) {
     }
     pl_off = off;
     pl_type = t;
-    if (pl_moves) { find_sum(n); }
+    if (pl_moves and not pl_packed) { find_sum(n); }
 }
 
 // Whether the indexes of a place that are not known are all sums of local variables. Then they are one sum, in term_sym and term_rest, which changes nothing and can be
@@ -478,7 +595,9 @@ void do_indexes(i64 in 0..NODES n, i64 in 0..DEEP temp) {
             }
             i64 in 0..DEEP to = temp;
             if (not one) { to = above(temp); }
-            do_next(V_SCALE, 0, 0, 0, to, bytes_of(t));
+            i64 in 0..MEM size = bytes_of(t);
+            if (pl_packed and packed(t)) { size = halves_of(t); } else if (pl_packed) { size = times(size, 2); }
+            do_next(V_SCALE, 0, 0, 0, to, size);
             if (not one) { do_of[todo] = 1; }
             value_as(x, node_over[k], to);
         }
@@ -635,8 +754,25 @@ i64 in 0..16 far_address(i64 in 0..16 spare) {
     ret spare;
 }
 
+// After look_at, for a packed place: the address of its byte in SA, and how far its bits are shifted in SB.
+void packed_reach(i64 in 0..DEEP temp) {
+    i64 in 0..16 half = ZR;
+    if (pl_moves) { half = taken(temp, SB); }
+    if (pl_off != 0) { op3("add", SB, half, number_in(pl_off, 3)); } else { move(SB, half); }
+    i64 in 0..16 base = SP;
+    if (pl_kind == PL_GLOBAL) { base = ZR; }
+    if (pl_kind == PL_FAR) { base = far_address(SA); }
+    li(3, 1);
+    op3("shr", 4, SB, 3);
+    op3("add", SA, base, 4);
+    op3("and", SB, SB, 3);
+    li(3, 2);
+    op3("shl", SB, SB, 3);
+}
+
 void do_address(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     look_at(n);
+    if (pl_packed) { not_yet(n, "lending or copying part of an array of i4 or u4"); }
     reach(temp);
     i64 in 0..16 base = pl_base;
     i64 in 0..16 r = into(temp, SA);
@@ -684,6 +820,13 @@ void do_load(i64 in 0..NODES n, i64 in 0..DEEP temp) {
         hold(temp, r);
         ret;
     }
+    if (pl_packed) {
+        packed_reach(temp);
+        i64 in 0..16 r = into(temp, SA);
+        load_packed(pl_type, r);
+        hold(temp, r);
+        ret;
+    }
     reach(temp);
     i64 in 0..16 r = into(temp, SA);
     load(pl_type, r, pl_base, pl_off);
@@ -719,6 +862,12 @@ void do_store(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..DEEP from, bool 
             keep_in(own, taken(from, SB));
         }
         is_in(from, own);
+        ret;
+    }
+    if (pl_packed) {
+        move(5, taken(from, SB));
+        packed_reach(temp);
+        store_packed(pl_type, known);
         ret;
     }
     // A sum is worked out above the value.
@@ -860,7 +1009,11 @@ void do_args(i64 in 0..NODES a, i64 in 0..NODES call, i64 in 0..DEEP temp, i64 i
     if (with_len) { after = above(after); }
     do_next(V_ARGS, next_argument(a), call, 0, after, plus(which, 1));
     if (part_pass[p] == P_COPY) {
-        if (is_big(t)) {
+        if (is_wide(t)) {
+            if (host_call) { not_yet(a, "i128 to u256 for a host"); }
+            if (node_type[a] != t_number and not is_call(no_parens(a))) { do_next(V_COPY, 0, 0, t, temp, 0); }
+            value_as(a, t, temp);
+        } else if (is_big(t)) {
             if (host_call) { not_yet(a, "a struct or an array for a host that is not lent"); }
             if (node_type[a] != t_number and not is_call(no_parens(a))) { do_next(V_COPY, 0, 0, t, temp, 0); }
             do_next(V_VALUE, a, 0, t, temp, 0);
@@ -938,7 +1091,7 @@ void do_host(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     move(r, 0);
     if (ty_form[t] == F_INT) {
         cut(r, r, ty_int[t]);
-        if (can_be_undefined(t) and ty_int[t] < 3) { check_ends(r, ty_int[t]); }
+        if (can_be_undefined(t) and narrow_signed(ty_int[t])) { check_ends(r, ty_int[t]); }
     } else {
         op3("eq", r, r, ZR);
         op3("eq", r, r, ZR);
@@ -1091,7 +1244,7 @@ bool can_move(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in -1..2 more) {
     if (not is_number_now(n)) { ret false; }
     i64 in LOW..HIGH v = node_value[no_parens(n)];
     if (v <= LOW + 1 or v >= HIGH - 2) { ret false; }
-    ret not (ty_int[t] >= 4 and v == 0 and more == -1);
+    ret not (not signed_int(ty_int[t]) and v == 0 and more == -1);
 }
 
 // Writes the comparison n, or its opposite if sense is false, as something that is 0 or not. Gives the register it is in. exact says it has to be 0 or 1.
@@ -1100,7 +1253,11 @@ i64 in 0..16 judge(i64 in 0..NODES n, i64 in 0..DEEP temp, bool sense, bool exac
     i64 in 0..KINDS o = sort_of(node_next[a]);
     i64 in 0..NODES b = node_next[node_next[a]];
     i64 in 0..TYPES t = node_over[n];
-    bool minus = ty_form[t] == F_INT and ty_int[t] < 4;
+    if (is_wide(t)) {
+        wide_judge(n, temp, sense);
+        ret 4;
+    }
+    bool minus = ty_form[t] == F_INT and signed_int(ty_int[t]);
     i64 in 0..DEEP second = above(temp);
     if (o == K_IN) {
         i64 in 0..NODES c = last_kid(n);
@@ -1179,9 +1336,10 @@ void do_sides(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     i64 in 0..NODES b = node_next[node_next[first]];
     i64 in 0..NODES c = node_next[node_next[b]];
     i64 in 0..TYPES t = node_over[n];
-    if (c != 0 and not is_number_now(c)) { value_as(c, t, above(above(temp))); }
-    if (not is_number_now(b)) { value_as(b, t, above(temp)); }
-    if (not is_number_now(first)) { value_as(first, t, temp); }
+    bool all = is_wide(t);
+    if (c != 0 and (all or not is_number_now(c))) { value_as(c, t, above(above(temp))); }
+    if (all or not is_number_now(b)) { value_as(b, t, above(temp)); }
+    if (all or not is_number_now(first)) { value_as(first, t, temp); }
 }
 
 // Jumps to l if n is true, or false if sense is.
@@ -1235,7 +1393,9 @@ void jump_on(i64 in 0..NODES n, bool sense, i64 in 0..MEM l) {
 // A number as it is written, whatever its size, or = 0 for a struct or an array.
 void do_number_value(i64 in 0..NODES node, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
     i64 in 0..NODES n = no_parens(node);
-    if (is_big(way)) {
+    if (is_wide(way)) {
+        wide_number(n, way, temp);
+    } else if (is_big(way)) {
         i64 in 0..16 r = into(temp, SA);
         i64 in 0..MEM size = bytes_of(way);
         i64 in 0..MEM area = room_for(size);
@@ -1280,6 +1440,23 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         i64 in 0..16 r = into(temp, SA);
         if (k == K_TRUE) { li(r, 1); } else { li(r, 0); }
         hold(temp, r);
+    } else if ((is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) and is_bit_suffix(last_kid(n))) {
+        i64 in 0..NODES s = last_kid(n);
+        i64 in 0..NODES wrap = 0;
+        if (sort_of(node_child[s]) == K_HASHES) { wrap = 1; }
+        do_next(V_BIT, 0, wrap, bits_of_node[s], temp, 0);
+        if (is_wide(node_over[s])) { do_next(V_LOW, 0, 0, 0, above(temp), 0); }
+        do_next(V_VALUE, bit_value(node_next[node_child[s]]), 0, node_over[s], above(temp), 0);
+        do_next(V_LOAD, n, 0, 0, temp, 0);
+        do_indexes(n, temp);
+    } else if (is_with(n)) {
+        i64 in 0..NODES wrap = 0;
+        if (sort_of(kid(n, 2)) == K_HASHES) { wrap = 1; }
+        do_next(V_WITH, 0, wrap, node_type[first], temp, 0);
+        do_next(V_VALUE, last_kid(n), 0, t_i64, above(above(temp)), 0);
+        if (is_wide(node_over[n])) { do_next(V_LOW, 0, 0, 0, above(temp), 0); }
+        do_next(V_VALUE, bit_value(kid(n, 3)), 0, node_over[n], above(temp), 0);
+        do_next(V_VALUE, first, 0, node_type[first], temp, 0);
     } else if (k == K_NAME or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
         do_next(V_LOAD, n, 0, 0, temp, 0);
         do_indexes(n, temp);
@@ -1297,6 +1474,17 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
     } else if (is_rule(n, R_UNARY) and sort_of(first) == K_MINUS) {
         do_next(V_MINUS, n, 0, way, temp, 0);
         do_next(V_VALUE, last_kid(n), 0, way, above(temp), 0);
+    } else if (is_rule(n, R_UNARY) and sort_of(first) == K_TILDE) {
+        do_next(V_FLIP, n, 0, way, temp, 0);
+        do_next(V_VALUE, last_kid(n), 0, way, temp, 0);
+    } else if (is_rule(n, R_SHIFT)) {
+        // One shift: the number, in way, and its amount, in its own type.
+        i64 in 0..NODES by = last_kid(n);
+        do_next(V_STEP, node_next[first], 0, way, temp, 0);
+        do_of[todo] = first;
+        if (is_wide(node_want[by])) { do_next(V_LOW, 0, 0, 0, above(temp), 0); }
+        do_next(V_VALUE, by, 0, node_want[by], above(temp), 0);
+        do_next(V_VALUE, first, 0, way, temp, 0);
     } else if (is_rule(n, R_NOT) or is_rule(n, R_UNARY) and sort_of(first) == K_BANG) {
         do_next(V_NOT, 0, 0, 0, temp, 0);
         do_next(V_VALUE, last_kid(n), 0, t_i64, temp, 0);
@@ -1313,7 +1501,7 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         value_as(first, t, temp);
     } else if (as_sum(n, temp)) {
         ret;
-    } else if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT)) {
+    } else if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) {
         i64 in 0..NODES b = last_kid(n);
         for (i64 i = 0; i < NODES; i++) {
             if (b == first or b == 0) { break; }
@@ -1355,6 +1543,20 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         do_next(V_HOME, 0, 0, 0, temp, 0);
         do_next(V_VALUE, kid(n, 2), 0, way, temp, 0);
         do_next(V_TEST, first, 0, 0, temp, other);
+    } else if (is_rule(n, R_IMPLICATION)) {
+        // a implies b is true when a is not, and otherwise it is b.
+        i64 in 0..MEM end = new_label();
+        do_next(V_LABEL, 0, 0, 0, 0, end);
+        do_next(V_HOME, 0, 0, 0, temp, 0);
+        do_next(V_VALUE, last_kid(n), 0, t_i64, temp, 0);
+        do_next(V_JUMP_IF, 0, 0, 0, temp, end);
+        do_next(V_HOME, 0, 0, 0, temp, 0);
+        do_next(V_NOT, 0, 0, 0, temp, 0);
+        do_next(V_VALUE, first, 0, t_i64, temp, 0);
+    } else if (is_rule(n, R_EQUIVALENCE)) {
+        do_next(V_SAME, 0, 0, 0, temp, 0);
+        do_next(V_VALUE, last_kid(n), 0, t_i64, above(temp), 0);
+        do_next(V_VALUE, first, 0, t_i64, temp, 0);
     } else {
         not_yet(n, "this, as code");
     }
@@ -1362,7 +1564,7 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
 
 // Arithmetic on local variables where nothing can go past the ends is only a sum, whatever the order it is written in. It is worked out as one if that is shorter.
 bool as_sum(i64 in 0..NODES n, i64 in 0..DEEP temp) {
-    if (not is_rule(n, R_SUM) and not is_rule(n, R_PRODUCT) or temp >= 3) { ret false; }
+    if (not is_rule(n, R_SUM) and not is_rule(n, R_PRODUCT) or temp >= 3 or is_wide(node_type[n])) { ret false; }
     no_terms();
     term_strict = true;
     term_code = true;
@@ -1401,7 +1603,10 @@ bool as_sum(i64 in 0..NODES n, i64 in 0..DEEP temp) {
 void do_is(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
     i64 in 0..16 from = taken(temp, SA);
     i64 in 0..16 r = into(temp, SA);
-    if (can_be_undefined(t)) {
+    if (can_be_undefined(t) and is_wide(t)) {
+        wide_undefined(from, wide_words(t));
+        move(r, 3);
+    } else if (can_be_undefined(t)) {
         constant_to(3, UNDEF);
         op3("eq", r, from, 3);
     } else {
@@ -1425,15 +1630,60 @@ void work() {
         if (what == V_VALUE) { do_value(n, t, temp); }
         if (what == V_PUT and number == 0) { put_in(n, t, temp); }
         if (what == V_PUT and number == 1 and ty_form[t] == F_INT and node_want[of] != 0) {
-            if (not surely_in(t, node_want[of]) and fit_put[of] != 1) { put_word(temp, ty_int[node_want[of]], t); }
+            i64 in 0..TYPES from = node_want[of];
+            if (is_wide(t) or is_wide(from)) {
+                if (ty_int[from] != ty_int[t] or not surely_in(t, from) and fit_put[of] != 1) { wide_put(temp, from, t); }
+            } else if (not surely_in(t, from) and fit_put[of] != 1) {
+                put_word(temp, ty_int[from], t);
+            }
         }
         if (what == V_STEP) { do_step(n, of, t, temp); }
-        if (what == V_MINUS) {
+        if (what == V_MINUS and is_wide(t)) {
+            i64 in 0..NODES x = last_kid(n);
+            wide_negate(temp, t, maybe_undefined(x, t), fit_made[x] == 1);
+        } else if (what == V_MINUS) {
             i64 in 0..NODES x = last_kid(n);
             is_in(temp, ZR);
             bool has_low = false;
             if (t == t_i64) { has_low = maybe_lowest(x, t); }
             operate(K_MINUS, temp, t, false, 0, maybe_undefined(x, t), told_apart(x, t), has_low, fit_made[x] == 1);
+        }
+        if (what == V_FLIP and is_wide(t)) {
+            wide_flip(temp, t, maybe_undefined(last_kid(n), t));
+        } else if (what == V_FLIP) {
+            // ~x is x xor all ones, which keeps a signed number signed. An unsigned one has only its own bits.
+            i64 in 0..NODES x = last_kid(n);
+            i64 in 0..16 from = taken(temp, SA);
+            i64 in 0..16 r = into(temp, SA);
+            i64 in 0..MEM end = new_label();
+            if (maybe_undefined(x, t)) {
+                move(r, from);
+                from = r;
+                constant_to(3, UNDEF);
+                op3("eq", 3, 3, from);
+                jump_if(3, end);
+            }
+            li(3, -1);
+            op3("xor", r, from, 3);
+            if (not signed_int(ty_int[t])) { cut(r, r, ty_int[t]); }
+            put_label(end);
+            bits_into(temp, r, t);
+        }
+        if (what == V_BIT and is_wide(t)) {
+            wide_bit(t, of == 1, temp);
+        } else if (what == V_WITH and is_wide(t)) {
+            wide_with(t, of == 1, temp);
+        } else if (what == V_BIT) {
+            do_bit(t, of == 1, temp);
+        } else if (what == V_WITH) {
+            do_with(t, of == 1, temp);
+        }
+        if (what == V_SAME) {
+            i64 in 0..16 a = taken(temp, SA);
+            i64 in 0..16 b = taken(above(temp), SB);
+            i64 in 0..16 r = into(temp, SA);
+            op3("eq", r, a, b);
+            hold(temp, r);
         }
         if (what == V_NOT) {
             i64 in 0..16 from = taken(temp, SA);
@@ -1444,6 +1694,12 @@ void work() {
         if (what == V_COMPARE) { do_compare(n, temp); }
         if (what == V_IS) { do_is(t, temp); }
         if (what == V_HOME) { bring_home(temp); }
+        if (what == V_LOW) {
+            i64 in 0..16 a = taken(temp, SA);
+            i64 in 0..16 r = into(temp, SA);
+            mem("load64", r, a, 0);
+            hold(temp, r);
+        }
         if (what == V_TEST) { do_test(n, of == 1, temp, number); }
         if (what == V_JUDGE) { jump_if(judge(n, temp, of == 1, false), number); }
         if (what == V_LABEL) { put_label(number); }
@@ -1471,9 +1727,71 @@ void work() {
 }
 
 // Writes n's value, as type t, into temp.
+// The number of a bit, in b, wrapped round the bits of type t into r4 if wrap is set.
+i64 in 0..16 bit_number(i64 in 0..TYPES t, bool wrap, i64 in 0..16 b) {
+    if (not wrap) { ret b; }
+    li(3, bits_of(ty_int[t]) - 1);
+    op3("and", 4, b, 3);
+    ret 4;
+}
+
+// x#n: x is value temp, of type t, and n the one above it.
+void do_bit(i64 in 0..TYPES t, bool wrap, i64 in 0..DEEP temp) {
+    i64 in 0..16 x = taken(temp, SA);
+    i64 in 0..16 b = bit_number(t, wrap, taken(above(temp), SB));
+    i64 in 0..16 r = into(temp, SA);
+    op3("shr", r, x, b);
+    li(3, 1);
+    op3("and", r, r, 3);
+    hold(temp, r);
+}
+
+// x with #n = v: x is value temp, of type t, then n, then v. An Undefined x stays Undefined.
+void do_with(i64 in 0..TYPES t, bool wrap, i64 in 0..DEEP temp) {
+    i64 in 0..16 x = taken(temp, SA);
+    i64 in 0..16 b = bit_number(t, wrap, taken(above(temp), SB));
+    i64 in 0..16 v = taken(above(above(temp)), 5);
+    i64 in 0..16 r = into(temp, SA);
+    i64 in 0..MEM end = new_label();
+    op3("shl", 2, v, b);
+    li(3, 1);
+    op3("shl", 3, 3, b);
+    move(r, x);
+    if (can_be_undefined(t)) {
+        constant_to(1, UNDEF);
+        op3("eq", 1, 1, r);
+        jump_if(1, end);
+    }
+    op3("or", r, r, 3);
+    op3("xor", r, r, 3);
+    op3("or", r, r, 2);
+    cut(r, r, ty_int[t]);
+    put_label(end);
+    bits_into(temp, r, t);
+}
+
+// x#n = v, where x is the place without its last part: x with #n = v is written to x.
+void set_bit(i64 in 0..NODES place, i64 in 0..NODES value) {
+    i64 in 0..NODES s = last_kid(place);
+    i64 in 0..TYPES t = bits_of_node[s];
+    i64 in 0..NODES wrap = 0;
+    if (sort_of(node_child[s]) == K_HASHES) { wrap = 1; }
+    todo = 0;
+    do_next(V_WITH, 0, wrap, t, 0, 0);
+    do_next(V_VALUE, value, 0, t_i64, 2, 0);
+    if (is_wide(node_over[s])) { do_next(V_LOW, 0, 0, 0, 1, 0); }
+    do_next(V_VALUE, bit_value(node_next[node_child[s]]), 0, node_over[s], 1, 0);
+    do_next(V_LOAD, place, 0, 0, 0, 0);
+    do_indexes(place, 0);
+    work();
+    look_at(place);
+    if (pl_moves) { evaluate_indexes(place, 1); }
+    do_store(place, 1, 0, not can_be_undefined(t));
+}
+
 void evaluate(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
     todo = 0;
-    if (is_big(t)) { do_next(V_VALUE, n, 0, t, temp, 0); } else { value_as(n, t, temp); }
+    if (is_big(t) and not is_wide(t)) { do_next(V_VALUE, n, 0, t, temp, 0); } else { value_as(n, t, temp); }
     work();
 }
 

@@ -7,17 +7,35 @@ void hol_number(i64 in LOW..HIGH v) {
     if (v < 0) { put(')'); }
 }
 
-// A number as it is written in the source, for one too large for frc to count to.
+// A number as it is written in the source, for one too large for frc to count to: in decimal, worked out from its words.
 void hol_digits(i64 in 0..NODES n) {
-    i64 in 0..SRC1 from = tok_at[node_tok[n]];
-    i64 in 0..SRC1 end = tok_end[node_tok[n]];
-    if (from < SRC - 1) {
-        if (src[from + 1] == 'x' or src[from + 1] == 'b') { not_yet(n, "a hexadecimal number this large, in HOL4's form"); }
+    bool ignored = xs_literal(n);
+    if (written_negative(n)) { say("(-"); }
+    // Ten at a time is taken off the bottom, 32 bits at a time from the top.
+    u64[18] part = 0;
+    for (i64 i = 0; i < XW; i++) {
+        part[2 * i] = xs[i] % 4294967296;
+        part[2 * i + 1] = xs[i] / 4294967296;
     }
-    for (i64 i = from; i < SRC; i++) {
-        if (i >= end) { ret; }
-        if (src[i] != '_') { put(src[i]); }
+    u8[180] digits = 0;
+    i64 in 0..181 count = 0;
+    for (i64 d = 0; d < 180; d++) {
+        modulo u64 left = 0;
+        bool more = false;
+        for (i64 j = 17; j >= 0; j--) {
+            modulo u64 v = left * 4294967296 + part[j];
+            part[j] = v / 10;
+            left = v % 10;
+            if (part[j] != 0) { more = true; }
+        }
+        digits[d] = (left + 48) as u8;
+        count = d + 1;
+        if (not more) { break; }
     }
+    for (i64 d = 179; d >= 0; d--) {
+        if (d < count) { put(digits[d]); }
+    }
+    if (written_negative(n)) { put(')'); }
 }
 
 void hol_mode(i64 in 0..7 m) {
@@ -44,8 +62,11 @@ void hol_dest(i64 in 0..TYPES t) {
         hol_mode(ty_mode[t]);
         put(' ');
     }
-    i64 in 0..8 w = ty_int[t];
-    if (w < 4) { put('I'); } else { put('U'); }
+    i64 in 0..14 w = ty_int[t];
+    if (signed_int(w)) { put('I'); } else { put('U'); }
+    if (four_bits(w)) { put('4'); }
+    if (w == 10 or w == 11) { say("128"); }
+    if (w == 12 or w == 13) { say("256"); }
     if (w == 0 or w == 4) { put('8'); }
     if (w == 1 or w == 5) { say("16"); }
     if (w == 2 or w == 6) { say("32"); }
@@ -113,6 +134,7 @@ void hol_result(i64 in 0..NODES call) {
 @H_CONST (5)        // a number, with nothing around it
 @H_WANT (6)         // what the part goes to
 @H_LESS (7)         // the middle of b <= a and a < c
+@H_AMOUNT (8)       // the start of a shift's amount, which is worked out in its own type
 
 void later(i64 in 0..NODES n, u8 what, edit i64 in 0..FRAMES waiting) {
     if (waiting >= FRAMES - 1) {
@@ -145,6 +167,9 @@ void hol_chain(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
             if (o == K_STAR) { say("(Bin Times "); }
             if (o == K_SLASH) { say("(Bin Divide "); }
             if (o == K_PERCENT) { say("(Bin Remainder "); }
+            if (o == K_BITAND) { say("(Bin BitAnd "); }
+            if (o == K_BITOR) { say("(Bin BitOr "); }
+            if (o == K_CARET) { say("(Bin BitXor "); }
         }
     }
     if (count >= 1998) { too_big("too much in one expression"); }
@@ -220,11 +245,22 @@ void hol_place(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         k = node_next[k];
     }
     if (k != 0) { too_big("too much in one expression"); }
+    if (n == hol_bare and count > 0) { count = count - 1; }
     for (i64 i = 999; i >= 1; i--) {
         if (i <= count) {
             k = kid(n, i);
             i64 in 0..NODES first = node_child[k];
-            if (sort_of(first) == K_LBRACKET) {
+            if (is_bit_suffix(k)) {
+                if (sort_of(first) == K_HASH) { say("(Bit F "); } else { say("(Bit T "); }
+                hol_dest(bits_of_node[k]);
+                put(' ');
+                i64 in 0..NODES x = bit_value(node_next[first]);
+                later(0, H_CLOSE, waiting);
+                later(0, H_CLOSE, waiting);
+                later(x, 0, waiting);
+                later(x, H_AMOUNT, waiting);
+                later(0, H_SPACE, waiting);
+            } else if (sort_of(first) == K_LBRACKET) {
                 say("(Index ");
                 later(0, H_CLOSE, waiting);
                 later(node_next[first], 0, waiting);
@@ -287,12 +323,10 @@ void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     } else if (k == K_RET or k == K_RETURN) {
         say("(Var (Local \"ret\"))");
     } else if (is_rule(n, R_IMPLICATION) and node_next[node_next[node_next[first]]] == 0) {
-        // a implies b is not a, or b.
-        say("(Or (Not ");
+        say("(Implies ");
         later(0, H_CLOSE, waiting);
         later(last_kid(n), 0, waiting);
         later(0, H_SPACE, waiting);
-        later(0, H_CLOSE, waiting);
         later(first, 0, waiting);
     } else if (k == K_TRUE) {
         say("(BoolConst T)");
@@ -328,8 +362,44 @@ void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         later(last_kid(n), 0, waiting);
     } else if (is_rule(n, R_COMPARISON)) {
         hol_comparison(n, waiting);
-    } else if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_AND) or is_rule(n, R_OR)) {
+    } else if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_AND) or is_rule(n, R_OR) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) {
         hol_chain(n, waiting);
+    } else if (is_rule(n, R_SHIFT)) {
+        i64 in 0..KINDS o = sort_of(node_next[first]);
+        i64 in 0..NODES by = last_kid(n);
+        if (o == K_SHL) { say("(Bin Shl "); }
+        if (o == K_MORE) { say("(Bin Shr "); }
+        if (o == K_ROTL) { say("(Bin Rotl "); }
+        if (o == K_ROTR) { say("(Bin Rotr "); }
+        later(0, H_CLOSE, waiting);
+        later(0, H_CLOSE, waiting);
+        later(by, 0, waiting);
+        later(by, H_AMOUNT, waiting);
+        later(0, H_SPACE, waiting);
+        later(first, 0, waiting);
+    } else if (is_rule(n, R_UNARY) and sort_of(first) == K_TILDE) {
+        say("(Flip ");
+        later(0, H_CLOSE, waiting);
+        later(last_kid(n), 0, waiting);
+    } else if (is_with(n)) {
+        i64 in 0..NODES x = bit_value(kid(n, 3));
+        if (sort_of(kid(n, 2)) == K_HASH) { say("(WithBit F "); } else { say("(WithBit T "); }
+        hol_dest(node_type[first]);
+        put(' ');
+        later(0, H_CLOSE, waiting);
+        later(last_kid(n), 0, waiting);
+        later(0, H_SPACE, waiting);
+        later(0, H_CLOSE, waiting);
+        later(x, 0, waiting);
+        later(x, H_AMOUNT, waiting);
+        later(0, H_SPACE, waiting);
+        later(first, 0, waiting);
+    } else if (is_rule(n, R_EQUIVALENCE)) {
+        say("(Iff ");
+        later(0, H_CLOSE, waiting);
+        later(last_kid(n), 0, waiting);
+        later(0, H_SPACE, waiting);
+        later(first, 0, waiting);
     } else if (is_rule(n, R_CHOICE)) {
         say("(Choose ");
         later(0, H_CLOSE, waiting);
@@ -362,6 +432,13 @@ void hol_expression(i64 in 0..NODES root) {
             hol_dest(node_over[n]);
             put(' ');
         }
+        if (what == H_AMOUNT) {
+            say("(Cast ");
+            hol_dest(node_want[n]);
+            put(' ');
+            hol_dest(node_want[n]);
+            put(' ');
+        }
         if (what == H_FIELD) {
             put('"');
             say_name(name_at_node(n));
@@ -384,7 +461,7 @@ void hol_steps(i64 in 0..NODES n) {
     hol_variable(node_sym[n]);
     say(" [");
     for (i64 i = 0; i < NODES; i++) {
-        if (k == 0) { break; }
+        if (k == 0 or is_bit_suffix(k)) { break; }
         i64 in 0..NODES first = node_child[k];
         if (sort_of(first) == K_LBRACKET) {
             say("At ");
@@ -397,7 +474,7 @@ void hol_steps(i64 in 0..NODES n) {
             put('"');
         }
         k = node_next[k];
-        if (k != 0) { say("; "); }
+        if (k != 0 and not is_bit_suffix(k)) { say("; "); }
     }
     put(']');
 }
@@ -493,6 +570,7 @@ void call_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     if (is_rule(n, R_CAST) or is_rule(n, R_COMPARISON) and sort_of(node_next[first]) == K_IS) { k = first; }
     if (is_rule(n, R_SUFFIX)) {
         if (sort_of(first) == K_LBRACKET) { call_later(node_next[first], 0, C_VISIT, waiting); }
+        if (is_bit_suffix(n)) { call_later(bit_value(node_next[first]), 0, C_VISIT, waiting); }
         ret;
     }
     if (is_rule(n, R_UNARY)) {
@@ -691,7 +769,37 @@ i64 in 0..NODES hol_simple(i64 in 0..NODES n) {
         i64 in 0..NODES value = node_next[b];
         i64 in 0..TYPES t = node_want[a];
         i64 in 0..SYMS s = node_sym[a];
-        if (sort_of(a) == K_NAME and sym_kind[s] == S_LOCAL) {
+        if (is_rule(a, R_PLACE) and is_bit_suffix(last_kid(a))) {
+            // x#n = v writes x with bit n set to v.
+            i64 in 0..NODES k = last_kid(a);
+            i64 in 0..NODES first = node_child[k];
+            i64 in 0..TYPES c = bits_of_node[k];
+            hol_then = value;
+            hol_calls(a, 0);
+            hol_then = 0;
+            hol_calls(value, 0);
+            hol_next();
+            say("Store ");
+            hol_steps(a);
+            say(" (Int ");
+            hol_dest(c);
+            if (sort_of(first) == K_HASH) { say(") (WithBit F "); } else { say(") (WithBit T "); }
+            hol_dest(c);
+            put(' ');
+            hol_bare = a;
+            hol_expression(a);
+            hol_bare = 0;
+            say(" (Cast ");
+            hol_dest(node_over[k]);
+            put(' ');
+            hol_dest(node_over[k]);
+            put(' ');
+            hol_expression(bit_value(node_next[first]));
+            say(") ");
+            hol_expression(value);
+            put(')');
+            ret 0;
+        } else if (sort_of(a) == K_NAME and sym_kind[s] == S_LOCAL) {
             hol_assign(s, t, value);
         } else {
             hol_then = value;

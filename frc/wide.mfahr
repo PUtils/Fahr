@@ -1,0 +1,1118 @@
+// Integers of more than a word: i128, u128, i256 and u256.
+//
+// One is kept in memory, its low word first, and in a register it is its address, as a struct is. Arithmetic is exact: each side is first made into nine words,
+// which hold any sum, difference or product of two of them, and the routine for the type's mode then puts the result in the type. Those nine words are its own
+// low words too, so a result that fits needs no copy. Undefined is the type's lowest number, as for the others: in a word that is the lowest i64.
+
+
+// The routines for them, after those in emit
+@N_X2S (13)         // two words to nine, signed or not
+@N_X2U (14)
+@N_X4S (15)
+@N_X4U (16)
+@N_XADD (17)
+@N_XSUB (18)
+@N_XMUL (19)
+@N_XDIV (20)
+@N_XLESS (21)
+@N_XSAME (22)
+@N_XFIT2S (23)      // whether nine words fit in two or four, signed or not
+@N_XFIT2U (24)
+@N_XFIT4S (25)
+@N_XFIT4U (26)
+
+i64 in 1..5 wide_words(i64 in 0..TYPES t) { ret words_in(ty_int[t]); }
+
+// ---- Numbers of nine words among the large ones ----
+
+// The words in xs, one after the other among the large numbers, once. Gives their address.
+i64 in 0..MEM nine_words() {
+    for (i64 c = 0; c < CONSTS - XW; c++) {
+        if (c + XW > consts) { break; }
+        bool same = true;
+        for (i64 i = 0; i < XW; i++) {
+            i64 at = c + i;
+            if (at in 0..CONSTS) {
+                if (const_value[at] != xs[i]) { same = false; }
+            }
+        }
+        if (same) { ret times(c, 8); }
+    }
+    if (consts >= CONSTS - XW - 1) {
+        too_big("too many large numbers");
+        ret 0;
+    }
+    i64 in 0..CONSTS c = consts;
+    for (i64 i = 0; i < XW; i++) {
+        i64 at = c + i;
+        if (at in 0..CONSTS) { const_value[at] = xs[i]; }
+    }
+    consts = c + XW;
+    ret times(c, 8);
+}
+
+// v in nine words.
+void xs_of(i64 v) {
+    i64 w = v else { ret; };
+    modulo u64 sign = 0;
+    if (w < 0) { sign = sign - 1; }
+    for (i64 i = 0; i < XW; i++) { xs[i] = sign; }
+    xs[0] = w as u64;
+}
+
+// -5, as a number with a minus before it
+bool written_negative(i64 in 0..NODES n) {
+    ret is_rule(n, R_UNARY) and sort_of(node_child[n]) == K_MINUS;
+}
+
+// A number as it is written, without its minus, in nine words, for one too large to count. It is false if it does not fit in them, with the top bit left for the
+// sign.
+bool xs_literal(i64 in 0..NODES node) {
+    i64 in 0..NODES n = node;
+    if (written_negative(n)) { n = last_kid(n); }
+    // In 32 bits at a time, so that each step fits in a word.
+    u64[18] part = 0;
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    u64 base = 10;
+    if (from < SRC - 2 and src[from] == '0') {
+        if (src[from + 1] == 'x') { base = 16; }
+        if (src[from + 1] == 'b') { base = 2; }
+        if (base != 10) { from = from + 2; }
+    }
+    bool fits = true;
+    for (i64 i = from; i < SRC; i++) {
+        if (i >= end) { break; }
+        if (src[i] != '_') {
+            modulo u64 carry = digit_value(src[i]) as u64;
+            for (i64 j = 0; j < 18; j++) {
+                modulo u64 v = part[j];
+                v = v * base + carry;
+                part[j] = v % 4294967296;
+                carry = v / 4294967296;
+            }
+            if (carry != 0 or part[17] >= 2147483648) { fits = false; }
+        }
+    }
+    for (i64 i = 0; i < XW; i++) {
+        modulo u64 v = part[2 * i + 1];
+        xs[i] = v * 4294967296 + part[2 * i];
+    }
+    ret fits;
+}
+
+// Whether the nine words, with a minus before them or not, fit in type t, as a number written in it.
+bool xs_fits(i64 in 0..TYPES t, bool minus) {
+    if (ty_ranged[t]) { ret false; }
+    bool zero = true;
+    for (i64 i = 0; i < XW; i++) {
+        if (xs[i] != 0) { zero = false; }
+    }
+    if (zero) { ret true; }
+    if (minus and not signed_int(ty_int[t])) { ret false; }
+    i64 in 0..257 bits = bits_of(ty_int[t]);
+    if (signed_int(ty_int[t]) and bits > 0) { bits = bits - 1; }
+    // Below 2 to the bits, or for a minus up to it, but for a panic type, which keeps that one for Undefined.
+    i64 in 0..9 top = bits / 64;
+    modulo u64 limit = 1;
+    for (i64 i = 0; i < 64; i++) {
+        if (i < bits % 64) { limit = limit * 2; }
+    }
+    bool below = true;
+    bool same = true;
+    for (i64 i = 0; i < XW; i++) {
+        modulo u64 want = 0;
+        if (i == top) { want = limit; }
+        if (i > top and xs[i] != 0) { below = false; }
+        if (xs[i] != want) { same = false; }
+    }
+    if (xs[top] >= limit) { below = false; }
+    ret below or minus and same and not can_be_undefined(t);
+}
+
+// The nine words, turned into minus what they are.
+void xs_negate() {
+    modulo u64 carry = 1;
+    for (i64 i = 0; i < XW; i++) {
+        modulo u64 v = xs[i];
+        modulo u64 ones = 0;
+        ones = ones - 1;
+        v = ones - v + carry;
+        if (v != 0) { carry = 0; }
+        xs[i] = v;
+    }
+}
+
+// The lowest number of type t, or its highest, in nine words, with the lowest left for Undefined where the type keeps it.
+void xs_end(i64 in 0..TYPES t, bool high) {
+    i64 in 0..14 w = ty_int[t];
+    if (ty_ranged[t]) {
+        if (high) { xs_of(ty_to[t] - 1); } else { xs_of(ty_from[t]); }
+        ret;
+    }
+    if (not wide_int(w) and w != 3 and w != 7) {
+        if (high) { xs_of(too_large(w) - 1); } else { xs_of(smallest(w)); }
+    } else {
+        modulo u64 ones = 0;
+        ones = ones - 1;
+        i64 in 1..5 n = words_in(w);
+        bool minus = signed_int(w);
+        for (i64 i = 0; i < XW; i++) {
+            if (i < n - 1 or not minus) { xs[i] = 0; } else { xs[i] = ones; }
+            if (high and i < n - 1) { xs[i] = ones; }
+            if (high and i == n - 1) {
+                if (minus) { xs[i] = 9223372036854775807; } else { xs[i] = ones; }
+            }
+            if (high and i >= n) { xs[i] = 0; }
+        }
+        if (not high and minus) { xs[n - 1] = UNDEF; }
+    }
+    if (not high and can_be_undefined(t)) {
+        modulo u64 v = xs[0];
+        xs[0] = v + 1;
+    }
+}
+
+// How many numbers a type holds, in nine words.
+void xs_count(i64 in 0..TYPES t) {
+    if (ty_ranged[t]) {
+        xs_of(ty_to[t] - ty_from[t]);
+        ret;
+    }
+    i64 in 0..257 bits = bits_of(ty_int[t]);
+    xs_of(0);
+    i64 in 0..9 word = bits / 64;
+    modulo u64 one = 1;
+    for (i64 i = 0; i < 64; i++) {
+        if (i < bits % 64) { one = one * 2; }
+    }
+    xs[word] = one;
+}
+
+// ---- Moving words ----
+
+// The value at r, of type t, as nine words at frame place x.
+void widen(i64 in 0..16 r, i64 in 0..TYPES t, i64 in 0..MEM x) {
+    i64 in 0..14 w = ty_int[t];
+    if (wide_int(w)) {
+        move(2, r);
+        frame_address(1, x);
+        if (words_in(w) == 2) {
+            if (signed_int(w)) { call_routine(N_X2S); } else { call_routine(N_X2U); }
+        } else {
+            if (signed_int(w)) { call_routine(N_X4S); } else { call_routine(N_X4U); }
+        }
+        ret;
+    }
+    // A word: its sign, or 0, goes above it.
+    mem("store64", r, SP, x);
+    if (signed_int(w)) {
+        li(3, 63);
+        op3("sra", 3, r, 3);
+    } else {
+        li(3, 0);
+    }
+    for (i64 i = 1; i < XW; i++) { mem("store64", 3, SP, plus(x, i * 8)); }
+}
+
+// Undefined in the low n words at frame place x.
+void undefined_at(i64 in 0..MEM x, i64 in 1..5 n) {
+    for (i64 i = 0; i < 4; i++) {
+        if (i < n - 1) { mem("store64", ZR, SP, plus(x, i * 8)); }
+    }
+    constant_to(3, UNDEF);
+    mem("store64", 3, SP, plus(x, (n - 1) * 8));
+}
+
+// The nine words at pool address c go to frame place x.
+void pool_to_frame(i64 in 0..MEM c, i64 in 0..MEM x) {
+    for (i64 i = 0; i < XW; i++) {
+        mem("load64", 3, ZR, plus(c, i * 8));
+        mem("store64", 3, SP, plus(x, i * 8));
+    }
+}
+
+// Whether the n words at a are Undefined, as 1 or 0 in r3. a is not r3 or r4.
+void wide_undefined(i64 in 0..16 a, i64 in 1..5 n) {
+    mem("load64", 3, a, (n - 1) * 8);
+    constant_to(4, UNDEF);
+    op3("eq", 3, 3, 4);
+    for (i64 i = 0; i < 4; i++) {
+        if (i < n - 1) {
+            mem("load64", 4, a, i * 8);
+            op3("eq", 4, 4, ZR);
+            op3("and", 3, 3, 4);
+        }
+    }
+}
+
+// ---- Putting nine words in a type ----
+
+// Whether the nine words at frame place x are between the ends of type t, as 1 or 0 in r4.
+void x_inside(i64 in 0..TYPES t, i64 in 0..MEM x) {
+    xs_end(t, false);
+    i64 in 0..MEM low = nine_words();
+    xs_end(t, true);
+    i64 in 0..MEM high = nine_words();
+    // x < low, then high < x
+    frame_address(1, x);
+    li(2, low);
+    call_routine(N_XLESS);
+    mem("store64", 0, SP, -48);
+    li(1, high);
+    frame_address(2, x);
+    call_routine(N_XLESS);
+    mem("load64", 4, SP, -48);
+    op3("or", 4, 4, 0);
+    op3("eq", 4, 4, ZR);
+}
+
+// Puts the nine words at frame place x in type t, with its mode. What fits is left as it is, as its low words. frc has proved what panic cannot hold.
+void x_put(i64 in 0..MEM x, i64 in 0..TYPES t) {
+    i64 in 0..14 w = ty_int[t];
+    i64 in 0..7 m = ty_mode[t];
+    bool checked = m == M_NONE or m == M_PANIC;
+    i64 in 1..5 n = words_in(w);
+    bool wide_way = wide_int(w) and not ty_ranged[t];
+    if (checked and not can_be_undefined(t)) { ret; }
+    if (wraps(t) and wide_way) { ret; }
+    i64 in 0..MEM end = new_label();
+    if (wide_way) {
+        frame_address(1, x);
+        if (n == 2 and signed_int(w)) { call_routine(N_XFIT2S); }
+        if (n == 2 and not signed_int(w)) { call_routine(N_XFIT2U); }
+        if (n == 4 and signed_int(w)) { call_routine(N_XFIT4S); }
+        if (n == 4 and not signed_int(w)) { call_routine(N_XFIT4U); }
+        move(4, 0);
+    } else {
+        x_inside(t, x);
+    }
+    jump_if(4, end);
+    if (checked) {
+        undefined_at(x, n);
+    } else if (m == M_ASSERTIVE) {
+        li(1, 126);
+        say("    halt r1\n");
+    } else if (m == M_CLAMP) {
+        // Below 0 is below the lowest end, as a range of an unsigned type starts at 0 or above.
+        i64 in 0..MEM higher = new_label();
+        if (ty_ranged[t] or not wide_way) {
+            xs_end(t, false);
+            i64 in 0..MEM low = nine_words();
+            frame_address(1, x);
+            li(2, low);
+            call_routine(N_XLESS);
+            jump_if_not(0, higher);
+            pool_to_frame(low, x);
+            jump(end);
+            put_label(higher);
+            xs_end(t, true);
+            pool_to_frame(nine_words(), x);
+        } else {
+            mem("load64", 3, SP, plus(x, 64));
+            li(4, 63);
+            op3("shr", 3, 3, 4);
+            jump_if_not(3, higher);
+            xs_end(t, false);
+            pool_to_frame(nine_words(), x);
+            jump(end);
+            put_label(higher);
+            xs_end(t, true);
+            pool_to_frame(nine_words(), x);
+        }
+    } else {
+        // How far it is past the lowest end, what is left after dividing that by how many there are, and back.
+        xs_end(t, false);
+        i64 in 0..MEM low = nine_words();
+        xs_count(t);
+        i64 in 0..MEM count = nine_words();
+        i64 in 0..MEM left = room_for(XB);
+        frame_address(1, x);
+        move(2, 1);
+        li(3, low);
+        call_routine(N_XSUB);
+        frame_address(1, x);
+        frame_address(2, left);
+        li(3, count);
+        call_routine(N_XDIV);
+        i64 in 0..MEM up = new_label();
+        mem("load64", 3, SP, plus(left, 64));
+        jump_if_not(3, up);
+        frame_address(1, left);
+        move(2, 1);
+        li(3, count);
+        call_routine(N_XADD);
+        put_label(up);
+        frame_address(1, x);
+        frame_address(2, left);
+        li(3, low);
+        call_routine(N_XADD);
+    }
+    put_label(end);
+}
+
+// ---- Arithmetic ----
+
+// + - * / % on the values in temp and the one above it, of wide type way. The rest says what each could be.
+void wide_operate(i64 in 0..KINDS k, i64 in 0..DEEP temp, i64 in 0..TYPES way, bool a_undefined, bool b_undefined, bool fits) {
+    if (is_bit_operator(k)) {
+        wide_bits(k, temp, way, a_undefined, b_undefined);
+        ret;
+    }
+    i64 in 1..5 n = wide_words(way);
+    bool divides = k == K_SLASH or k == K_PERCENT;
+    i64 in 0..MEM xa = room_for(XB);
+    i64 in 0..MEM xb = room_for(XB);
+    i64 in 0..MEM undefined = new_label();
+    i64 in 0..MEM end = new_label();
+    if (a_undefined and can_be_undefined(way)) {
+        wide_undefined(taken(temp, SA), n);
+        jump_if(3, undefined);
+    }
+    if (b_undefined and can_be_undefined(way) and not divides) {
+        wide_undefined(taken(above(temp), SB), n);
+        jump_if(3, undefined);
+    }
+    widen(taken(temp, SA), way, xa);
+    widen(taken(above(temp), SB), way, xb);
+    if (k == K_PLUS or k == K_MINUS) {
+        frame_address(1, xa);
+        move(2, 1);
+        frame_address(3, xb);
+        if (k == K_PLUS) { call_routine(N_XADD); } else { call_routine(N_XSUB); }
+    } else if (k == K_STAR) {
+        i64 in 0..MEM product = room_for(XB);
+        frame_address(1, product);
+        frame_address(2, xa);
+        frame_address(3, xb);
+        call_routine(N_XMUL);
+        xa = product;
+    } else {
+        i64 in 0..MEM left = room_for(XB);
+        frame_address(1, xa);
+        frame_address(2, left);
+        frame_address(3, xb);
+        call_routine(N_XDIV);
+        if (k == K_PERCENT) { xa = left; }
+    }
+    if (not fits) { x_put(xa, way); }
+    jump(end);
+    put_label(undefined);
+    undefined_at(xa, n);
+    put_label(end);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, xa);
+    hold(temp, r);
+}
+
+// -x
+void wide_negate(i64 in 0..DEEP temp, i64 in 0..TYPES way, bool maybe, bool fits) {
+    i64 in 1..5 n = wide_words(way);
+    i64 in 0..MEM x = room_for(XB);
+    i64 in 0..MEM undefined = new_label();
+    i64 in 0..MEM end = new_label();
+    if (maybe and can_be_undefined(way)) {
+        wide_undefined(taken(above(temp), SB), n);
+        jump_if(3, undefined);
+    }
+    widen(taken(above(temp), SB), way, x);
+    xs_of(0);
+    frame_address(1, x);
+    li(2, nine_words());
+    move(3, 1);
+    call_routine(N_XSUB);
+    if (not fits) { x_put(x, way); }
+    jump(end);
+    put_label(undefined);
+    undefined_at(x, n);
+    put_label(end);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, x);
+    hold(temp, r);
+}
+
+// ---- Bits ----
+
+// The n words at frame place from_x, shifted by the number of bits in r1, which is at most 64 times n, go to frame place to_x: up if up, and down otherwise, with the
+// sign coming in at the top if minus. With onto, they are put with or onto what to_x has. Each word of the result is made of two next to each other, from a padded
+// with words of 0 or of the sign around it. A shift uses the low 6 bits of its number, so the part that comes from the second word is dropped when the shift is a
+// whole number of words.
+void shift_words(i64 in 0..MEM from_x, i64 in 0..MEM to_x, i64 in 1..5 n, bool up, bool minus, bool onto) {
+    i64 in 0..MEM padded = room_for(XB);
+    if (minus and not up) {
+        mem("load64", 3, SP, plus(from_x, (n - 1) * 8));
+        li(4, 63);
+        op3("sra", 3, 3, 4);
+    } else {
+        li(3, 0);
+    }
+    for (i64 i = 0; i < XW; i++) {
+        if (i <= 2 * n) { mem("store64", 3, SP, plus(padded, i * 8)); }
+    }
+    for (i64 i = 0; i < 4; i++) {
+        if (i < n) {
+            mem("load64", 4, SP, plus(from_x, i * 8));
+            if (up) { mem("store64", 4, SP, plus(padded, (n + 1 + i) * 8)); } else { mem("store64", 4, SP, plus(padded, i * 8)); }
+        }
+    }
+    li(4, 6);
+    op3("shr", 2, 1, 4);
+    li(4, 3);
+    op3("shl", 2, 2, 4);
+    li(4, 63);
+    op3("and", 3, 1, 4);
+    li(4, 64);
+    op3("sub", 4, 4, 3);
+    op3("eq", 5, 3, ZR);
+    li(0, 1);
+    op3("sub", 5, 5, 0);
+    frame_address(0, padded);
+    if (up) { op3("sub", 0, 0, 2); } else { op3("add", 0, 0, 2); }
+    for (i64 i = 0; i < 4; i++) {
+        if (i < n and up) {
+            mem("load64", 12, 0, (n + 1 + i) * 8);
+            op3("shl", 12, 12, 3);
+            mem("load64", 13, 0, (n + i) * 8);
+            op3("shr", 13, 13, 4);
+        } else if (i < n) {
+            mem("load64", 12, 0, i * 8);
+            op3("shr", 12, 12, 3);
+            mem("load64", 13, 0, (i + 1) * 8);
+            op3("shl", 13, 13, 4);
+        }
+        if (i < n) {
+            op3("and", 13, 13, 5);
+            op3("or", 12, 12, 13);
+            if (onto) {
+                mem("load64", 13, SP, plus(to_x, i * 8));
+                op3("or", 12, 12, 13);
+            }
+            mem("store64", 12, SP, plus(to_x, i * 8));
+        }
+    }
+}
+
+// The n words at frame place to_x, made of the bits of way, are put in way: only a range can leave some to_x, as a signed type's lowest number is Undefined.
+void bits_in_way(i64 in 0..MEM to_x, i64 in 0..TYPES way) {
+    if (not ty_ranged[way]) { ret; }
+    frame_address(0, to_x);
+    widen(0, way, to_x);
+    x_put(to_x, way);
+}
+
+// The value at frame place to_x is value temp.
+void wide_result(i64 in 0..DEEP temp, i64 in 0..MEM to_x) {
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, to_x);
+    hold(temp, r);
+}
+
+// && || ^ << >> <<| |>> on temp and the one above it, of wide type way. A shift's number is a word, proved to be inside the type.
+void wide_bits(i64 in 0..KINDS k, i64 in 0..DEEP temp, i64 in 0..TYPES way, bool a_undefined, bool b_undefined) {
+    i64 in 1..5 n = wide_words(way);
+    i64 in 0..257 bits = bits_of(ty_int[way]);
+    bool shift = k == K_SHL or k == K_MORE or k == K_ROTL or k == K_ROTR;
+    i64 in 0..MEM to_x = room_for(XB);
+    i64 in 0..MEM undefined = new_label();
+    i64 in 0..MEM end = new_label();
+    if (a_undefined and can_be_undefined(way)) {
+        wide_undefined(taken(temp, SA), n);
+        jump_if(3, undefined);
+    }
+    if (b_undefined and can_be_undefined(way) and not shift) {
+        wide_undefined(taken(above(temp), SB), n);
+        jump_if(3, undefined);
+    }
+    if (shift) {
+        i64 in 0..MEM from_x = room_for(32);
+        move(1, taken(above(temp), SB));
+        i64 in 0..16 a = taken(temp, SA);
+        for (i64 i = 0; i < 4; i++) {
+            if (i < n) {
+                mem("load64", 3, a, i * 8);
+                mem("store64", 3, SP, plus(from_x, i * 8));
+            }
+        }
+        shift_words(from_x, to_x, n, k == K_SHL or k == K_ROTL, k == K_MORE and signed_int(ty_int[way]), false);
+        if (k == K_ROTL or k == K_ROTR) {
+            // The bits that left one end come back at the other.
+            move(1, taken(above(temp), SB));
+            li(3, bits);
+            op3("sub", 1, 3, 1);
+            shift_words(from_x, to_x, n, k == K_ROTR, false, true);
+        }
+    } else {
+        for (i64 i = 0; i < 4; i++) {
+            if (i < n) {
+                mem("load64", 4, taken(temp, SA), i * 8);
+                mem("load64", 5, taken(above(temp), SB), i * 8);
+                if (k == K_BITAND) { op3("and", 4, 4, 5); }
+                if (k == K_BITOR) { op3("or", 4, 4, 5); }
+                if (k == K_CARET) { op3("xor", 4, 4, 5); }
+                mem("store64", 4, SP, plus(to_x, i * 8));
+            }
+        }
+    }
+    bits_in_way(to_x, way);
+    jump(end);
+    put_label(undefined);
+    undefined_at(to_x, n);
+    put_label(end);
+    wide_result(temp, to_x);
+}
+
+// ~x, with x value temp
+void wide_flip(i64 in 0..DEEP temp, i64 in 0..TYPES way, bool maybe) {
+    i64 in 1..5 n = wide_words(way);
+    i64 in 0..MEM to_x = room_for(XB);
+    i64 in 0..MEM undefined = new_label();
+    i64 in 0..MEM end = new_label();
+    if (maybe and can_be_undefined(way)) {
+        wide_undefined(taken(temp, SA), n);
+        jump_if(3, undefined);
+    }
+    li(5, -1);
+    for (i64 i = 0; i < 4; i++) {
+        if (i < n) {
+            mem("load64", 4, taken(temp, SA), i * 8);
+            op3("xor", 4, 4, 5);
+            mem("store64", 4, SP, plus(to_x, i * 8));
+        }
+    }
+    bits_in_way(to_x, way);
+    jump(end);
+    put_label(undefined);
+    undefined_at(to_x, n);
+    put_label(end);
+    wide_result(temp, to_x);
+}
+
+// The address of the word that has bit r1 of the value at r0 goes in r5. r3 is used.
+void word_of_bit() {
+    li(3, 6);
+    op3("shr", 5, 1, 3);
+    li(3, 3);
+    op3("shl", 5, 5, 3);
+    op3("add", 5, 5, 0);
+}
+
+// x#n, with x value temp, of wide type t, and n the one above it
+void wide_bit(i64 in 0..TYPES t, bool wrap, i64 in 0..DEEP temp) {
+    move(0, taken(temp, SA));
+    move(1, bit_number(t, wrap, taken(above(temp), SB)));
+    word_of_bit();
+    i64 in 0..16 r = into(temp, SA);
+    mem("load64", r, 5, 0);
+    op3("shr", r, r, 1);
+    li(3, 1);
+    op3("and", r, r, 3);
+    hold(temp, r);
+}
+
+// x with #n = v, with x value temp, of wide type t, then n, then v. An Undefined x stays Undefined.
+void wide_with(i64 in 0..TYPES t, bool wrap, i64 in 0..DEEP temp) {
+    i64 in 1..5 n = wide_words(t);
+    i64 in 0..MEM to_x = room_for(XB);
+    i64 in 0..MEM end = new_label();
+    for (i64 i = 0; i < 4; i++) {
+        if (i < n) {
+            mem("load64", 3, taken(temp, SA), i * 8);
+            mem("store64", 3, SP, plus(to_x, i * 8));
+        }
+    }
+    if (can_be_undefined(t)) {
+        frame_address(5, to_x);
+        wide_undefined(5, n);
+        jump_if(3, end);
+    }
+    move(2, taken(above(above(temp)), 5));
+    move(1, bit_number(t, wrap, taken(above(temp), SB)));
+    frame_address(0, to_x);
+    word_of_bit();
+    mem("load64", 0, 5, 0);
+    li(3, 1);
+    op3("shl", 3, 3, 1);
+    op3("or", 0, 0, 3);
+    op3("xor", 0, 0, 3);
+    op3("shl", 2, 2, 1);
+    op3("or", 0, 0, 2);
+    mem("store64", 0, 5, 0);
+    bits_in_way(to_x, t);
+    put_label(end);
+    wide_result(temp, to_x);
+}
+
+// ---- Between types ----
+
+// Value temp, of integer type from, goes to integer type t, where one of them is wide.
+void wide_put(i64 in 0..DEEP temp, i64 in 0..TYPES from, i64 in 0..TYPES t) {
+    i64 in 0..14 a = ty_int[from];
+    i64 in 0..14 b = ty_int[t];
+    // The same size holds the same numbers but for a range, and Undefined looks the same in both.
+    if (a == b and not ty_ranged[t]) { ret; }
+    if (a == b and (ty_mode[t] == M_NONE or ty_mode[t] == M_PANIC)) { ret; }
+    i64 in 0..MEM x = room_for(XB);
+    i64 in 0..MEM end = new_label();
+    i64 in 0..MEM undefined = new_label();
+    bool tells = can_be_undefined(from) and can_be_undefined(t);
+    i64 in 0..16 v = taken(temp, SA);
+    if (tells and wide_int(a)) {
+        wide_undefined(v, words_in(a));
+        jump_if(3, undefined);
+    } else if (tells) {
+        constant_to(3, UNDEF);
+        op3("eq", 3, 3, v);
+        jump_if(3, undefined);
+    }
+    widen(taken(temp, SA), from, x);
+    // Into a wider type of no range, which is signed or has no sign to lose, everything fits.
+    bool fits = wide_int(b) and not ty_ranged[t] and bits_of(b) > bits_of(a) and (signed_int(b) or not signed_int(a));
+    if (not fits) { x_put(x, t); }
+    jump(end);
+    put_label(undefined);
+    undefined_at(x, words_in(b));
+    put_label(end);
+    i64 in 0..16 r = into(temp, SA);
+    if (wide_int(b)) {
+        frame_address(r, x);
+    } else {
+        mem("load64", r, SP, x);
+    }
+    hold(temp, r);
+}
+
+// A number as it is written, in wide type way.
+void wide_number(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
+    i64 in 1..5 count = wide_words(way);
+    i64 in 0..MEM area = room_for(count * 8);
+    if (node_known[n]) {
+        i64 in LOW..HIGH v = node_value[n];
+        number_to(3, v);
+        mem("store64", 3, SP, area);
+        if (v < 0) { li(3, -1); } else { li(3, 0); }
+    } else {
+        bool ignored = xs_literal(n);
+        if (written_negative(n)) { xs_negate(); }
+        for (i64 i = 0; i < 4; i++) {
+            if (i < count) {
+                constant_to(3, xs[i]);
+                mem("store64", 3, SP, plus(area, i * 8));
+            }
+        }
+        i64 in 0..16 r = into(temp, SA);
+        frame_address(r, area);
+        hold(temp, r);
+        ret;
+    }
+    for (i64 i = 1; i < 4; i++) {
+        if (i < count) { mem("store64", 3, SP, plus(area, i * 8)); }
+    }
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// The small number v in wide type way, in temp.
+void wide_small(i64 in 0..DEEP temp, i64 in 0..TYPES way, i64 in LOW..HIGH v) {
+    i64 in 1..5 count = wide_words(way);
+    i64 in 0..MEM area = room_for(count * 8);
+    number_to(3, v);
+    mem("store64", 3, SP, area);
+    if (v < 0) { li(3, -1); } else { li(3, 0); }
+    for (i64 i = 1; i < 4; i++) {
+        if (i < count) { mem("store64", 3, SP, plus(area, i * 8)); }
+    }
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// ---- Comparing ----
+
+// Comparison n of wide numbers, or its opposite, as 0 or 1 in r4. Its sides are in temp and above.
+void wide_judge(i64 in 0..NODES n, i64 in 0..DEEP temp, bool sense) {
+    i64 in 0..NODES a = node_child[n];
+    i64 in 0..KINDS o = sort_of(node_next[a]);
+    i64 in 0..TYPES t = node_over[n];
+    i64 in 0..DEEP second = above(temp);
+    i64 in 0..MEM xa = room_for(XB);
+    i64 in 0..MEM xb = room_for(XB);
+    widen(taken(temp, SA), t, xa);
+    widen(taken(second, SB), t, xb);
+    if (o == K_IN) {
+        // not a < b, and a < c
+        i64 in 0..MEM xc = room_for(XB);
+        widen(taken(above(second), SB), t, xc);
+        frame_address(1, xa);
+        frame_address(2, xb);
+        call_routine(N_XLESS);
+        mem("store64", 0, SP, -48);
+        frame_address(1, xa);
+        frame_address(2, xc);
+        call_routine(N_XLESS);
+        mem("load64", 4, SP, -48);
+        op3("eq", 4, 4, ZR);
+        op3("and", 4, 4, 0);
+        if (not sense) { op3("eq", 4, 4, ZR); }
+        ret;
+    }
+    if (not sense) { o = opposite(o); }
+    if (o == K_SAME or o == K_DIFFERENT) {
+        frame_address(1, xa);
+        frame_address(2, xb);
+        call_routine(N_XSAME);
+        if (o == K_DIFFERENT) { op3("eq", 4, 0, ZR); } else { move(4, 0); }
+        ret;
+    }
+    // a > b is b < a, and a <= b is not b < a.
+    bool swapped = o == K_MORE or o == K_AT_MOST;
+    if (swapped) {
+        frame_address(1, xb);
+        frame_address(2, xa);
+    } else {
+        frame_address(1, xa);
+        frame_address(2, xb);
+    }
+    call_routine(N_XLESS);
+    if (o == K_AT_MOST or o == K_AT_LEAST) { op3("eq", 4, 0, ZR); } else { move(4, 0); }
+}
+
+// ---- The routines ----
+
+void w_reg(i64 in 0..16 r) {
+    put('r');
+    say_value(r);
+}
+
+void w3(read u8[] name, i64 in 0..16 a, i64 in 0..16 b, i64 in 0..16 c) {
+    say("    ");
+    say(name);
+    put(' ');
+    w_reg(a);
+    say(", ");
+    w_reg(b);
+    say(", ");
+    w_reg(c);
+    put('\n');
+}
+
+void w_mem(read u8[] name, i64 in 0..16 a, i64 in 0..16 b, i64 in LOW..HIGH off) {
+    say("    ");
+    say(name);
+    put(' ');
+    w_reg(a);
+    say(", ");
+    w_reg(b);
+    say(", ");
+    say_value(off);
+    put('\n');
+}
+
+void w_li(i64 in 0..16 a, i64 in LOW..HIGH v) {
+    say("    li ");
+    w_reg(a);
+    say(", ");
+    say_value(v);
+    put('\n');
+}
+
+void w_label(i64 in 0..32 which, u8 part) {
+    put('N');
+    say_value(which);
+    put(part);
+}
+
+void w_branch(i64 in 0..16 r, i64 in 0..32 which, u8 part) {
+    say("    bnz ");
+    w_reg(r);
+    say(", ");
+    w_label(which, part);
+    put('\n');
+}
+
+void w_jump(i64 in 0..32 which, u8 part) {
+    say("    jmp ");
+    w_label(which, part);
+    put('\n');
+}
+
+void w_start(i64 in 0..32 which) {
+    put('N');
+    say_value(which);
+    say(":\n");
+}
+
+void w_at(i64 in 0..32 which, u8 part) {
+    w_label(which, part);
+    say(":\n");
+}
+
+// n words at r2 go to nine at r1.
+void w_widen(i64 in 0..32 which, i64 in 1..5 n, bool minus) {
+    if (not needs[which]) { ret; }
+    w_start(which);
+    for (i64 i = 0; i < 4; i++) {
+        if (i < n) {
+            w_mem("load64", 3, 2, i * 8);
+            w_mem("store64", 3, 1, i * 8);
+        }
+    }
+    if (minus) {
+        w_li(4, 63);
+        w3("sra", 3, 3, 4);
+    } else {
+        w_li(3, 0);
+    }
+    for (i64 i = 1; i < XW; i++) {
+        if (i >= n) { w_mem("store64", 3, 1, i * 8); }
+    }
+    say("    jr r15\n");
+}
+
+// Whether the nine words at r1 fit in n, as 1 or 0 in r0.
+void w_fits(i64 in 0..32 which, i64 in 1..5 n, bool minus) {
+    if (not needs[which]) { ret; }
+    w_start(which);
+    if (minus) {
+        w_mem("load64", 3, 1, (n - 1) * 8);
+        w_li(4, 63);
+        w3("sra", 3, 3, 4);
+    } else {
+        w_li(3, 0);
+    }
+    w_li(0, 1);
+    for (i64 i = 1; i < XW; i++) {
+        if (i >= n) {
+            w_mem("load64", 4, 1, i * 8);
+            w3("eq", 4, 4, 3);
+            w3("and", 0, 0, 4);
+        }
+    }
+    say("    jr r15\n");
+}
+
+// The nine words at r1 turned over, in place: each bit flipped, and 1 added. Uses r0, r4, r5 and r12.
+void w_turn_over(i64 in 0..16 p) {
+    w_li(12, -1);
+    w_li(0, 1);
+    for (i64 i = 0; i < XW; i++) {
+        w_mem("load64", 4, p, i * 8);
+        w3("xor", 4, 4, 12);
+        w3("add", 4, 4, 0);
+        w3("ltu", 0, 4, 0);
+        w_mem("store64", 4, p, i * 8);
+    }
+}
+
+void wide_routines() {
+    w_widen(N_X2S, 2, true);
+    w_widen(N_X2U, 2, false);
+    w_widen(N_X4S, 4, true);
+    w_widen(N_X4U, 4, false);
+    w_fits(N_XFIT2S, 2, true);
+    w_fits(N_XFIT2U, 2, false);
+    w_fits(N_XFIT4S, 4, true);
+    w_fits(N_XFIT4U, 4, false);
+    if (needs[N_XADD]) {
+        // r1 = r2 + r3, which r1 can be one of
+        w_start(N_XADD);
+        for (i64 i = 0; i < XW; i++) {
+            w_mem("load64", 4, 2, i * 8);
+            w_mem("load64", 5, 3, i * 8);
+            w3("add", 4, 4, 5);
+            if (i == 0) {
+                w3("ltu", 0, 4, 5);
+            } else {
+                w3("ltu", 12, 4, 5);
+                w3("add", 4, 4, 0);
+                w3("ltu", 13, 4, 0);
+                w3("or", 0, 12, 13);
+            }
+            w_mem("store64", 4, 1, i * 8);
+        }
+        say("    jr r15\n");
+    }
+    if (needs[N_XSUB]) {
+        // r1 = r2 - r3, which r1 can be one of
+        w_start(N_XSUB);
+        for (i64 i = 0; i < XW; i++) {
+            w_mem("load64", 4, 2, i * 8);
+            w_mem("load64", 5, 3, i * 8);
+            if (i == 0) {
+                w3("ltu", 0, 4, 5);
+                w3("sub", 4, 4, 5);
+            } else {
+                w3("ltu", 12, 4, 5);
+                w3("sub", 4, 4, 5);
+                w3("ltu", 13, 4, 0);
+                w3("sub", 4, 4, 0);
+                w3("or", 0, 12, 13);
+            }
+            w_mem("store64", 4, 1, i * 8);
+        }
+        say("    jr r15\n");
+    }
+    if (needs[N_XMUL]) {
+        // r1 = r2 * r3, none of them the same: column by column, in three words r6, r7 and r8, which are kept below the stack.
+        w_start(N_XMUL);
+        for (i64 i = 6; i < 9; i++) { w_mem("store64", i, 14, (i - 5) * -8); }
+        w_li(6, 0);
+        w_li(7, 0);
+        w_li(8, 0);
+        for (i64 col = 0; col < XW; col++) {
+            for (i64 i = 0; i < XW; i++) {
+                if (i <= col) {
+                    w_mem("load64", 12, 2, i * 8);
+                    w_mem("load64", 13, 3, (col - i) * 8);
+                    w3("mul", 0, 12, 13);
+                    w3("mulhu", 4, 12, 13);
+                    w3("add", 6, 6, 0);
+                    w3("ltu", 5, 6, 0);
+                    w3("add", 4, 4, 5);
+                    w3("add", 7, 7, 4);
+                    w3("ltu", 5, 7, 4);
+                    w3("add", 8, 8, 5);
+                }
+            }
+            w_mem("store64", 6, 1, col * 8);
+            say("    mov r6, r7\n    mov r7, r8\n    li r8, 0\n");
+        }
+        for (i64 i = 6; i < 9; i++) { w_mem("load64", i, 14, (i - 5) * -8); }
+        say("    jr r15\n");
+    }
+    if (needs[N_XLESS]) {
+        // r0 = r1 < r2, signed
+        w_start(N_XLESS);
+        w_mem("load64", 3, 1, 64);
+        w_mem("load64", 4, 2, 64);
+        w3("slt", 0, 3, 4);
+        w_branch(0, N_XLESS, 'y');
+        w3("slt", 0, 4, 3);
+        w_branch(0, N_XLESS, 'n');
+        for (i64 i = 7; i >= 0; i--) {
+            w_mem("load64", 3, 1, i * 8);
+            w_mem("load64", 4, 2, i * 8);
+            w3("ltu", 0, 3, 4);
+            w_branch(0, N_XLESS, 'y');
+            w3("ltu", 0, 4, 3);
+            w_branch(0, N_XLESS, 'n');
+        }
+        w_at(N_XLESS, 'n');
+        say("    li r0, 0\n");
+        w_at(N_XLESS, 'y');
+        say("    jr r15\n");
+    }
+    if (needs[N_XSAME]) {
+        // r0 = r1 == r2
+        w_start(N_XSAME);
+        w_li(0, 1);
+        for (i64 i = 0; i < XW; i++) {
+            w_mem("load64", 3, 1, i * 8);
+            w_mem("load64", 4, 2, i * 8);
+            w3("eq", 5, 3, 4);
+            w3("and", 0, 0, 5);
+        }
+        say("    jr r15\n");
+    }
+    if (needs[N_XDIV]) {
+        // r1 = r1 / r3, and r2 = what is left, rounded towards 0. r3 is turned over if it is below 0, so it is a place of its own or a number above 0.
+        // Bit by bit, on how large each is, with the words of r1 that are 0 at the top skipped. r6 to r10 are kept below the stack.
+        w_start(N_XDIV);
+        for (i64 i = 6; i < 11; i++) { w_mem("store64", i, 14, (i - 5) * -8); }
+        w_li(13, 63);
+        w_mem("load64", 6, 1, 64);
+        w3("shr", 6, 6, 13);
+        w_mem("load64", 7, 3, 64);
+        w3("shr", 7, 7, 13);
+        w_branch(6, N_XDIV, 'a');
+        w_jump(N_XDIV, 'b');
+        w_at(N_XDIV, 'a');
+        w_turn_over(1);
+        w_at(N_XDIV, 'b');
+        w_branch(7, N_XDIV, 'c');
+        w_jump(N_XDIV, 'd');
+        w_at(N_XDIV, 'c');
+        w_turn_over(3);
+        w_at(N_XDIV, 'd');
+        for (i64 i = 0; i < XW; i++) { w_mem("store64", 11, 2, i * 8); }
+        // r8 counts the bits left. While the top word is 0, a word at a time.
+        w_li(8, 576);
+        w_li(9, 64);
+        w_at(N_XDIV, 'e');
+        w_mem("load64", 4, 1, 64);
+        w_branch(4, N_XDIV, 'f');
+        w3("ltu", 4, 9, 8);
+        w_branch(4, N_XDIV, 'g');
+        w_jump(N_XDIV, 'f');
+        w_at(N_XDIV, 'g');
+        for (i64 i = 8; i > 0; i--) {
+            w_mem("load64", 4, 1, (i - 1) * 8);
+            w_mem("store64", 4, 1, i * 8);
+        }
+        w_mem("store64", 11, 1, 0);
+        w3("sub", 8, 8, 9);
+        w_jump(N_XDIV, 'e');
+        // The words of r2 and then r1, as one, go up a bit, with the top bit of r1 going into r2.
+        w_at(N_XDIV, 'f');
+        w_li(12, 1);
+        w_li(0, 0);
+        for (i64 i = 0; i < XW; i++) {
+            w_mem("load64", 4, 1, i * 8);
+            w3("shr", 5, 4, 13);
+            w3("shl", 4, 4, 12);
+            w3("or", 4, 4, 0);
+            w_mem("store64", 4, 1, i * 8);
+            say("    mov r0, r5\n");
+        }
+        for (i64 i = 0; i < XW; i++) {
+            w_mem("load64", 4, 2, i * 8);
+            w3("shr", 5, 4, 13);
+            w3("shl", 4, 4, 12);
+            w3("or", 4, 4, 0);
+            w_mem("store64", 4, 2, i * 8);
+            say("    mov r0, r5\n");
+        }
+        // If r2 >= r3, r3 is taken from it and the bit is 1.
+        for (i64 i = 8; i >= 0; i--) {
+            w_mem("load64", 4, 2, i * 8);
+            w_mem("load64", 5, 3, i * 8);
+            w3("ltu", 0, 4, 5);
+            w_branch(0, N_XDIV, 'h');
+            w3("ltu", 0, 5, 4);
+            w_branch(0, N_XDIV, 'i');
+        }
+        w_at(N_XDIV, 'i');
+        w_li(0, 0);
+        for (i64 i = 0; i < XW; i++) {
+            w_mem("load64", 4, 2, i * 8);
+            w_mem("load64", 5, 3, i * 8);
+            w3("ltu", 9, 4, 5);
+            w3("sub", 4, 4, 5);
+            w3("ltu", 10, 4, 0);
+            w3("sub", 4, 4, 0);
+            w3("or", 0, 9, 10);
+            w_mem("store64", 4, 2, i * 8);
+        }
+        w_li(9, 64);
+        w_mem("load64", 4, 1, 0);
+        w3("or", 4, 4, 12);
+        w_mem("store64", 4, 1, 0);
+        w_at(N_XDIV, 'h');
+        w3("sub", 8, 8, 12);
+        w_branch(8, N_XDIV, 'f');
+        // The signs: the quotient is below 0 if one of them was, and what is left has the sign of r1.
+        w3("xor", 4, 6, 7);
+        w_branch(4, N_XDIV, 'j');
+        w_jump(N_XDIV, 'k');
+        w_at(N_XDIV, 'j');
+        w_turn_over(1);
+        w_at(N_XDIV, 'k');
+        w_branch(6, N_XDIV, 'l');
+        w_jump(N_XDIV, 'm');
+        w_at(N_XDIV, 'l');
+        w_turn_over(2);
+        w_at(N_XDIV, 'm');
+        for (i64 i = 6; i < 11; i++) { w_mem("load64", i, 14, (i - 5) * -8); }
+        say("    jr r15\n");
+    }
+}
