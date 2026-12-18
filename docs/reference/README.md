@@ -1,12 +1,13 @@
 <h1><img src="../logo/fahr-mark.svg" alt="" height="32"> Fahr reference: the map</h1>
 
-**Status: a map, 2026-12-03. No page is written yet.** It lists the pages Fahr's reference will have, and where each stands. Fahr
+**Status: a map, 2026-12-03. The first pages are written and checked.** It lists the pages Fahr's reference will have, and where each stands. Fahr
 [extends microFahr](../design.md#fahr-extends-microfahr), so most pages start as microFahr's. For what is decided and what is open,
 see [the design](../design.md). How everything is written is in [the grammar](../grammar.md).
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **From microFahr** | The page carries over unchanged, and links to microFahr's | 49 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 8 |
+| **From microFahr** | The page carries over unchanged, and links to microFahr's | 41 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 37 |
 | **New, decided** | Not in microFahr, and decided. Needs its page | 139 |
 | | Total | 225, of which 86 are microFahr's pages |
@@ -31,7 +32,7 @@ A new page is written once its feature is designed.
 | [`u32`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u32.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
 | [`u64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/u64.md) | Changed, decided | Its [overflow mode](../design.md#overflow-modes) is always written. microFahr's plain type is `panic` |
 | [`f64`](https://github.com/PUtils/microFahr/blob/main/docs/reference/f64.md) | From microFahr |  |
-| [`bool`](https://github.com/PUtils/microFahr/blob/main/docs/reference/bool.md) | From microFahr |  |
+| [`bool`](bool.md) | Written | Copied from microFahr, unchanged |
 | [`void`](https://github.com/PUtils/microFahr/blob/main/docs/reference/void.md) | From microFahr |  |
 | [Arrays](https://github.com/PUtils/microFahr/blob/main/docs/reference/arrays.md) | From microFahr |  |
 | [`struct`](https://github.com/PUtils/microFahr/blob/main/docs/reference/struct.md) | From microFahr | `ordered` keeps its order, and `lazy` allows `over` on all of it: [sizes](../design.md#sizes-bit-casts-and-no-unions). A literal is [still open](../design.md#what-is-still-open) |
@@ -85,7 +86,7 @@ A new page is written once its feature is designed.
 | [`host`](https://github.com/PUtils/microFahr/blob/main/docs/reference/host.md) | Changed, decided | Declared in an `.ifahr` and imported like any module. A custom call has a dotted name, `= "acme.db.query"`, native or sandboxed; built-in ones keep their numbers. Only copied values cross. Needs its page: [host calls](../design.md#modules-and-host-calls) |
 | [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). An initial value is a constant, as in microFahr. Its own name is restricted while it is [lent](../design.md#a-lent-global) |
 | [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | Changed, decided | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls) |
-| [`if`, `else`](https://github.com/PUtils/microFahr/blob/main/docs/reference/if.md) | From microFahr |  |
+| [`if`, `else`](if.md) | Written | Copied from microFahr, unchanged |
 | [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
 | [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
 | [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, decided | `return` is a second spelling, valid wherever `ret` is: [names and returns](../design.md#names-and-returns) |
@@ -100,7 +101,7 @@ A new page is written once its feature is designed.
 | [`in`, `..`](https://github.com/PUtils/microFahr/blob/main/docs/reference/in.md) | From microFahr |  |
 | [`is Undefined`](https://github.com/PUtils/microFahr/blob/main/docs/reference/is.md) | From microFahr |  |
 | [`Undefined`](https://github.com/PUtils/microFahr/blob/main/docs/reference/undefined.md) | From microFahr |  |
-| [`true`, `false`](https://github.com/PUtils/microFahr/blob/main/docs/reference/true-false.md) | From microFahr |  |
+| [`true`, `false`](true-false.md) | Written | Copied from microFahr, unchanged |
 | [`gc`, `ngc`](https://github.com/PUtils/microFahr/blob/main/docs/reference/gc-ngc.md) | Changed, decided | Reserved in microFahr. Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
 | [`const`](https://github.com/PUtils/microFahr/blob/main/docs/reference/const.md) | Changed, decided | Not in Fahr, and not reserved: [labels](../design.md#names-and-returns) name constants |
 | `switch` | New, decided | Chooses by a value of any standard type that is not a structure, `str` and floats included, with NaN and `-0.0` as cases of their own. Cases as `case 0: { ... }` or `case 200 => ...`, a warning if mixed. A bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
@@ -130,11 +131,11 @@ A new page is written once its feature is designed.
 | [`*` multiplication](https://github.com/PUtils/microFahr/blob/main/docs/reference/multiply.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
 | [`/` division](https://github.com/PUtils/microFahr/blob/main/docs/reference/divide.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
 | [`%` remainder](https://github.com/PUtils/microFahr/blob/main/docs/reference/remainder.md) | From microFahr |  |
-| [`==` equal to](https://github.com/PUtils/microFahr/blob/main/docs/reference/equal.md) | From microFahr |  |
-| [`!=` not equal to](https://github.com/PUtils/microFahr/blob/main/docs/reference/not-equal.md) | From microFahr |  |
-| [`<` less than](https://github.com/PUtils/microFahr/blob/main/docs/reference/less.md) | From microFahr |  |
+| [`==` equal to](equal.md) | Written | Copied from microFahr, unchanged |
+| [`!=` not equal to](not-equal.md) | Written | Copied from microFahr, unchanged |
+| [`<` less than](less.md) | Written | Copied from microFahr, unchanged |
 | [`<=` at most](https://github.com/PUtils/microFahr/blob/main/docs/reference/less-equal.md) | From microFahr |  |
-| [`>` greater than](https://github.com/PUtils/microFahr/blob/main/docs/reference/greater.md) | From microFahr |  |
+| [`>` greater than](greater.md) | Written | Copied from microFahr, unchanged |
 | [`>=` at least](https://github.com/PUtils/microFahr/blob/main/docs/reference/greater-equal.md) | From microFahr |  |
 | [`=` assignment](https://github.com/PUtils/microFahr/blob/main/docs/reference/assign.md) | From microFahr |  |
 | [`++`, `--`](https://github.com/PUtils/microFahr/blob/main/docs/reference/increment.md) | Changed, decided | As `+` and `-`: [Language](../design.md#language) |
@@ -275,7 +276,7 @@ A new page is written once its feature is designed.
 | [Initial values](https://github.com/PUtils/microFahr/blob/main/docs/reference/initial-values.md) | From microFahr |  |
 | [Names](https://github.com/PUtils/microFahr/blob/main/docs/reference/names.md) | From microFahr | `-` may continue a name, as there: [names and returns](../design.md#names-and-returns) |
 | [Literals](https://github.com/PUtils/microFahr/blob/main/docs/reference/literals.md) | Changed, decided | Character literals, `c"..."` and escapes: [strings](../design.md#strings). Numbers: [number widths](../design.md#number-widths) |
-| [Comments](https://github.com/PUtils/microFahr/blob/main/docs/reference/comments.md) | From microFahr |  |
+| [Comments](comments.md) | Written | Copied from microFahr, unchanged |
 | Character literals | New, decided | `'a'` is an ASCII character as a `u8`; a code point is written `u32 e = 'é';`. Needs its page: [strings](../design.md#strings) |
 | Templates | New, decided | Backticks, with values put in by `${}`: `` `${name} is ${age}` ``. Needs its page: [strings](../design.md#strings) |
 | `+` on `str` | New, decided | Joins two `str`, and only two `str`: `"a" + 1` is a compile error. Needs its page: [strings](../design.md#strings) |
