@@ -6,10 +6,10 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 8 |
-| **From microFahr** | Its meaning carries over, and the page is ported: written here with examples in Fahr's form, which the reference's checks compile | 41 |
-| **Changed, decided** | A microFahr page that changes, by a decision already made | 37 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 139 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 27 |
+| **From microFahr** | Its meaning carries over, and the page is ported: written here with examples in Fahr's form, which the reference's checks compile | 40 |
+| **Changed, decided** | A microFahr page that changes, by a decision already made | 23 |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 135 |
 | | Total | 225, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -72,11 +72,11 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [`modulo`](https://github.com/PUtils/microFahr/blob/main/docs/reference/modulo.md) | Changed, decided | One of five [overflow modes](../design.md#language), on any integer type. The destination's mode decides, and microFahr's rule that one `modulo` operand wraps is gone: [overflow modes](../design.md#overflow-modes) |
-| `clamp` | New, decided | Stays at its limit. [Overflow modes](../design.md#overflow-modes) |
-| `panic` | New, decided | Gives `Undefined` on a signed type, and is proved not to wrap on an unsigned one. [Overflow modes](../design.md#overflow-modes) |
-| `assertive` | New, decided | Ends the program with exit code 126, saying nothing. [Overflow modes](../design.md#overflow-modes) |
-| `wassertive` | New, decided | Wraps, saying nothing. [Overflow modes](../design.md#overflow-modes) |
+| [`modulo`](modulo.md) | Written | One of five [overflow modes](../design.md#language), on any integer type. The destination's mode decides, and microFahr's rule that one `modulo` operand wraps is gone: [overflow modes](../design.md#overflow-modes) |
+| [`clamp`](clamp.md) | Written | Stays at its limit. [Overflow modes](../design.md#overflow-modes) |
+| [`panic`](panic.md) | Written | Gives `Undefined` on a signed type, and is proved not to wrap on an unsigned one. [Overflow modes](../design.md#overflow-modes) |
+| [`assertive`](assertive.md) | Written | Ends the program with exit code 126, saying nothing. [Overflow modes](../design.md#overflow-modes) |
+| [`wassertive`](wassertive.md) | Written | Wraps, saying nothing. [Overflow modes](../design.md#overflow-modes) |
 | `over` | New, decided | A keyword: `over(x, modulo);` changes a variable's or field's mode to the end of its scope, for the code written there only. Needs its page: [over](../design.md#changing-a-mode-over) |
 
 ## Keywords and statements
@@ -87,13 +87,13 @@ A new page is written once its feature is designed.
 | [`global`](https://github.com/PUtils/microFahr/blob/main/docs/reference/global.md) | Changed, decided | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). An initial value is a constant, as in microFahr. Its own name is restricted while it is [lent](../design.md#a-lent-global) |
 | [Labels, `@`](https://github.com/PUtils/microFahr/blob/main/docs/reference/labels.md) | Changed, decided | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls) |
 | [`if`, `else`](if.md) | Written | Copied from microFahr, unchanged |
-| [`while`](https://github.com/PUtils/microFahr/blob/main/docs/reference/while.md) | Changed, decided | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
-| [`for`](https://github.com/PUtils/microFahr/blob/main/docs/reference/for.md) | Changed, decided | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
-| [`ret`](https://github.com/PUtils/microFahr/blob/main/docs/reference/ret.md) | Changed, decided | `return` is a second spelling, valid wherever `ret` is: [names and returns](../design.md#names-and-returns) |
+| [`while`](while.md) | Written | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
+| [`for`](for.md) | Written | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
+| [`ret`](ret.md) | Written | `return` is a second spelling, valid wherever `ret` is: [names and returns](../design.md#names-and-returns) |
 | `ret if` | New, decided | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
 | A call's fallback | New, decided | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
-| [`break`](https://github.com/PUtils/microFahr/blob/main/docs/reference/break.md) | Changed, decided | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
-| [`continue`](https://github.com/PUtils/microFahr/blob/main/docs/reference/continue.md) | Changed, decided | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
+| [`break`](break.md) | Written | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
+| [`continue`](continue.md) | Written | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
 | `goto` | New, decided | `goto name;` to a label `name:`, forward or backward within one function. A backward `goto` is a loop and must end. Leaving a scope closes and frees as `break` does; jumping into a block is a compile error. Needs its page: [goto](../design.md#goto) |
 | [`skip`](https://github.com/PUtils/microFahr/blob/main/docs/reference/skip.md) | From microFahr |  |
 | [`read`](https://github.com/PUtils/microFahr/blob/main/docs/reference/read.md) | From microFahr | A borrow never outlives its call: [memory](../design.md#memory) |
@@ -125,12 +125,12 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| [`as`, and casts](https://github.com/PUtils/microFahr/blob/main/docs/reference/as.md) | Changed, decided | A value that does not fit follows the mode written in the cast, or else the mode of where the result goes: [overflow modes](../design.md#overflow-modes) |
-| [`+` addition](https://github.com/PUtils/microFahr/blob/main/docs/reference/add.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
-| [`-` subtraction](https://github.com/PUtils/microFahr/blob/main/docs/reference/subtract.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
-| [`*` multiplication](https://github.com/PUtils/microFahr/blob/main/docs/reference/multiply.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
-| [`/` division](https://github.com/PUtils/microFahr/blob/main/docs/reference/divide.md) | Changed, decided | Follows the overflow mode of where it is written: [Language](../design.md#language) |
-| [`%` remainder](https://github.com/PUtils/microFahr/blob/main/docs/reference/remainder.md) | From microFahr |  |
+| [`as`, and casts](as.md) | Written | A value that does not fit follows the mode written in the cast, or else the mode of where the result goes: [overflow modes](../design.md#overflow-modes) |
+| [`+` addition](add.md) | Written | Follows the overflow mode of where it is written: [Language](../design.md#language) |
+| [`-` subtraction](subtract.md) | Written | Follows the overflow mode of where it is written: [Language](../design.md#language) |
+| [`*` multiplication](multiply.md) | Written | Follows the overflow mode of where it is written: [Language](../design.md#language) |
+| [`/` division](divide.md) | Written | Follows the overflow mode of where it is written: [Language](../design.md#language) |
+| [`%` remainder](remainder.md) | Written | Follows `/`, cutting towards zero, and the divisor is proved not to be zero |
 | [`==` equal to](equal.md) | Written | Copied from microFahr, unchanged |
 | [`!=` not equal to](not-equal.md) | Written | Copied from microFahr, unchanged |
 | [`<` less than](less.md) | Written | Copied from microFahr, unchanged |
@@ -139,9 +139,9 @@ A new page is written once its feature is designed.
 | [`>=` at least](https://github.com/PUtils/microFahr/blob/main/docs/reference/greater-equal.md) | From microFahr |  |
 | [`=` assignment](https://github.com/PUtils/microFahr/blob/main/docs/reference/assign.md) | From microFahr |  |
 | [`++`, `--`](https://github.com/PUtils/microFahr/blob/main/docs/reference/increment.md) | Changed, decided | As `+` and `-`: [Language](../design.md#language) |
-| [`and`, `&`](https://github.com/PUtils/microFahr/blob/main/docs/reference/and.md) | Changed, decided | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). `&` in front of a value still takes its address: [memory](../design.md#memory) |
-| [`or`, `\|`](https://github.com/PUtils/microFahr/blob/main/docs/reference/or.md) | Changed, decided | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations) |
-| [`not`, `!`](https://github.com/PUtils/microFahr/blob/main/docs/reference/not.md) | Changed, decided | `!` binds tightly and `not` loosely: [names and returns](../design.md#names-and-returns). Bitwise not is `~` |
+| [`and`, `&`](and.md) | Written | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). `&` in front of a value still takes its address: [memory](../design.md#memory) |
+| [`or`, `\|`](or.md) | Written | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations) |
+| [`not`, `!`](not.md) | Written | `!` binds tightly and `not` loosely: [names and returns](../design.md#names-and-returns). Bitwise not is `~` |
 | [`.` field and `.len`](https://github.com/PUtils/microFahr/blob/main/docs/reference/member.md) | From microFahr |  |
 | [`[]` index](https://github.com/PUtils/microFahr/blob/main/docs/reference/index-operator.md) | From microFahr |  |
 | [`()` call and grouping](https://github.com/PUtils/microFahr/blob/main/docs/reference/call.md) | Changed, decided | Recursion is refused unless `fahr.config` enables it, and is then bounded or `unbound`: [recursion](../design.md#recursion) |
@@ -250,7 +250,7 @@ A new page is written once its feature is designed.
 | `thread` | New, decided | `thread<T>`, the handle of a running thread whose function returns `T`. Needs its page: [threads](../design.md#threads-and-async) |
 | `chan` | New, decided | `chan<T>` or `chan<Protocol>`, a channel between threads, made by `channel(16)` with its capacity reserved from the grant, or `channel()`, which holds nothing. `send` waits when it is full; `recv` blocks. A large block is handed over, or shared to read with `share()`. Needs its page: [threads](../design.md#threads-and-async) |
 | `shared` | New, decided | The type of a block made read-only for good by `share()`, such as `shared u8[]`, and of a channel that carries one, `chan<shared u8[]>`. A write through it is a compile error. Needs its page: [threads](../design.md#threads-and-async) |
-| `protocol` | New, decided | A channel's session type, `protocol Job { send i64; recv i64; repeat; }`: who sends what, in which order. The compiler checks every thread follows it, so a program that compiles cannot deadlock on its channels. Needs its page: [threads](../design.md#threads-and-async) |
+| `protocol` | New, decided | A channel's protocol, `protocol Job { send i64; recv i64; repeat; }`: who sends what, in which order. The compiler checks every thread follows it, so a program that compiles cannot deadlock on its channels. Needs its page: [threads](../design.md#threads-and-async) |
 | `join` | New, decided | Waits for a thread to end, and gives `result<T, i64>`: what its function returned, or a code, -1 for an undefined failure and 2 and up for documented ones. Needs its page: [threads](../design.md#threads-and-async) |
 | `async` | New, decided | A function that gives a `future<T>`, for I/O inside a thread. It must say `wait` or `err`. Needs its page: [async](../design.md#threads-and-async) |
 | `wait`, `err` on `async` | New, decided | `wait async` holds a throw until that future is awaited; `err async` brings it out at the next `await` of anything. A throw comes out only at an `await`. Needs its page: [async](../design.md#threads-and-async) |
