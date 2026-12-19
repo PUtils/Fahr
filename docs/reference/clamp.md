@@ -22,6 +22,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 ## In HOL4
 
 The mode is `Clamp`, and `fit` gives `SOME Clamp => Fits (if i < from d then from d else to d - 1)`: a value below the destination becomes its first number, and one above becomes its last: see the `fahr` theory's `fahrInt` ancestor in [hol/](../../hol).

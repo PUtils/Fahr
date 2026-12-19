@@ -27,6 +27,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 ## In HOL4
 
 Each is an expression `BoolConst T` or `BoolConst F`, worked out to the value `Bool T` or `Bool F`: see the `fahr` theory in [hol/](../../hol).

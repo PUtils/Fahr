@@ -25,6 +25,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 ## In HOL4
 
 The statement is `Loop name c step body`, shared with [`while`](while.md): the header's step becomes `step`, which `run` runs after each turn of `body`, and the condition becomes `c`, tested before each turn: see the `fahr` theory in [hol/](../../hol).

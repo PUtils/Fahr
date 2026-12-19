@@ -24,6 +24,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 ## In HOL4
 
 Comments carry no fact in the core's definition: they are dropped when the program is read, before the tree the `fahr` theory in [hol/](../../hol) works over.

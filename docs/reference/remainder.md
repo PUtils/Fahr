@@ -21,6 +21,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 A zero second operand is refused.
 
 ```fahr-refused

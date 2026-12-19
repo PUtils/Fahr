@@ -25,6 +25,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 A value too large for the target clamps when the cast says `clamp`.
 
 ```fahr
@@ -33,6 +39,12 @@ ngc panic i64 main() {
     clamp u8 a = big as clamp u8;
     ret 0;
 }
+```
+
+Result:
+
+```text
+exit 0
 ```
 
 Narrowing into a `panic` unsigned type that cannot be proved to fit is refused.

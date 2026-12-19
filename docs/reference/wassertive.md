@@ -22,6 +22,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 ## In HOL4
 
 The mode is `Wassertive`, and `fit` gives `SOME Wassertive => Warns (wrap_into (from d) (to d) i)`: the value is wrapped into the destination as under `modulo`, and the `Warns` result carries the wrapped number together with the count the run keeps: see the `fahr` theory's `fahrInt` ancestor in [hol/](../../hol).

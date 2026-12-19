@@ -23,6 +23,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 ## In HOL4
 
 The expression is `Not (Compare Equal ...)`, the negation of `==`: see the `fahr` theory in [hol/](../../hol).

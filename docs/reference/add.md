@@ -23,6 +23,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 Under `clamp`, a sum past the type's top stays there.
 
 ```fahr
@@ -31,6 +37,12 @@ ngc panic i64 main() {
     clamp u8 b = a + 100;
     ret 0;
 }
+```
+
+Result:
+
+```text
+exit 0
 ```
 
 A sum that `panic` on an unsigned type cannot prove in range is refused.

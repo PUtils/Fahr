@@ -26,6 +26,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 A `continue` outside a loop is refused.
 
 ```fahr-refused

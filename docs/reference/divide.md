@@ -21,6 +21,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 Division by zero is refused.
 
 ```fahr-refused
