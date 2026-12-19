@@ -5,9 +5,9 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 27 |
-| **Pending** | Decided; its page is not yet written | 204 |
-| | Total | 231 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 47 |
+| **Pending** | Decided; its page is not yet written | 188 |
+| | Total | 235 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes. Every example is checked by a test: an example compiles and does what
@@ -21,14 +21,14 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `i8` | Pending | Its [overflow mode](../design.md#overflow-modes) is always written |
-| `i16` | Pending | Its [overflow mode](../design.md#overflow-modes) is always written |
-| `i32` | Pending | Its [overflow mode](../design.md#overflow-modes) is always written |
-| `i64` | Pending | Its [overflow mode](../design.md#overflow-modes) is always written |
-| `u8` | Pending | Its [overflow mode](../design.md#overflow-modes) is always written |
-| `u16` | Pending | Its [overflow mode](../design.md#overflow-modes) is always written |
-| `u32` | Pending | Its [overflow mode](../design.md#overflow-modes) is always written |
-| `u64` | Pending | Its [overflow mode](../design.md#overflow-modes) is always written |
+| [`i8`](i8.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
+| [`i16`](i16.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
+| [`i32`](i32.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
+| [`i64`](i64.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
+| [`u8`](u8.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
+| [`u16`](u16.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
+| [`u32`](u32.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
+| [`u64`](u64.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
 | `f64` | Pending |  |
 | [`bool`](bool.md) | Written |  |
 | `void` | Pending |  |
@@ -37,10 +37,10 @@ A new page is written once its feature is designed.
 | Struct literals | Pending | `Point { x: 1, y: 2 }`: every field named and given, in any order. Needs its page: [struct literals](../design.md#struct-literals) |
 | Pointers: `*`, `&`, `ptr`, `adr` | Pending | Both `T *` with `&` and `ptr<T>` with `pointer_to`: [memory](../design.md#memory) |
 | Range types, `T in from..to` | Pending | An [overflow mode](../design.md#overflow-modes) is optional: without one every write is proved in range, with one it handles a value outside, at the range's ends |
-| `i128` | Pending | Signed 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
-| `i256` | Pending | Signed 256-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
-| `u128` | Pending | Unsigned 128-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
-| `u256` | Pending | Unsigned 256-bit integer, several words. Needs its page: [number widths](../design.md#number-widths) |
+| [`i128`](i128.md) | Written | Signed 128-bit integer, several words: [number widths](../design.md#number-widths) |
+| [`i256`](i256.md) | Written | Signed 256-bit integer, several words: [number widths](../design.md#number-widths) |
+| [`u128`](u128.md) | Written | Unsigned 128-bit integer, several words: [number widths](../design.md#number-widths) |
+| [`u256`](u256.md) | Written | Unsigned 256-bit integer, several words: [number widths](../design.md#number-widths) |
 | `f8p` | Pending | 8-bit float, OCP E4M3: range ±448, no infinity, NaN only. Needs its page: [number widths](../design.md#number-widths) |
 | `f8r` | Pending | 8-bit float, OCP E5M2: range ±57344, ±infinity and NaN. Needs its page: [number widths](../design.md#number-widths) |
 | `f16` | Pending | IEEE 754 binary16, computed in `f64` and rounded once. Needs its page: [number widths](../design.md#number-widths) |
@@ -49,7 +49,8 @@ A new page is written once its feature is designed.
 | `f256` | Pending | IEEE 754 binary256, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `infi` | Pending | An integer that grows as needed, in base 10^18 digits, freed at the end of its scope; no overflow modes. Needs its page: [infinite numbers](../design.md#infinite-numbers-infi-and-inff) |
 | `inff`, `inffN` | Pending | A decimal number that grows as needed; `inff100` keeps 100 digits after the dot, plain `inff` is unlimited and a result that never ends is `Undefined`. Needs its page: [infinite numbers](../design.md#infinite-numbers-infi-and-inff) |
-| `i4`, `u4` | Pending | 4-bit integers with the overflow modes, packed two to a byte in arrays. Needs its page: [infinite numbers](../design.md#infinite-numbers-infi-and-inff) |
+| [`i4`](i4.md) | Written | Signed 4-bit integer with the overflow modes, packed two to a byte in arrays: [number widths](../design.md#number-widths) |
+| [`u4`](u4.md) | Written | Unsigned 4-bit integer with the overflow modes, packed two to a byte in arrays: [number widths](../design.md#number-widths) |
 | `bitSize`, `byteSize`, `byteBits` | Pending | The bits and bytes a type or value takes in memory, padding included, and the bits in a byte, 8 everywhere. On `infi` and `inff`, the handle and the digits allocated now. Needs its page: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
 | `as bits` | Pending | A bit cast between plain-bits types of the same `bitSize`. Needs its page: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
 | `union` | Pending | `enum` with payloads instead. [Sizes and no unions](../design.md#sizes-bit-casts-and-no-unions) |
@@ -143,13 +144,16 @@ A new page is written once its feature is designed.
 | `.` field and `.len` | Pending |  |
 | `[]` index | Pending |  |
 | `()` call and grouping | Pending | Recursion is refused unless `fahr.config` enables it, and is then bounded or `unbound`: [recursion](../design.md#recursion) |
-| `^`, `<<`, `>>` | Pending | `<<` and `>>` shift as in C, and `^` is xor as in C, to confirm: [bit operations](../design.md#bit-operations) |
+| `^` | Pending | `^` is xor as in C, to confirm: [bit operations](../design.md#bit-operations) |
+| [`<<`](shift-left.md) | Written | Shifts left as in C; bits fall off the top whatever the mode: [bit operations](../design.md#bit-operations) |
+| [`>>`](shift-right.md) | Written | Shifts right as in C; keeps the sign on a signed type: [bit operations](../design.md#bit-operations) |
 | `&&`, `\|\|` | Pending | Bitwise and and or, the reverse of C. Needs its page: [bit operations](../design.md#bit-operations) |
-| `<<\|`, `\|>>` | Pending | Rotate left and right. Needs its page: [bit operations](../design.md#bit-operations) |
+| [`<<\|`](rotate-left.md) | Written | Rotate left: bits that leave one end come back at the other: [bit operations](../design.md#bit-operations) |
+| [`\|>>`](rotate-right.md) | Written | Rotate right: bits that leave one end come back at the other: [bit operations](../design.md#bit-operations) |
 | `~` | Pending | Bitwise not, as in C, separate from `!`. Needs its page: [bit operations](../design.md#bit-operations) |
-| `x#n` | Pending | Bit `n` of `x`, as a `bool`, read and assigned. `n` past the width is a compile error, and a variable `n` must be proved in range. Needs its page: [bit operations](../design.md#bit-operations) |
+| [`x#n`](bit.md) | Written | Bit `n` of `x`, as a `bool`, read and assigned. `n` past the width is a compile error, and a variable `n` must be proved in range: [bit operations](../design.md#bit-operations) |
 | `x##n` | Pending | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles. Needs its page: [bit operations](../design.md#bit-operations) |
-| `with` | Pending | `x with #n = v`, a copy of `x` with one bit set. Needs its page: [bit operations](../design.md#bit-operations) |
+| [`with`](with.md) | Written | `x with #n = v`, a copy of `x` with one bit set: [bit operations](../design.md#bit-operations) |
 | `?:` | Pending | `c ? a : b`, as in C. Needs its page: [conditional values](../design.md#conditional-values-and-returns) |
 | `=>` | Pending | Only in `match` and `switch` arms. Not implication, as `=>` sits too close to `>=`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
 | `<=>` | Pending | Not used. Equivalence is `iff` or `<==>`, as `<=>` sits too close to `<=`: [implication](../design.md#implication-and-equivalence) |
