@@ -5,9 +5,9 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 47 |
-| **Pending** | Decided; its page is not yet written | 188 |
-| | Total | 235 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 63 |
+| **Pending** | Decided; its page is not yet written | 177 |
+| | Total | 240 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes. Every example is checked by a test: an example compiles and does what
@@ -58,8 +58,8 @@ A new page is written once its feature is designed.
 | `enum` | Pending | A sum type: cases with payloads, `circle(f64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`; a plain case can have a number, given back by `as`, and one without gives `Undefined`. Case names are `Shape.circle`, short where the type is known. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `result` | Pending | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `option` | Pending | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
-| `str` | Pending | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes. Needs its page: [strings](../design.md#strings) |
-| C strings | Pending | An array of `i8` ending in 0, written `c"hello"`. Needs its page: [strings](../design.md#strings) |
+| [`str`](str.md) | Written | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes, [`count()`](count.md) its length in code points |
+| C strings | Pending | An array of `i8` ending in 0, written `c"hello"`, as `panic i8[6] c = c"hello";`: [strings](../design.md#strings) |
 | `list<T>` | Pending | A built-in linked list, which `sort` and loops take as they take arrays. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | `map<K,V>` | Pending | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Needs its page: [lists and maps](../design.md#lists-and-maps) |
 | Function pointers and closures | Pending | `panic i64 fn(panic i64) f = (panic i64 x) => x + n;`. A closure keeps a copy of what it uses. [Methods and traits](../design.md#methods-and-traits) |
@@ -113,7 +113,7 @@ A new page is written once its feature is designed.
 | `throw` | Pending | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed. Needs its page: [errors](../design.md#errors) |
 | `throws` | Pending | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`. Needs its page: [errors](../design.md#errors) |
 | `many` | Pending | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
-| `for (T x in xs)` | Pending | A loop over the elements of a list, an array or a map, or the code points of a `str`. [Lists and maps](../design.md#lists-and-maps) |
+| [`for (T x in xs)`](for-each.md) | Written | A loop over the elements of an array, or the code points of a `str`; `edit` writes elements in place. Lists and maps still to come: [lists and maps](../design.md#lists-and-maps) |
 | `unbound` | Pending | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`. Needs its page: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
 | `recursive` | Pending | Marks a function that may call itself, where `fahr.config` asks for the mark. Needs its page: [recursion](../design.md#recursion) |
 | `lang nano` | Pending | Inline nanoFahr, as C's `asm volatile`, with what it reads and writes named in front. [Language](../design.md#language) |
@@ -179,12 +179,17 @@ A new page is written once its feature is designed.
 | `parse` | Pending | A keyword: `lazy parse(s) { template }` reads text by a template that looks like it, with captures `${i64 age}`. JSON and XML templates match by structure. Needs its page: [parse blocks](../design.md#parse-blocks) |
 | `strict`, `lazy` | Pending | One of them, required in front of `parse`: whether whitespace counts. Needs its page: [parse blocks](../design.md#parse-blocks) |
 | `repeat` in a parse block | Pending | `repeat(n, sep) { ... }`, `-1` for no limit; captures inside become lists. Needs its page: [parse blocks](../design.md#parse-blocks) |
-| `upper`, `lower`, `trim`, `padStart` | Pending | Confirmed string methods, from JavaScript. Positions count code points. Needs its page: [strings](../design.md#strings) |
-| `replace`, `replaceFirst`, `replaceLast` | Pending | Every match, the first, the last. Needs its page: [strings](../design.md#strings) |
-| `replaceIndex[n]` | Pending | The `n`th match, written with brackets; `n` is positive only. Needs its page: [strings](../design.md#strings) |
-| `keep` | Pending | Copies a string out of its scope's arena under `ngc`, so it outlives the block. Needs its page: [strings](../design.md#strings) |
-| More string methods | Pending | `trimStart`, `trimEnd`, `padEnd`, `repeat`, `slice`, `at`, `split`, `join`, `indexOf`, `lastIndexOf`, `includes`, `startsWith`, `endsWith`, `toStr`. [Strings](../design.md#strings) |
-| `count()` on a `str` | Pending | Its length in code points, beside `s.len` in bytes. Needs its page: [strings](../design.md#strings) |
+| [`upper`, `lower`](upper-lower.md) | Written | Upper and lower case, from one Unicode table; `ß` upper-cases to `SS`, and `lower` knows the final sigma |
+| [`trim`, `trimStart`, `trimEnd`](trim.md) | Written | Whitespace off both ends, the start, or the end, by Unicode's table |
+| [`padStart`, `padEnd`](pad.md) | Written | Grow to a code-point count with a filler, in front or after |
+| [`slice`, `at`](slice.md) | Written | A part of a string, and the one code point at a position; positions count code points, and `at` is proved inside |
+| [`repeat`](repeat.md) | Written | A string of `n` copies; a negative `n` gives `Undefined` |
+| [`indexOf`, `lastIndexOf`, `includes`, `startsWith`, `endsWith`](index-of.md) | Written | Searching a string for another, by code-point position |
+| [`replace`, `replaceFirst`, `replaceLast`, `replaceIndex[n]`](replace.md) | Written | Every match, the first, the last, or the `n`th from 0; a negative `n` is refused |
+| [`toStr()`](to-str.md) | Written | A `str` of an integer, a `bool` or a `str`; how a value enters a join or template |
+| [`count()` on a `str`](count.md) | Written | Its length in code points, beside `s.len` in bytes |
+| [`keep`](keep.md) | Written | Copies a string out of its scope's arena under `ngc`, so it outlives the block |
+| `split`, `join` | Pending | Split a string on a separator, and join an array with one: [strings](../design.md#strings) |
 | `sort` | Pending | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. Needs its page: [sort](../design.md#sort) |
 | `sorted` | Pending | A sorted copy, leaving the input as it was. Needs its page: [sort](../design.md#sort) |
 | `sortStable`, `sortedStable` | Pending | The stable version, or a compile error that says why. Needs its page: [sort](../design.md#sort) |
@@ -283,10 +288,10 @@ A new page is written once its feature is designed.
 | Names | Pending | `-` may continue a name: [names and returns](../design.md#names-and-returns) |
 | Literals | Pending | Character literals, `c"..."` and escapes: [strings](../design.md#strings). Numbers: [number widths](../design.md#number-widths) |
 | [Comments](comments.md) | Written |  |
-| Character literals | Pending | `'a'` is an ASCII character as a `u8`; a code point is written `u32 e = 'é';`. Needs its page: [strings](../design.md#strings) |
-| Templates | Pending | Backticks, with values put in by `${}`: `` `${name} is ${age}` ``. Needs its page: [strings](../design.md#strings) |
-| `+` on `str` | Pending | Joins two `str`, and only two `str`: `"a" + 1` is a compile error. Needs its page: [strings](../design.md#strings) |
-| Escapes | Pending | `\n`, `\t`, `\"`, `\\`, `\u{1F600}`. Needs its page: [strings](../design.md#strings) |
+| [Character literals](char-literal.md) | Written | `'a'` is an ASCII character as a `u8`; a code point is written `u32 e = 'é';`. A non-ASCII literal into `u8`/`i8` is a compile error: [strings](../design.md#strings) |
+| [Templates](templates.md) | Written | Backticks, with values put in by `${}`: `` `${name} is ${age}` ``, desugaring to joins with `toStr()` |
+| [`+` on `str`](string-join.md) | Written | Joins two `str`, and only two `str`: `"a" + 1` is a compile error |
+| [Escapes](escapes.md) | Written | `\n`, `\t`, `\"`, `\\`, `\u{1F600}` |
 | Overflow modes | Pending | How a mode is chosen and how an expression follows it. [Overflow modes](../design.md#overflow-modes) |
 | Hot reload | Pending | Replacing functions while a program runs. [Language](../design.md#language) |
 
