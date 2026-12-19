@@ -8,6 +8,10 @@
 @X_THEN (1)         // past the else, which comes next
 @X_END (2)          // a label
 @X_LOOP (3)
+@X_SWITCH (4)       // the end of a switch, whose label is in open_each
+@X_CASE (5)         // a case's block: on to the end of the switch, in open_each
+@X_MATCH (6)        // a match's arms: where the value is kept is in open_label, and the end's label in open_each
+@X_ARM (7)          // an arm's block: on to the end, in open_each, then the next arm's label, in open_label
 
 // A loop has three labels after each other: its body, where continue goes, and its end.
 
@@ -83,7 +87,7 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     }
     i64 in 0..DEEP temp = 0;
     if (is_big(t)) { temp = 1; }
-    evaluate(value, t, temp);
+    evaluate_given(value, t, temp);
     do_store(name, 0, temp, fit_put[value] == 1);
     ret code_handler(node_next[value], after, temp, t);
 }
@@ -116,7 +120,7 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
             clear_bytes(bytes_of(t));
             ret 0;
         }
-        evaluate(value, t, temp);
+        evaluate_given(value, t, temp);
         do_store(place, 0, temp, fit_put[value] == 1);
         ret code_handler(node_next[value], after, temp, t);
     }
@@ -189,7 +193,7 @@ void code_return(i64 in 0..NODES n) {
         }
         k = node_next[node_next[k]];
     }
-    evaluate(k, t, 0);
+    evaluate_given(k, t, 0);
     give_back(0);
 }
 
@@ -197,6 +201,16 @@ void code_return(i64 in 0..NODES n) {
 void code_leave(i64 in 0..NODES n, bool ends) {
     i64 in 0..NODES name = node_next[node_child[n]];
     i64 in 0..DEEP d = deep;
+    if (sort_of(name) == K_SWITCH) {
+        while (d > 0) {
+            if (open_kind[d] == X_SWITCH) {
+                jump(open_each[d]);
+                ret;
+            }
+            d = d - 1;
+        }
+        ret;
+    }
     while (d > 0) {
         bool mine = open_kind[d] == X_LOOP;
         if (mine and sort_of(name) == K_NAME) {
@@ -258,12 +272,61 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         if (again != plus(body, 1) or end != plus(body, 2)) { too_big("labels"); }
         ret node_next[node_child[last_kid(l)]];
     }
+    if (is_rule(n, R_SWITCH)) {
+        code_switch(n, after);
+        ret kid(n, 5);
+    }
+    if (is_rule(n, R_MATCH)) {
+        i64 in 0..MEM slot = room_for(8);
+        evaluate(kid(n, 2), node_over[n], 0);
+        mem("store64", taken(0, SA), SP, slot);
+        i64 in 0..MEM end = new_label();
+        open_code(after, X_MATCH, n, slot);
+        open_each[deep] = end;
+        ret kid(n, 5);
+    }
+    if (deep > 0 and open_kind[deep] == X_MATCH) {
+        i64 in 0..MEM end = open_each[deep];
+        i64 in 0..MEM miss = new_label();
+        test_arm(n, open_label[deep], miss);
+        i64 in 0..NODES block = arm_body(n);
+        open_code(node_next[block], X_ARM, 0, miss);
+        open_each[deep] = end;
+        ret node_next[node_child[block]];
+    }
+    if (is_case(n) and deep > 0) {
+        // The switch is on top. Its bodies have labels after each other, from the switch's own.
+        i64 in 0..MEM end = open_each[deep];
+        i64 in 0..MEM l = open_label[deep];
+        i64 in 0..NODES c = kid(open_node_of[deep], 5);
+        for (i64 i = 0; i < NODES; i++) {
+            if (c == n or not is_case(c)) { break; }
+            l = plus(l, 1);
+            c = after_case(c);
+        }
+        put_label(l);
+        i64 in 0..NODES block = case_block(n);
+        if (block != 0) {
+            open_code(after_case(n), X_CASE, 0, l);
+            open_each[deep] = end;
+            ret node_next[node_child[block]];
+        }
+        i64 in 0..NODES ignored = code_simple(case_simple(n), 0);
+        if (ignored != 0) { not_yet(n, "else in a case after =>"); }
+        jump(end);
+        ret after_case(n);
+    }
     if (is_rule(n, R_RETURN)) {
         code_return(n);
         ret after;
     }
     i64 in 0..KINDS k = sort_of(first);
     if (k == K_NAME) { ret after; }
+    if (k == K_FALLTHROUGH) {
+        // To the next case's body, or the end of the switch after the last one
+        jump(plus(open_label[deep], 1));
+        ret after;
+    }
     if (k == K_BREAK or k == K_CONTINUE) {
         code_leave(n, k == K_BREAK);
         ret after;
@@ -272,6 +335,168 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
     if (is_rule(first, R_DECLARATION)) { inside = code_declaration(first, after); } else { inside = code_simple(first, after); }
     if (inside != 0) { ret node_next[node_child[inside]]; }
     ret after;
+}
+
+// switch (e): e is worked out once and kept in the frame. Each case's values are tried in turn, and the first that holds jumps to its body; then the default, or the end.
+void code_switch(i64 in 0..NODES n, i64 in 0..NODES after) {
+    i64 in 0..TYPES t = node_over[n];
+    i64 in 0..MEM slot = room_for(8);
+    evaluate(kid(n, 2), t, 0);
+    if (failed) { ret; }
+    mem("store64", taken(0, SA), SP, slot);
+    i64 in 0..MEM base = try_arms(n, t, slot);
+    open_code(after, X_SWITCH, n, base);
+    open_each[deep] = got_end;
+}
+
+// Labels for each arm of switch n, after each other, and one for its end, in got_end. Writes the tries of the values, the jump to default or else, or to the end.
+// Gives the first label.
+i64 in 0..MEM try_arms(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..MEM slot) {
+    bool text = is_text(t);
+    bool minus = ty_form[t] == F_INT and signed_int(ty_int[t]);
+    i64 in 0..NODES count = 0;
+    i64 in -1..NODES other = -1;
+    i64 in 0..NODES c = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0) { break; }
+        if (arm_values(c) == 0) { other = count; }
+        if (count < NODES - 1) { count = count + 1; }
+        c = next_arm(c);
+    }
+    i64 in 0..MEM base = new_label();
+    for (i64 i = 1; i < NODES; i++) {
+        if (i >= count) { break; }
+        i64 in 0..MEM ignored = new_label();
+    }
+    i64 in 0..MEM end = new_label();
+    if (end != plus(base, count)) { too_big("labels"); }
+    got_end = end;
+    c = kid(n, 5);
+    i64 in 0..MEM l = base;
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { break; }
+        i64 in 0..NODES v = arm_values(c);
+        for (i64 j = 0; j < NODES; j++) {
+            if (v == 0 or failed) { break; }
+            if (is_rule(v, R_CASE_VALUE)) {
+                evaluate(node_child[v], t, 0);
+                evaluate(last_kid(v), t, 1);
+                i64 in 0..16 a = taken(0, 4);
+                i64 in 0..16 b = taken(1, 5);
+                mem("load64", SB, SP, slot);
+                if (minus) {
+                    op3("slt", 4, SB, a);
+                    op3("slt", 5, b, SB);
+                } else {
+                    op3("ltu", 4, SB, a);
+                    op3("ltu", 5, b, SB);
+                }
+                op3("or", 4, 4, 5);
+                jump_if_not(4, l);
+            } else if (text) {
+                evaluate(v, t, 1);
+                bring_home(1);
+                i64 in 0..16 r = into(0, SA);
+                mem("load64", r, SP, slot);
+                hold(0, r);
+                lw_count = 0;
+                lib_str(0);
+                lib_str(1);
+                call_lib(SR_COMPARE, 0);
+                op3("eq", SB, taken(0, SA), ZR);
+                jump_if(SB, l);
+            } else {
+                evaluate(v, t, 0);
+                i64 in 0..16 x = taken(0, SA);
+                mem("load64", SB, SP, slot);
+                op3("eq", SB, SB, x);
+                jump_if(SB, l);
+            }
+            v = next_case_value(v);
+        }
+        l = plus(l, 1);
+        c = next_arm(c);
+    }
+    if (other >= 0) { jump(plus(base, other)); } else { jump(end); }
+    ret base;
+}
+
+// Whether arm a holds, for the value whose address is at slot in the frame: its case, and the one inside it. If not, it jumps to miss. If it does, its names are
+// given the addresses of the cases' values, and then its guard is tried.
+void test_arm(i64 in 0..NODES a, i64 in 0..MEM slot, i64 in 0..MEM miss) {
+    i64 in 0..NODES arm = arm_of(a);
+    mem("load64", SA, SP, slot);
+    for (i64 i = 0; i < 2; i++) {
+        if (arm == 0) { break; }
+        i64 in 0..SYMS c = node_case[arm];
+        i64 in 0..SYMS e = sym_enum[c];
+        // SA is where this enum's value is.
+        load(sym_tag_type[e], SB, SA, 0);
+        li(4, sym_tag[c]);
+        op3("eq", 4, SB, 4);
+        jump_if_not(4, miss);
+        li(SB, sym_payload[e]);
+        op3("add", SA, SA, SB);
+        i64 in 0..NODES b = arm_binding(arm);
+        if (b != 0) {
+            i64 in 0..SYMS v = node_sym[b];
+            sym_slot[v] = room_for(8);
+            sym_far[v] = true;
+            sym_each[v] = true;
+            mem("store64", SA, SP, sym_slot[v]);
+        }
+        arm = arm_inner(arm);
+        // The inner enum is the only value of the case, at the payload's start.
+        if (arm != 0) { li(SB, part_at[sym_first[c]]); op3("add", SA, SA, SB); }
+    }
+    i64 in 0..NODES g = arm_guard(a);
+    if (g != 0) { jump_on(g, false, miss); }
+}
+
+// A value given whole into temp: for a switch or a match, the value of the arm that holds, which each arm leaves in the same place.
+void evaluate_given(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    if (is_rule(n, R_MATCH_VALUE)) {
+        i64 in 0..MEM slot = room_for(8);
+        evaluate(kid(n, 2), node_over[n], 0);
+        if (failed) { ret; }
+        mem("store64", taken(0, SA), SP, slot);
+        i64 in 0..MEM end = new_label();
+        i64 in 0..NODES a = kid(n, 5);
+        for (i64 i = 0; i < NODES; i++) {
+            if (a == 0 or failed) { break; }
+            i64 in 0..MEM miss = new_label();
+            test_arm(a, slot, miss);
+            evaluate(arm_body(a), t, temp);
+            bring_home(temp);
+            jump(end);
+            put_label(miss);
+            a = next_value_arm(a);
+        }
+        put_label(end);
+        ret;
+    }
+    if (not is_rule(n, R_SWITCH_VALUE)) {
+        evaluate(n, t, temp);
+        ret;
+    }
+    i64 in 0..TYPES on = node_over[n];
+    i64 in 0..MEM slot = room_for(8);
+    evaluate(kid(n, 2), on, 0);
+    if (failed) { ret; }
+    mem("store64", taken(0, SA), SP, slot);
+    i64 in 0..MEM l = try_arms(n, on, slot);
+    i64 in 0..MEM end = got_end;
+    i64 in 0..NODES c = kid(n, 5);
+    for (i64 i = 0; i < NODES; i++) {
+        if (c == 0 or failed) { break; }
+        put_label(l);
+        evaluate(last_kid(c), t, temp);
+        bring_home(temp);
+        jump(end);
+        l = plus(l, 1);
+        c = next_arm(c);
+    }
+    put_label(end);
 }
 
 // for (T x in e): what e is, its length and how far the loop is are kept in three words. Each turn starts by checking the end, and then puts x where it is.
@@ -364,6 +589,13 @@ i64 in 0..NODES code_close() {
     i64 in 0..MEM at = open_label[d];
     if (d > 0) { deep = d - 1; }
     if (what == X_END) { put_label(at); }
+    if (what == X_SWITCH) { put_label(open_each[d]); }
+    if (what == X_CASE) { jump(open_each[d]); }
+    if (what == X_MATCH) { put_label(open_each[d]); }
+    if (what == X_ARM) {
+        jump(open_each[d]);
+        put_label(at);
+    }
     if (what == X_THEN) {
         // The label to go past the else to is the one after.
         jump(plus(at, 1));

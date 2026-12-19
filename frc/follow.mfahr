@@ -5,6 +5,8 @@
 @Q_ELSE (2)
 @Q_LOOP (3)
 @Q_HANDLER (4)      // an else after a value, which has to leave
+@Q_CASE (5)         // a case of a switch, which starts from what is known before the switch
+@Q_MATCH (6)        // a match's arms
 
 // Whether code never goes on to what is after it.
 bool leaves(i64 in 0..NODES code) {
@@ -25,6 +27,33 @@ bool leaves(i64 in 0..NODES code) {
             waiting = waiting + 2;
             learn_node[waiting] = kid(n, 4);
             learn_node[waiting - 1] = kid(n, 6);
+        } else if (is_rule(n, R_SWITCH)) {
+            // Every case has to leave, there has to be a default, and nothing goes on to a next case or out of the switch.
+            if (has_token(n, K_FALLTHROUGH)) { ret false; }
+            bool other = false;
+            i64 in 0..NODES c = kid(n, 5);
+            for (i64 j = 0; j < NODES; j++) {
+                if (not is_case(c)) { break; }
+                if (not is_rule(c, R_SWITCH_CASE)) { other = true; }
+                i64 in 0..NODES block = case_block(c);
+                if (block == 0) { ret false; }
+                if (has_token(block, K_SWITCH)) { ret false; }
+                if (waiting >= DEEP - 1) { ret false; }
+                waiting = waiting + 1;
+                learn_node[waiting] = block;
+                c = after_case(c);
+            }
+            if (not other) { ret false; }
+        } else if (is_rule(n, R_MATCH)) {
+            // A match names every case, so it leaves if every arm does.
+            i64 in 0..NODES a = kid(n, 5);
+            for (i64 j = 0; j < NODES; j++) {
+                if (a == 0 or sort_of(a) == K_RBRACE) { break; }
+                if (waiting >= DEEP - 1) { ret false; }
+                waiting = waiting + 1;
+                learn_node[waiting] = arm_body(a);
+                a = node_next[arm_body(a)];
+            }
         } else if (is_rule(n, R_RETURN)) {
             if (sort_of(node_child[n]) == K_UNBOUND) { ret false; }
         } else if (is_rule(n, R_STATEMENT)) {
@@ -132,10 +161,26 @@ void now_holds(i64 in 0..SYMS s, i64 in 0..NODES value) {
     }
 }
 
+// An arm's names have values, and its guard holds.
+void follow_arm(i64 in 0..NODES a) {
+    i64 in 0..NODES arm = arm_of(a);
+    for (i64 i = 0; i < 2; i++) {
+        if (arm == 0) { break; }
+        i64 in 0..NODES b = arm_binding(arm);
+        if (b != 0 and node_sym[b] != 0) { has_value(node_sym[b]); }
+        arm = arm_inner(arm);
+    }
+    i64 in 0..NODES g = arm_guard(a);
+    if (g != 0) {
+        prove(g, t_bool);
+        learn(g, true);
+    }
+}
+
 // T x = value, and x = value. Gives the handler's block, if there is one.
 i64 in 0..NODES follow_value(i64 in 0..SYMS s, i64 in 0..TYPES t, i64 in 0..NODES value) {
     i64 in 0..NODES h = node_next[value];
-    prove(value, t);
+    prove_given(value, t);
     if (failed) { ret 0; }
     if (s != 0) { now_holds(s, value); }
     if (h == 0) { ret 0; }
@@ -234,7 +279,7 @@ void follow_return(i64 in 0..NODES n) {
         k = node_next[k];
     }
     note_last(k);
-    prove(k, t);
+    prove_given(k, t);
     check_exit(k);
     show_ensures();
     go_back(mark);
@@ -435,13 +480,61 @@ i64 in 0..NODES follow_statement(i64 in 0..NODES n) {
         ret node_next[node_child[kid(n, 4)]];
     }
     if (is_rule(n, R_LOOP) or is_rule(n, R_WHILE) or is_rule(n, R_FOR) or is_rule(n, R_FOR_EACH)) { ret follow_loop(n); }
+    if (is_rule(n, R_SWITCH)) {
+        // Each case starts from what is known before the switch, but for what the switch writes, and so does what is after it.
+        i64 in 0..TYPES t = node_over[n];
+        prove(kid(n, 2), t);
+        i64 in 0..NODES c = kid(n, 5);
+        for (i64 i = 0; i < NODES; i++) {
+            if (not is_rule(c, R_SWITCH_CASE) or failed) { break; }
+            i64 in 0..NODES v = first_case_value(c);
+            for (i64 j = 0; j < NODES; j++) {
+                if (v == 0 or failed) { break; }
+                if (is_rule(v, R_CASE_VALUE)) {
+                    prove(node_child[v], t);
+                    prove(last_kid(v), t);
+                } else {
+                    prove(v, t);
+                }
+                v = next_case_value(v);
+            }
+            c = node_next[c];
+        }
+        forget_written(n);
+        if (has_call(n)) { forget_globals(); }
+        follow_open(after, Q_SCOPE, 0);
+        ret kid(n, 5);
+    }
+    if (is_rule(n, R_MATCH)) {
+        prove(kid(n, 2), node_over[n]);
+        forget_written(n);
+        follow_open(after, Q_MATCH, 0);
+        ret kid(n, 5);
+    }
+    if (deep > 0 and open_kind[deep] == Q_MATCH) {
+        i64 in 0..NODES block = arm_body(n);
+        follow_open(node_next[block], Q_CASE, 0);
+        follow_arm(n);
+        ret node_next[node_child[block]];
+    }
+    if (is_case(n)) {
+        i64 in 0..NODES block = case_block(n);
+        if (block != 0) {
+            follow_open(after_case(n), Q_CASE, 0);
+            ret node_next[node_child[block]];
+        }
+        i64 in 0..TRAIL mark = trail;
+        i64 in 0..NODES ignored = follow_part(case_simple(n));
+        go_back(mark);
+        ret after_case(n);
+    }
     if (is_rule(n, R_RETURN)) {
         follow_return(n);
         ret after;
     }
     i64 in 0..KINDS k = sort_of(first);
     if (k == K_CONTINUE) { follow_continue(n); }
-    if (k == K_NAME or k == K_BREAK or k == K_CONTINUE) { ret after; }
+    if (k == K_NAME or k == K_BREAK or k == K_CONTINUE or k == K_FALLTHROUGH) { ret after; }
     i64 in 0..TRAIL mark = trail;
     i64 in 0..NODES inside = 0;
     if (is_rule(first, R_DECLARATION)) {
@@ -521,7 +614,7 @@ i64 in 0..NODES follow_close() {
     i64 in 0..TRAIL mark = open_trail[d];
     i64 in 0..GAINS first_gain = open_gains[d];
     if (d > 0) { deep = d - 1; }
-    if (what == Q_HANDLER) { go_back(mark); }
+    if (what == Q_HANDLER or what == Q_CASE) { go_back(mark); }
     if (what == Q_LOOP) {
         i64 in 0..NODES whole = open_loop[d];
         i64 in 0..NODES l = the_loop(whole);

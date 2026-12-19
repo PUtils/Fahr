@@ -32,6 +32,7 @@
 @V_SJOIN (28)       // the str above temp goes on the end of the one being made
 @V_SORDER (29)      // two str compared
 @V_SLEND (30)       // a str goes to a host: its bytes and its length
+@V_MAKE (31)        // a value of an enum, of its case and the values above temp
 
 // What a place is in
 @PL_FRAME (0)
@@ -1490,6 +1491,28 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         do_next(V_SORDER, n, 0, 0, temp, 0);
         do_next(V_VALUE, last_kid(n), 0, t_str, above(temp), 0);
         do_next(V_VALUE, first, 0, t_str, temp, 0);
+    } else if (node_case[n] != 0) {
+        // The values of the case, each above the one before, the first worked out first
+        do_next(V_MAKE, n, 0, 0, temp, 0);
+        i64 in 0..SYMS c = node_case[n];
+        i64 in 0..PARTS from = sym_first[c];
+        for (i64 i = 0; i < PARTS; i++) {
+            if (i >= sym_count[c]) { break; }
+            i64 in 0..PARTS j = 0;
+            i64 back = sym_count[c] - 1 - i;
+            if (back in 0..PARTS) { j = back; }
+            i64 in 0..NODES a = first_argument(n);
+            for (i64 m = 0; m < PARTS; m++) {
+                if (m >= j or a == 0) { break; }
+                a = next_argument(a);
+            }
+            i64 in 0..PARTS p = from;
+            i64 sum_j = from + j;
+            if (sum_j in 0..PARTS) { p = sum_j; }
+            i64 in 0..DEEP at = temp;
+            for (i64 m = 0; m <= j; m++) { at = above(at); }
+            if (is_big(part_type[p]) and not is_wide(part_type[p])) { do_next(V_VALUE, a, 0, part_type[p], at, 0); } else { value_as(a, part_type[p], at); }
+        }
     } else if (k == K_NAME or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
         do_next(V_LOAD, n, 0, 0, temp, 0);
         do_indexes(n, temp);
@@ -1750,6 +1773,7 @@ void work() {
         if (what == V_SJOIN) { str_join(n, temp, number == 1); }
         if (what == V_SORDER) { str_order(n, temp); }
         if (what == V_SLEND) { str_lend(temp); }
+        if (what == V_MAKE) { make_case(n, temp); }
         if (what == V_COPY) {
             i64 in 0..MEM size = bytes_of(t);
             i64 in 0..MEM area = room_for(size);
@@ -1761,6 +1785,37 @@ void work() {
             hold(temp, r);
         }
     }
+}
+
+// A value of an enum in a place of its own: the tag of its case, and each value of the case, which are above temp.
+void make_case(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS c = node_case[n];
+    i64 in 0..SYMS e = sym_enum[c];
+    i64 in 0..MEM area = room_for(sym_size[e]);
+    li(SA, sym_tag[c]);
+    store(sym_tag_type[e], SA, SP, area, true);
+    i64 in 0..PARTS from = sym_first[c];
+    i64 in 0..DEEP at = temp;
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= sym_count[c]) { break; }
+        at = above(at);
+        i64 in 0..PARTS p = from;
+        i64 sum_i = from + i;
+            if (sum_i in 0..PARTS) { p = sum_i; }
+        i64 in 0..TYPES t = part_type[p];
+        i64 in 0..MEM off = plus(plus(area, sym_payload[e]), part_at[p]);
+        i64 in 0..16 r = taken(at, SA);
+        if (is_big(t)) {
+            move(2, r);
+            frame_address(1, off);
+            copy_bytes(bytes_of(t));
+        } else {
+            store(t, r, SP, off, true);
+        }
+    }
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
 }
 
 // Writes n's value, as type t, into temp.
