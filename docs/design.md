@@ -1398,8 +1398,9 @@ file c = open("log.txt", "a")?;
 explicitly gets a warning, which may be ignored. Closing early matters because some systems, older ones especially, limit how many
 sockets can be open.
 
-**The standard library has TCP and UDP sockets, an HTTP client and an HTTP server.** TCP and UDP are in the first version.
-**TLS, and so `https`, come after it** (decided 2026-12-19), so no TLS code is trusted in the first version. TLS will come from the
+**The standard library has TCP and UDP sockets, an HTTP client and an HTTP server,** all in the first version (decided 2026-12-19).
+**HTTP is written in Fahr,** over the TCP socket, so its parser runs in the sandbox as any program does, and adds nothing the
+sandbox has to trust. **TLS, and so `https`, come after the first version,** so no TLS code is trusted in it. TLS will come from the
 host at first, and be trusted code until a proved one exists.
 
 **The HTTP server is one handler,** as in Go's `net/http`:
