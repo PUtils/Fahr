@@ -784,7 +784,7 @@ void type_part(i64 in 0..NODES n) {
         }
     } else if (is_with(n)) {
         type_with(n);
-    } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX)) {
+    } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX) or is_rule(n, R_VALUE_CASE)) {
         ret;
     } else {
         not_yet(n, "this kind of expression");
