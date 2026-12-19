@@ -58,6 +58,37 @@ FILES = [line[:-len(".mfahr")] for line in open(os.path.join(ROOT, "frc", "sourc
 # A fahr example, then optionally a Result block: "Result:" and a ```text``` block with the expected run.
 EXAMPLE = re.compile(r"```(fahr(?:-refused)?)\n(.*?)```(?:\s*Result:\s*```text\n(.*?)```)?", re.S)
 
+# Absolute or private filesystem paths that must never appear on a published page: they leak a local machine's layout and resolve
+# nowhere for a reader. Matched as plain substrings.
+PRIVATE_PATHS = ("/private", "/Users", "/tmp", "file://")
+
+
+def check_static():
+    """A guard, run before anything is built: the reference carries no private-repo references and no absolute or private paths.
+
+    microFahr is a private repository, so every link to it 404s for a public reader; and an absolute path such as /Users/... is
+    a leak that resolves on no one else's machine. Scans every file under docs/reference and returns a list of 'file:line: why'
+    for each offending line. 'microfahr' (any case) also catches 'github.com/PUtils/microFahr'; it does not match 'nanofahr',
+    which is a different, public project.
+    """
+    problems = []
+    for path in sorted(glob.glob(os.path.join(REF, "**", "*"), recursive=True)):
+        if not os.path.isfile(path):
+            continue
+        rel = os.path.relpath(path, ROOT)
+        try:
+            with open(path, encoding="utf8") as f:
+                lines = f.read().split("\n")
+        except (UnicodeDecodeError, OSError):
+            continue  # a binary or unreadable file carries no reference to catch
+        for n, line in enumerate(lines, 1):
+            if "microfahr" in line.lower():
+                problems.append(f"{rel}:{n}: a microFahr reference (microFahr is a private repository)")
+            for tok in PRIVATE_PATHS:
+                if tok in line:
+                    problems.append(f"{rel}:{n}: an absolute or private path '{tok}'")
+    return problems
+
 
 def build():
     """Builds frc with mfc, as check_frc.py does, so the reference is checked against the compiler in this checkout."""
@@ -105,6 +136,11 @@ def parse_result(block):
 
 
 def main():
+    # The static guard runs first, before any build and independent of the toolchain, so it reports on every checkout.
+    problems = check_static()
+    if problems:
+        print("FAIL reference guard:\n  " + "\n  ".join(problems))
+        return 1
     if not os.path.exists(MFC):
         sys.exit(f"check_reference: mfc is not at {MFC}: build microFahr, or say where it is with MFC, so frc can be built")
     for tool in ("nfas", "mfrun"):

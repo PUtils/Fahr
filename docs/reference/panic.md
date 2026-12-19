@@ -12,8 +12,8 @@ panic i64 name = value;
 
 One of the five [overflow modes](../design.md#overflow-modes), written in front of an integer type. `panic` does two things, by the sign of the type:
 
-- On a **signed** type, overflow gives [`Undefined`](https://github.com/PUtils/microFahr/blob/main/docs/reference/undefined.md). The type's lowest value is reserved to stand for it, so a `panic i64` must be tested with `is Undefined` before it is used where a value is needed.
-- On an **unsigned** type, there is no room for `Undefined`, so arithmetic is instead proved not to go outside the range at compile time, as microFahr's plain unsigned types are. A sum, difference or product that cannot be proved to fit is a compile error.
+- On a **signed** type, overflow gives `Undefined`. The type's lowest value is reserved to stand for it, so a `panic i64` must be tested with `is Undefined` before it is used where a value is needed.
+- On an **unsigned** type, there is no room for `Undefined`, so arithmetic is instead proved not to go outside the range at compile time. A sum, difference or product that cannot be proved to fit is a compile error.
 
 This is the mode that keeps a wrong result from passing silently: it either marks it `Undefined` or refuses the program.
 
