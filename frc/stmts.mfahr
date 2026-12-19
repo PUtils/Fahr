@@ -253,6 +253,17 @@ i64 in 0..TYPES make_named(i64 in 0..NODES m) {
     if (name_is(name_at_node(name), "option")) { kind = 1; }
     if (name_is(name_at_node(name), "result")) { kind = 2; }
     if (kind == 0 or not is_rule(args, R_TYPE_ARGS)) {
+        // A qualified name, module.Struct, has a dot and is a user type: read_plain resolves it.
+        i64 in 0..NODES c = node_child[m];
+        for (i64 i = 0; i < NODES; i++) {
+            if (c == 0) { break; }
+            if (sort_of(c) == K_DOT) {
+                i64 in 0..TYPES t = read_plain(m);
+                node_over[m] = t;
+                ret t;
+            }
+            c = node_next[c];
+        }
         not_yet(m, "Fahr's own types, such as lists");
         ret 0;
     }
