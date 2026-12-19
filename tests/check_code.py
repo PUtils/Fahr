@@ -29,8 +29,16 @@ TOOLS = os.environ.get("MFAHR", os.path.join(ROOT, "..", "microFahr", "build"))
 
 # Programs that have to print what is given here, and end with that code
 GIVES = {
+    "assert.fahr": (126, "ok\n"),
     "each.fahr": (5, "103\n63 7\n104 233 111 128512 x\n65\n66\n0\n"),
     "enums.fahr": (0, "75 6 0 1000\n7 -2 9 -1\n1205\n"),
+    "fallbacks.fahr": (0, "20 99 53 -99 yes no ok 31 err no such item\n"),
+    "goto.fahr": (0, "111\n"),
+    "numbered.fahr": (0, "2 404 418 true -1 no no fine\n"),
+    "options.fahr": (0, "n none ok 7 err 8\nok 30 err too big err too big some 10 none none\n"),
+    "throws.fahr": (0, "[one is bad] no throw thrown 7 1048 fine 10 caught too big\n"),
+    "over.fahr": (0, "-32536 32767 4 255\n"),
+    "sizes.fahr": (0, "64 40 5 8 6 128 8\n255 -1 -7 18446744073709551614\n"),
     "switch.fahr": (0, "101 1 1 1 99 -5 99\n1 2 2 0\n105 1 2\nok not found other 0 1 -1 57\n"),
 }
 LIMIT = int(os.environ.get("LIMIT", "60"))      # seconds for one program

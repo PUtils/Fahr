@@ -272,6 +272,28 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         if (again != plus(body, 1) or end != plus(body, 2)) { too_big("labels"); }
         ret node_next[node_child[last_kid(l)]];
     }
+    if (is_rule(n, R_TRY)) {
+        // Each catch has a label and room for its variable, and the end comes after them.
+        i64 in 0..NODES c = kid(n, 2);
+        for (i64 i = 0; i < NODES; i++) {
+            if (not is_rule(c, R_CATCH)) { break; }
+            node_label[c] = new_label();
+            i64 in 0..SYMS s = node_sym[kid(c, 3)];
+            sym_slot[s] = room_for(value_bytes(s));
+            if (not is_big(sym_type[s])) { sym_slot[s] = round_up(sym_slot[s], 8); }
+            c = node_next[c];
+        }
+        i64 in 0..MEM end = new_label();
+        open_code(after, X_END, 0, end);
+        open_code(kid(n, 2), X_TRY, n, end);
+        ret node_next[node_child[kid(n, 1)]];
+    }
+    if (is_rule(n, R_CATCH)) {
+        put_label(node_label[n]);
+        // The end of the try is the label of what is open under this.
+        open_code(after, X_CATCH, n, open_label[deep]);
+        ret node_next[node_child[kid(n, 5)]];
+    }
     if (is_rule(n, R_SWITCH)) {
         code_switch(n, after);
         ret kid(n, 5);
@@ -321,7 +343,10 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         ret after;
     }
     i64 in 0..KINDS k = sort_of(first);
-    if (k == K_NAME) { ret after; }
+    if (k == K_NAME) {
+        if (sym_kind[node_sym[first]] == S_LABEL) { put_label(sym_slot[node_sym[first]]); }
+        ret after;
+    }
     if (k == K_FALLTHROUGH) {
         // To the next case's body, or the end of the switch after the last one
         jump(plus(open_label[deep], 1));
@@ -329,6 +354,30 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
     }
     if (k == K_BREAK or k == K_CONTINUE) {
         code_leave(n, k == K_BREAK);
+        ret after;
+    }
+    if (k == K_OVER) { ret after; }
+    if (k == K_GOTO or k == K_UNBOUND) {
+        i64 in 0..NODES g = first;
+        if (k == K_UNBOUND) { g = node_next[g]; }
+        jump(sym_slot[node_sym[node_next[g]]]);
+        ret after;
+    }
+    if (k == K_ASSERT) {
+        // One that does not hold stops the program, as assertive does.
+        i64 in 0..MEM fine = new_label();
+        jump_on(node_next[first], true, fine);
+        li(1, 126);
+        say("    halt r1\n");
+        put_label(fine);
+        ret after;
+    }
+    if (k == K_THROW) {
+        i64 in 0..TYPES t = node_over[n];
+        i64 in 0..DEEP temp = 0;
+        if (is_big(t)) { temp = 1; }
+        evaluate(node_next[first], t, temp);
+        throw_out(t, taken(temp, SA));
         ret after;
     }
     i64 in 0..NODES inside = 0;
@@ -340,13 +389,26 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
 // switch (e): e is worked out once and kept in the frame. Each case's values are tried in turn, and the first that holds jumps to its body; then the default, or the end.
 void code_switch(i64 in 0..NODES n, i64 in 0..NODES after) {
     i64 in 0..TYPES t = node_over[n];
-    i64 in 0..MEM slot = room_for(8);
-    evaluate(kid(n, 2), t, 0);
+    i64 in 0..MEM slot = switch_on(n, t);
     if (failed) { ret; }
-    mem("store64", taken(0, SA), SP, slot);
     i64 in 0..MEM base = try_arms(n, t, slot);
     open_code(after, X_SWITCH, n, base);
     open_each[deep] = got_end;
+}
+
+// What switch n is on, of type t, kept in a slot: for an enum, the tag of its case. Gives the slot.
+i64 in 0..MEM switch_on(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    i64 in 0..MEM slot = room_for(8);
+    evaluate(kid(n, 2), t, 0);
+    if (failed) { ret slot; }
+    i64 in 0..16 r = taken(0, SA);
+    i64 in 0..SYMS e = enum_of(t);
+    if (e != 0) {
+        load(sym_tag_type[e], SB, r, 0);
+        r = SB;
+    }
+    mem("store64", r, SP, slot);
+    ret slot;
 }
 
 // Labels for each arm of switch n, after each other, and one for its end, in got_end. Writes the tries of the values, the jump to default or else, or to the end.
@@ -393,6 +455,11 @@ i64 in 0..MEM try_arms(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..MEM slot)
                 }
                 op3("or", 4, 4, 5);
                 jump_if_not(4, l);
+            } else if (enum_of(t) != 0) {
+                li(4, sym_tag[node_case[v]]);
+                mem("load64", SB, SP, slot);
+                op3("eq", SB, SB, 4);
+                jump_if(SB, l);
             } else if (text) {
                 evaluate(v, t, 1);
                 bring_home(1);
@@ -480,10 +547,8 @@ void evaluate_given(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
         ret;
     }
     i64 in 0..TYPES on = node_over[n];
-    i64 in 0..MEM slot = room_for(8);
-    evaluate(kid(n, 2), on, 0);
+    i64 in 0..MEM slot = switch_on(n, on);
     if (failed) { ret; }
-    mem("store64", taken(0, SA), SP, slot);
     i64 in 0..MEM l = try_arms(n, on, slot);
     i64 in 0..MEM end = got_end;
     i64 in 0..NODES c = kid(n, 5);
@@ -591,6 +656,7 @@ i64 in 0..NODES code_close() {
     if (what == X_END) { put_label(at); }
     if (what == X_SWITCH) { put_label(open_each[d]); }
     if (what == X_CASE) { jump(open_each[d]); }
+    if (what == X_TRY or what == X_CATCH) { jump(at); }
     if (what == X_MATCH) { put_label(open_each[d]); }
     if (what == X_ARM) {
         jump(open_each[d]);
@@ -707,6 +773,11 @@ void write_body() {
         if (v < SYMS - 1) { v = v + 1; }
     }
     load_numbers();
+    // Each label goto goes to
+    for (i64 l = sym_locals[s]; l < SYMS; l++) {
+        if (l > sym_last[s]) { break; }
+        if (sym_kind[l] == S_LABEL) { sym_slot[l] = new_label(); }
+    }
     i64 in 0..NODES n = node_next[node_child[last_kid(sym_node[s])]];
     while (not failed) {
         if (n == 0 or sort_of(n) == K_RBRACE) {
@@ -953,6 +1024,17 @@ void write_program(i64 in 0..NODES root) {
             sym_slot[s] = at;
             at = round_up(plus(at, value_bytes(s)), 8);
         }
+    }
+    // What was thrown, and its value
+    err_room = 0;
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= throws_used) { break; }
+        i64 in 0..MEM b = bytes_of(throw_type[i]);
+        if (b > err_room) { err_room = b; }
+    }
+    if (throws_used > 0) {
+        err_at = at;
+        at = round_up(plus(at, plus(err_room, 8)), 8);
     }
     find_needs();
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));

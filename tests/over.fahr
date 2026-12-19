@@ -1,0 +1,17 @@
+host void print(read str text) = 1;
+ngc void main() {
+    clamp i16 x = 32000;
+    clamp i16 y = 32000;
+    clamp u8[2] a = 0;
+    a[0] = 250;
+    if (true) {
+        over(x, modulo);
+        x = x + 1000;
+        over(a, modulo);
+        a[0] = a[0] + 10;
+    }
+    y = y + 1000;
+    a[1] = 250;
+    a[1] = a[1] + 10;
+    print(`${x} ${y} ${a[0]} ${a[1]}\n`);
+}

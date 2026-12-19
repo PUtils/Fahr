@@ -39,6 +39,7 @@ bool no_value(i64 in 0..NODES n, i64 in 0..TYPES t) {
 // ---- Declarations ----
 
 void read_struct(i64 in 0..NODES n) {
+    make_types_in(n);
     i64 in 0..NODES k = node_child[n];
     if (sort_of(k) != K_STRUCT) { k = node_next[k]; }
     k = node_next[k];
@@ -69,6 +70,7 @@ void read_struct(i64 in 0..NODES n) {
 
 // enum E { a, b(T x, U y), c = 4 }. Each case is a symbol after E's, which is a struct of its payload, and is not a name of its own.
 void read_enum(i64 in 0..NODES n) {
+    make_types_in(n);
     i64 in 0..NODES k = node_next[node_child[n]];
     i64 in 0..SYMS e = declare(k, S_ENUM, 0, n);
     if (e == 0) { ret; }
@@ -163,12 +165,189 @@ void read_enum(i64 in 0..NODES n) {
     sym_tag_type[e] = tag;
 }
 
+// ---- option<T> and result<T, E> ----
+
+// A case of an enum made here, whose one value, if it has one, is value of type t.
+void built_case(i64 in 0..SYMS e, read u8[] name, i64 in 0..TYPES t) {
+    if (syms >= SYMS - 1 or parts >= PARTS - 1) {
+        too_big("too many names declared");
+        ret;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS c = syms;
+    sym_kind[c] = S_STRUCT;
+    i64 size = name.len;
+    if (size in 0..PAST) { sym_name[c] = name_of(name, 0, size); }
+    sym_node[c] = sym_node[e];
+    sym_enum[c] = e;
+    sym_tag[c] = sym_tag[e];
+    i64 in 0..SYMS was = sym_tag[e];
+    if (was < SYMS - 1) { sym_tag[e] = was + 1; }
+    sym_first[c] = parts;
+    sym_count[c] = 0;
+    sym_clear[c] = false;
+    sym_numbered[c] = false;
+    i64 in 0..NAMES value = name_of("value", 0, 5);
+    if (t != 0 and parts < PARTS - 1) {
+        part_name[parts] = value;
+        part_type[parts] = t;
+        part_pass[parts] = P_COPY;
+        parts = parts + 1;
+        sym_count[c] = 1;
+    }
+}
+
+// option<T> is enum { some(T), none }, and result<T, E> is enum { ok(T), err(E) }. Each is made once for its types, at its first use.
+i64 in 0..TYPES built_enum(i64 in 0..NODES at, u8 kind, i64 in 0..TYPES a, i64 in 0..TYPES b) {
+    for (i64 e = 1; e < SYMS; e++) {
+        if (e > syms) { break; }
+        if (sym_kind[e] == S_ENUM and sym_generic[e] == kind and e < SYMS - 2) {
+            bool same = part_type[sym_first[e + 1]] == a;
+            if (kind == 2 and part_type[sym_first[e + 2]] != b) { same = false; }
+            if (same) { ret sym_type[e]; }
+        }
+    }
+    if (syms >= SYMS - 3) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS e = syms;
+    sym_kind[e] = S_ENUM;
+    sym_node[e] = at;
+    sym_generic[e] = kind;
+    sym_type[e] = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, e);
+    sym_clear[e] = false;
+    sym_tag[e] = 0;
+    sym_tag_type[e] = int_type(4, M_MODULO);
+    if (kind == 1) {
+        sym_name[e] = name_of("option", 0, 6);
+        built_case(e, "some", a);
+        built_case(e, "none", 0);
+    } else {
+        sym_name[e] = name_of("result", 0, 6);
+        built_case(e, "ok", a);
+        built_case(e, "err", b);
+    }
+    if (has_range(a) or has_range(b)) { sym_ranged[e] = true; }
+    ret sym_type[e];
+}
+
+// A type argument: a type that is not an array, or one of these that is made already.
+i64 in 0..TYPES type_arg(i64 in 0..NODES k) {
+    if (is_rule(k, R_NAMED_TYPE)) { ret node_over[k]; }
+    if (is_rule(k, R_TYPE)) {
+        not_yet(k, "an array as a type's argument");
+        ret 0;
+    }
+    i64 in 0..TYPES t = read_plain(k);
+    if (t == t_void) { complain(k, "void is not a value"); }
+    ret t;
+}
+
+// The type option<T> or result<T, E> at m, whose arguments are made already
+i64 in 0..TYPES make_named(i64 in 0..NODES m) {
+    i64 in 0..NODES name = node_child[m];
+    i64 in 0..NODES args = node_next[name];
+    u8 kind = 0;
+    if (name_is(name_at_node(name), "option")) { kind = 1; }
+    if (name_is(name_at_node(name), "result")) { kind = 2; }
+    if (kind == 0 or not is_rule(args, R_TYPE_ARGS)) {
+        // A qualified name, module.Struct, has a dot and is a user type: read_plain resolves it.
+        i64 in 0..NODES c = node_child[m];
+        for (i64 i = 0; i < NODES; i++) {
+            if (c == 0) { break; }
+            if (sort_of(c) == K_DOT) {
+                i64 in 0..TYPES t = read_plain(m);
+                node_over[m] = t;
+                ret t;
+            }
+            c = node_next[c];
+        }
+        not_yet(m, "Fahr's own types, such as lists");
+        ret 0;
+    }
+    i64 in 0..NODES a = node_next[node_child[args]];
+    i64 in 0..NODES b = 0;
+    if (sort_of(node_next[a]) == K_COMMA) { b = node_next[node_next[a]]; }
+    if (kind == 1 and b != 0 or kind == 2 and b == 0 or b != 0 and sort_of(node_next[b]) != K_MORE) {
+        if (kind == 1) { complain(m, "option has one type: option<T>"); } else { complain(m, "result has two types: result<T, E>"); }
+        ret 0;
+    }
+    i64 in 0..TYPES ta = type_arg(a);
+    i64 in 0..TYPES tb = 0;
+    if (b != 0 and not failed) { tb = type_arg(b); }
+    if (failed) { ret 0; }
+    i64 in 0..TYPES t = built_enum(m, kind, ta, tb);
+    node_over[m] = t;
+    ret t;
+}
+
+// Makes each type named with arguments in n, as option<T>, each once those inside it are made. A declaration has them made before its fields or parameters
+// are counted, as each of these adds the fields of its cases.
+void make_types_in(i64 in 0..NODES n) {
+    for (i64 i = 0; i < NODES; i++) {
+        if (failed) { ret; }
+        i64 in 0..NODES found = 0;
+        for (i64 m = n; m < NODES; m++) {
+            if (m >= node_end[n] or found != 0) { break; }
+            if (is_rule(m, R_NAMED_TYPE) and node_over[m] == 0) {
+                bool ready = true;
+                for (i64 k = m + 1; k < NODES; k++) {
+                    if (k >= node_end[m]) { break; }
+                    if (is_rule(k, R_NAMED_TYPE) and node_over[k] == 0) { ready = false; }
+                }
+                if (ready) { found = m; }
+            }
+        }
+        if (found == 0) { ret; }
+        i64 in 0..TYPES made = make_named(found);
+        if (made == 0 and not failed) { ret; }
+    }
+}
+
+i64 in 0..TYPES read_named(i64 in 0..NODES n) {
+    if (node_over[n] == 0) { make_types_in(n); }
+    ret node_over[n];
+}
+
 // The enum of type t, or 0.
 i64 in 0..SYMS enum_of(i64 in 0..TYPES t) {
     if (ty_form[t] != F_STRUCT) { ret 0; }
     i64 in 0..SYMS s = ty_struct[t];
     if (sym_kind[s] == S_ENUM) { ret s; }
     ret 0;
+}
+
+// The ? after a value, which is K_TRY when only a ; or a ) comes after it.
+bool is_ask(i64 in 0..NODES k) {
+    ret sort_of(k) == K_QUESTION or sort_of(k) == K_TRY;
+}
+
+// What option<T> or result<T, E> e holds: T in its first case, E in its second.
+i64 in 0..TYPES held_of(i64 in 0..SYMS e, i64 in 0..3 which) {
+    i64 c = e + which;
+    if (c in 0..SYMS) { ret part_type[sym_first[c]]; }
+    ret 0;
+}
+
+// Whether e is an enum whose cases hold nothing
+bool plain_enum(i64 in 0..SYMS e) {
+    if (e == 0 or sym_generic[e] != 0) { ret false; }
+    for (i64 c = e + 1; c < SYMS; c++) {
+        if (c > syms or sym_enum[c] != e) { break; }
+        if (sym_count[c] != 0) { ret false; }
+    }
+    ret true;
+}
+
+// Whether every case of e has a number
+bool all_numbered(i64 in 0..SYMS e) {
+    for (i64 c = e + 1; c < SYMS; c++) {
+        if (c > syms or sym_enum[c] != e) { break; }
+        if (not sym_numbered[c]) { ret false; }
+    }
+    ret true;
 }
 
 // The case of enum e named name, or 0.
@@ -263,6 +442,7 @@ void read_globals(i64 in 0..NODES n) {
 }
 
 void read_host(i64 in 0..NODES n) {
+    make_types_in(n);
     i64 in 0..NODES k = node_next[node_child[n]];
     i64 in 0..TYPES t = read_type(k, false);
     if (failed) { ret; }
@@ -309,6 +489,7 @@ void read_host(i64 in 0..NODES n) {
 // A function's name, parameters and result. Its body is read once every function is known.
 void read_header(i64 in 0..NODES n) {
     i64 in 0..NODES h = node_child[n];
+    make_types_in(h);
     if (not is_rule(h, R_HEADER)) {
         not_yet(n, "parameters with their types after the parentheses");
         ret;
@@ -322,11 +503,16 @@ void read_header_body(i64 in 0..NODES h, i64 in 0..NODES node) {
     i64 in 0..NODES k = node_child[h];
     bool recursive = false;
     bool unbound_word = false;
+    i64 in 0..NODES throws_word = 0;
     if (is_rule(k, R_WORDS)) {
         i64 in 0..NODES w = node_child[k];
         for (i64 i = 0; i < NODES; i++) {
             if (w == 0) { break; }
             i64 in 0..KINDS word = sort_of(w);
+            if (is_rule(w, R_WORD) and sort_of(node_child[w]) == K_THROWS) {
+                throws_word = w;
+                word = K_GC;
+            }
             if (word != K_GC and word != K_NGC and word != K_RECURSIVE and word != K_UNBOUND) { not_yet(w, "this word in front of a function"); }
             if (word == K_RECURSIVE) { recursive = true; }
             if (word == K_UNBOUND) { unbound_word = true; }
@@ -341,6 +527,8 @@ void read_header_body(i64 in 0..NODES h, i64 in 0..NODES node) {
     if (s == 0) { ret; }
     sym_recursive[s] = recursive;
     sym_unbound[s] = unbound_word;
+    sym_throws[s] = 0;
+    if (throws_word != 0) { read_throws(s, throws_word); }
     i64 in 0..NODES c = node_child[h];
     for (i64 i = 0; i < NODES; i++) {
         if (c == 0) { break; }
@@ -357,6 +545,229 @@ void read_header_body(i64 in 0..NODES h, i64 in 0..NODES node) {
     }
     k = node_next[k];
     if (sort_of(k) != K_RPAREN) { read_params(s, k); } else { sym_first[s] = parts; }
+}
+
+// throws(T, U): the types function s can throw, each once.
+void read_throws(i64 in 0..SYMS s, i64 in 0..NODES w) {
+    sym_throws_at[s] = throws_used;
+    i64 in 0..NODES k = node_next[node_next[node_child[w]]];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or failed or sort_of(k) == K_RPAREN) { break; }
+        i64 in 0..TYPES t = read_type(k, false);
+        if (failed or no_value(k, t)) { ret; }
+        if (throws_type(s, t)) { complain(k, "this type is already said to be thrown"); }
+        if (throws_used >= PARTS - 1) {
+            too_big("too many types thrown");
+            ret;
+        }
+        throw_type[throws_used] = t;
+        throws_used = throws_used + 1;
+        i64 count = sym_throws[s];
+        if (count in 0..PARTS - 1) { sym_throws[s] = count + 1; }
+        k = node_next[k];
+        if (sort_of(k) == K_COMMA) { k = node_next[k]; }
+    }
+    if (sym_name[s] == name_of("main", 0, 4)) { complain(w, "main cannot throw, since nothing would catch what it throws"); }
+}
+
+// The i-th type function s throws
+i64 in 0..TYPES thrown_by(i64 in 0..SYMS s, i64 in 0..PARTS i) {
+    i64 at = sym_throws_at[s] + i;
+    if (at in 0..PARTS) { ret throw_type[at]; }
+    ret 0;
+}
+
+bool throws_type(i64 in 0..SYMS s, i64 in 0..TYPES t) {
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= sym_throws[s]) { break; }
+        if (thrown_by(s, i) == t) { ret true; }
+    }
+    ret false;
+}
+
+// A str is thrown and caught as str, whatever text it is made of.
+i64 in 0..TYPES as_thrown(i64 in 0..TYPES t) {
+    if (is_text(t)) { ret t_str; }
+    ret t;
+}
+
+// The catch of type t of the nearest try that the code is inside of, where kind is how a try is open, or 0.
+i64 in 0..NODES catch_for(i64 in 0..TYPES t, u8 kind) {
+    for (i64 d = deep; d > 0; d--) {
+        if (open_kind[d] == kind) {
+            i64 in 0..NODES c = open_after[d];
+            for (i64 i = 0; i < NODES; i++) {
+                if (not is_rule(c, R_CATCH)) { break; }
+                if (node_over[c] == t) { ret c; }
+                c = node_next[c];
+            }
+        }
+    }
+    ret 0;
+}
+
+// Whether what is thrown of type t, at n, is caught in the function or thrown on by it, and if not, says so.
+void check_caught(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (catch_for(t, W_TRY) != 0 or throws_type(fn, t)) { ret; }
+    if (wrong(n)) {
+        say("this can throw ");
+        say_type(t);
+        say(", which nothing catches: put it in try, with catch (");
+        say_type(t);
+        say(" e), or say throws(");
+        say_type(t);
+        say(") in front of the function\n");
+    }
+}
+
+// throw x: x goes as the type of the catch or throws it is for, the nearest first.
+void check_throw(i64 in 0..NODES n) {
+    i64 in 0..NODES x = node_next[node_child[n]];
+    type_expression(x);
+    if (failed) { ret; }
+    i64 in 0..TYPES t = as_thrown(node_type[x]);
+    if (t == t_number) {
+        // A number goes to the first integer type it can be caught as.
+        t = 0;
+        for (i64 d = deep; d > 0; d--) {
+            if (open_kind[d] == W_TRY and t == 0) {
+                i64 in 0..NODES c = open_after[d];
+                for (i64 i = 0; i < NODES; i++) {
+                    if (not is_rule(c, R_CATCH) or t != 0) { break; }
+                    if (ty_form[node_over[c]] == F_INT) { t = node_over[c]; }
+                    c = node_next[c];
+                }
+            }
+        }
+        for (i64 i = 0; i < PARTS; i++) {
+            if (i >= sym_throws[fn] or t != 0) { break; }
+            if (ty_form[thrown_by(fn, i)] == F_INT) { t = thrown_by(fn, i); }
+        }
+        if (t == 0) {
+            complain(x, "no catch or throws here takes an integer");
+            ret;
+        }
+    }
+    check_caught(x, t);
+    if (failed) { ret; }
+    send(x, t);
+    node_over[n] = t;
+}
+
+// t in mode m: an integer's own mode, or that of every integer in an array
+i64 in 0..TYPES with_mode(i64 in 0..TYPES t, i64 in 0..7 m) {
+    i64 in 0..TYPES[8] outer = 0;
+    i64 in 0..TYPES e = t;
+    i64 in 0..9 depth = 0;
+    for (i64 i = 0; i < 8; i++) {
+        if (ty_form[e] != F_ARRAY) { break; }
+        outer[i] = e;
+        depth = i + 1;
+        e = ty_elem[e];
+    }
+    if (ty_form[e] != F_INT or ty_form[e] == F_ARRAY) { ret 0; }
+    i64 in 0..TYPES r = make_type(F_INT, ty_int[e], m, ty_ranged[e], ty_from[e], ty_to[e], 0, 0, false, 0);
+    for (i64 i = 7; i >= 0; i--) {
+        if (i < depth) {
+            i64 in 0..TYPES a = outer[i];
+            r = make_type(F_ARRAY, ty_int[a], ty_mode[a], ty_ranged[a], ty_from[a], ty_to[a], r, ty_len[a], ty_open[a], ty_struct[a]);
+        }
+    }
+    ret r;
+}
+
+// over(x, mode): x has the mode in the code written from here to the end of the block.
+void check_over(i64 in 0..NODES n) {
+    i64 in 0..NODES x = kid(n, 2);
+    i64 in 0..NODES m = kid(n, 4);
+    if (node_rule[x] != 0) {
+        not_yet(x, "over on a field");
+        ret;
+    }
+    i64 in 0..SYMS s = name_sym[name_at_node(x)];
+    if (s == 0 or (sym_kind[s] != S_LOCAL and sym_kind[s] != S_GLOBAL)) {
+        complain(x, "over is for a variable");
+        ret;
+    }
+    i64 in 0..7 mode = mode_of(sort_of(m));
+    if (mode == M_NONE) {
+        complain(m, "this is not a mode: modulo, clamp, panic, assertive or wassertive");
+        ret;
+    }
+    i64 in 0..TYPES t = with_mode(sym_type[s], mode);
+    if (t == 0) {
+        complain(x, "over is for an integer, or an array of them");
+        ret;
+    }
+    if (overs >= SYMS - 1) {
+        too_big("too many over");
+        ret;
+    }
+    over_sym[overs] = s;
+    over_was[overs] = sym_type[s];
+    over_deep[overs] = deep;
+    overs = overs + 1;
+    sym_type[s] = t;
+    node_sym[x] = s;
+}
+
+// Whether a label is in front of a loop, and so is its name
+bool names_loop(i64 in 0..NODES label) {
+    i64 in 0..NODES m = node_next[label];
+    ret is_rule(m, R_WHILE) or is_rule(m, R_FOR) or is_rule(m, R_LOOP);
+}
+
+// The labels in function body b, which goto can go to from anywhere in it
+void declare_labels(i64 in 0..NODES b) {
+    for (i64 m = b; m < NODES; m++) {
+        if (m >= node_end[b] or failed) { break; }
+        i64 in 0..NODES first = node_child[m];
+        if (is_rule(m, R_STATEMENT) and sort_of(first) == K_NAME and sort_of(node_next[first]) == K_COLON and not names_loop(m)) {
+            i64 in 0..SYMS s = declare(first, S_LABEL, 0, m);
+            node_sym[first] = s;
+        }
+    }
+}
+
+// goto name; unbound goto name; goto name decreases e;: a goto back is a loop, and says how it ends.
+void check_goto(i64 in 0..NODES n) {
+    i64 in 0..NODES g = node_child[n];
+    bool unbound_word = sort_of(g) == K_UNBOUND;
+    if (unbound_word) { g = node_next[g]; }
+    i64 in 0..NODES name = node_next[g];
+    i64 in 0..SYMS s = name_sym[name_at_node(name)];
+    if (s != 0 and sym_kind[s] == S_LOOP) {
+        not_yet(name, "goto to a loop's name");
+        ret;
+    }
+    if (s == 0 or sym_kind[s] != S_LABEL) {
+        complain(name, "there is no label of this name in the function");
+        ret;
+    }
+    node_sym[name] = s;
+    i64 in 0..NODES d = node_next[name];
+    bool measured = sort_of(d) == K_DECREASES;
+    if (measured) {
+        i64 in 0..NODES e = node_next[d];
+        type_expression(e);
+        if (not failed and not is_int(e)) { complain(e, "what decreases is an integer"); }
+        if (not failed and is_int(e)) { send(e, without_range(node_type[e])); }
+    }
+    if (sym_node[s] < n and not unbound_word and not measured) {
+        complain(g, "a goto back is a loop, so it ends: write unbound in front of it, or decreases and what gets smaller after it");
+    }
+    if (sym_node[s] > n and (unbound_word or measured)) { complain(g, "a goto forward is not a loop, and says nothing of how it ends"); }
+}
+
+// The blocks deeper than d are over, and so is each over in them.
+void end_overs(i64 in 0..DEEP d) {
+    for (i64 i = 0; i < SYMS; i++) {
+        if (overs < 1) { ret; }
+        i64 in 0..SYMS o = overs - 1;
+        if (over_deep[o] < d) { ret; }
+        sym_type[over_sym[o]] = over_was[o];
+        overs = o;
+    }
 }
 
 // ---- Statements ----
@@ -620,9 +1031,9 @@ i64 in 0..TYPES switch_type(i64 in 0..NODES n) {
         ret 0;
     }
     if (t == t_text) { t = t_str; }
-    if (ty_form[t] != F_INT and t != t_bool and t != t_str) {
+    if (ty_form[t] != F_INT and t != t_bool and t != t_str and not plain_enum(enum_of(t))) {
         if (wrong(e)) {
-            say("a switch is on an integer, a bool or a str, and this is ");
+            say("a switch is on an integer, a bool, a str or an enum whose cases hold nothing, and this is ");
             say_type(t);
             put('\n');
         }
@@ -1030,6 +1441,30 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         if (check_part(case_simple(n)) != 0) { not_yet(n, "else in a case after =>"); }
         ret after_case(n);
     }
+    if (is_rule(n, R_TRY)) {
+        i64 in 0..NODES c = kid(n, 2);
+        for (i64 i = 0; i < NODES; i++) {
+            if (not is_rule(c, R_CATCH) or failed) { break; }
+            i64 in 0..TYPES t = read_type(kid(c, 2), false);
+            if (failed or no_value(kid(c, 2), t)) { ret 0; }
+            node_over[c] = t;
+            i64 in 0..NODES b = kid(n, 2);
+            for (i64 j = 0; j < NODES; j++) {
+                if (b == c) { break; }
+                if (node_over[b] == t) { complain(kid(c, 2), "an earlier catch has this type"); }
+                b = node_next[b];
+            }
+            c = node_next[c];
+        }
+        open_up(after, W_PLAIN, mark);
+        open_up(kid(n, 2), W_TRY, mark);
+        ret node_next[node_child[kid(n, 1)]];
+    }
+    if (is_rule(n, R_CATCH)) {
+        if (declare_local(kid(n, 3), node_over[n]) == 0) { ret 0; }
+        open_up(after, W_SCOPE, mark);
+        ret node_next[node_child[kid(n, 5)]];
+    }
     if (is_rule(n, R_RETURN)) {
         check_return(n);
         ret after;
@@ -1040,11 +1475,27 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
     }
     i64 in 0..KINDS k = sort_of(first);
     if (k == K_NAME and sort_of(node_next[first]) == K_COLON) {
-        loop_name = first;
+        if (sym_kind[node_sym[first]] != S_LABEL) { loop_name = first; }
+        ret after;
+    }
+    if (k == K_GOTO or k == K_UNBOUND) {
+        check_goto(n);
         ret after;
     }
     if (k == K_BREAK or k == K_CONTINUE) {
         check_jump(n);
+        ret after;
+    }
+    if (k == K_THROW) {
+        check_throw(n);
+        ret after;
+    }
+    if (k == K_ASSERT) {
+        check_condition(node_next[first]);
+        ret after;
+    }
+    if (k == K_OVER) {
+        check_over(n);
         ret after;
     }
     if (k == K_FALLTHROUGH) {
@@ -1196,6 +1647,7 @@ void check_body(i64 in 0..SYMS s) {
     if (syms < SYMS - 1) { sym_locals[s] = syms + 1; }
     deep = 0;
     loop_name = 0;
+    declare_labels(last_kid(sym_node[s]));
     i64 in 0..PARTS from = sym_first[s];
     i64 in 0..PARTS count = sym_count[s];
     i64 in 0..NODES h = node_child[sym_node[s]];
@@ -1244,6 +1696,7 @@ void check_body(i64 in 0..SYMS s) {
             dead = 0;
             if (run < 999999) { run = run + 1; }
             if (deep < 1) { break; }
+            end_overs(deep);
             if (open_kind[deep] != W_PLAIN) { leave_scope(open_mark[deep]); }
             n = open_after[deep];
             if (deep >= 1) { deep = deep - 1; }
@@ -1281,6 +1734,7 @@ void check_body(i64 in 0..SYMS s) {
             }
         }
     }
+    end_overs(0);
     leave_scope(mark);
 }
 
