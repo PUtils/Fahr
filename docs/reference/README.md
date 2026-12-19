@@ -9,8 +9,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 | **Written** | The page is here, and `tests/check_reference.py` checks its examples | 27 |
 | **From microFahr** | Its meaning carries over, and the page is ported: written here with examples in Fahr's form, which the reference's checks compile | 40 |
 | **Changed, decided** | A microFahr page that changes, by a decision already made | 23 |
-| **New, decided** | Not in microFahr, and decided. Needs its page | 135 |
-| | Total | 225, of which 86 are microFahr's pages |
+| **New, decided** | Not in microFahr, and decided. Needs its page | 139 |
+| | Total | 229, of which 86 are microFahr's pages |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes, as [microFahr's reference](https://github.com/PUtils/microFahr/blob/main/docs/reference/README.md)
@@ -169,7 +169,11 @@ A new page is written once its feature is designed.
 | Encodings | New, decided | Every encoding in the WHATWG Encoding Standard, named as identifiers: `utf8`, `utf16le`, `windows1252`, `shiftJis` and the rest. Needs its page: [strings](../design.md#strings) |
 | `file` | New, decided | A typed file handle, from `open(path, read)` or `open(path, "a")`, mode words or C's mode strings, with `write`, `readLine` and `close`. It closes itself at the end of its scope. Needs its page: [files](../design.md#files-networking-and-access) |
 | `readFile`, `writeFile` | New, decided | One-call helpers, giving a `result`, each with an async version such as `readFileAsync`. Needs its page: [files](../design.md#files-networking-and-access) |
-| Sockets and HTTP | New, decided | TCP and UDP sockets, and a plain HTTP client and server written in Fahr over TCP with one handler, `http.serve(8080, handle)`, as in Go. TLS and `https` come after the first version. Needs its page: [networking](../design.md#files-networking-and-access) |
+| `tcp`, `listener` | New, decided | `net.connect`, `send`, `recv`, `recvExact`, `shutdown`, `close`, `timeout`, `peer`; `net.listen` and `accept`. Blocking, closed at the end of its scope. Needs its page: [TCP and UDP](../design.md#tcp-and-udp) |
+| `udp`, `datagram` | New, decided | `net.bind`, `sendTo` and `recvFrom`, giving `len`, `host` and `port`; a datagram too long is cut to fit. Needs its page: [TCP and UDP](../design.md#tcp-and-udp) |
+| `NetError` | New, decided | `refused`, `unreachable`, `notFound`, `denied`, `closed`, `reset`, `timedOut`, `tooMany`, `other`. Needs its page: [TCP and UDP](../design.md#tcp-and-udp) |
+| `http` | New, decided | A plain HTTP/1.1 client, `get`, `post` and `send`, and a server, `http.serve(8080, handle)`, written in Fahr over `tcp`. TLS and `https` come after the first version. Needs its page: [HTTP](../design.md#http) |
+| `request`, `response`, `method`, `HttpError` | New, decided | What the client sends and the server is given, and what both get back. Needs its page: [HTTP](../design.md#http) |
 | `pattern` | New, decided | A readable pattern instead of a regex, built from named pieces and `+`, checked at compile time, linear time: `pattern ip = num + "." + num ...`. Needs its page: [strings](../design.md#strings) |
 | `matches`, `findAll` | New, decided | Testing and finding a pattern in a `str`. Needs its page: [strings](../design.md#strings) |
 | `parse` | New, decided | A keyword: `lazy parse(s) { template }` reads text by a template that looks like it, with captures `${i64 age}`. JSON and XML templates match by structure. Needs its page: [parse blocks](../design.md#parse-blocks) |

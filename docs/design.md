@@ -1407,7 +1407,7 @@ host at first, and be trusted code until a proved one exists.
 
 ```
 http.serve(8080, handle)?;
-async response handle(read request r) {
+gc response handle(read request r) {
     if (r.path == "/") { ret response.text("hi"); }
     ret response.status(404);
 }
@@ -1434,6 +1434,95 @@ access {
   `response.status()`.
 - **Routes** are a package on top of the one handler.
 - **TLS for the server** comes from the host, as it does for the client, after the first version.
+
+#### TCP and UDP
+
+**Decided 2026-12-19.** A socket is used as a `file` is: a typed handle, a `result` from every call, closed at the end of its scope. Every
+call blocks until it is done.
+
+```
+import net;
+
+gc result<void, NetError> fetch() {
+    tcp c = net.connect("api.example.com", 80)?;
+    c.send("GET / HTTP/1.0\r\n\r\n")?;
+    u8[4096] buf = 0;
+    u64 n = c.recv(edit buf)?;          // 0 when the other end has closed
+    print(buf[0..n]);
+    ret ok;                             // c closes here
+}
+```
+
+| Call | Gives | What it does |
+|---|---|---|
+| `net.connect(read str host, u16 port)` | `result<tcp, NetError>` | Connects. The host resolves the name |
+| `c.send(read u8[] data)`, `c.send(read str s)` | `result<void, NetError>` | Writes every byte, never only some |
+| `c.recv(edit u8[] buf)` | `result<u64, NetError>` | Waits for at least one byte and gives how many came. 0 means the other end closed |
+| `c.recvExact(edit u8[] buf)` | `result<void, NetError>` | Fills all of `buf`, or gives `closed` |
+| `c.shutdown()` | `result<void, NetError>` | Closes the sending half |
+| `c.close()` | `void` | Closes it early. A second close does nothing |
+| `c.timeout(u64 ms)` | `void` | A `send` or `recv` that waits longer gives `timedOut`. 0, the default, waits for ever |
+| `c.peer()` | `str` | The other end, as `"host:port"` |
+| `net.listen(u16 port)` | `result<listener, NetError>` | Listens on every address |
+| `l.accept()` | `result<tcp, NetError>` | Waits for the next connection |
+| `net.bind(u16 port)` | `result<udp, NetError>` | A UDP socket. Port 0 takes any |
+| `u.sendTo(read str host, u16 port, read u8[] data)` | `result<void, NetError>` | Sends one datagram |
+| `u.recvFrom(edit u8[] buf)` | `result<datagram, NetError>` | Waits for one datagram |
+
+```
+enum NetError { refused, unreachable, notFound, denied, closed, reset, timedOut, tooMany, other(i64 code) }
+struct datagram { u64 len; str host; u16 port; }
+```
+
+- **A datagram longer than the buffer** is cut to fit, and `len` says how long it was.
+- **`denied`** is what a host or port outside `access` gives. **`tooMany`** is past the host's limit of open connections.
+- **A handle is a number the host keeps,** with a generation, so a closed one gives `closed` and never reaches another socket. A
+  handle stays in the thread that opened it.
+- **Under them are two capabilities,** one for TCP and one for UDP. Each is a `hostio` capability, with the operation in its argument
+  word, so the machine's proofs of `hostio` cover them as they are. Their numbers are the next free ones when the runner gets them.
+  The host does only the socket calls: it parses nothing it receives.
+
+#### HTTP
+
+**Decided 2026-12-19.** HTTP/1.1, in Fahr, over `tcp`. Every exchange closes its connection.
+
+```
+import http;
+
+response r = http.get("http://api.example.com/items")?;
+response p = http.post("http://api.example.com/items", "application/json", `{"name":"ada"}`)?;
+
+request q = request.make(put, "http://api.example.com/items/7");
+q.headers.set("authorization", "Bearer x");
+response s = http.send(q, { timeout: 5000, redirects: 3 })?;
+```
+
+| Call | Gives |
+|---|---|
+| `http.get(read str url)` | `result<response, HttpError>` |
+| `http.post(read str url, read str type, read str body)` | `result<response, HttpError>` |
+| `http.send(read request q)`, `http.send(read request q, options o)` | `result<response, HttpError>` |
+| `request.make(method m, read str url)` | `request` |
+| `http.serve(u16 port, handle)`, `http.serve(u16 port, handle, limits l)` | `result<void, HttpError>`, an `err` only if it cannot listen |
+
+```
+enum method { get, head, post, put, patch, delete, options }
+enum HttpError { net(NetError e), badUrl, badResponse, tooLarge, https, status(u16 code) }
+```
+
+- **A 404 is a `response`,** not an error. `status` is there for a program that wants to give one back as an `HttpError`.
+- **`https://`** gives `err(HttpError.https)` in the first version. It never falls back to `http`.
+- **Headers** are a `map<str, str>` with the names in lower case, as HTTP's names ignore case.
+- **`options`** has `timeout`, in ms, 0 by default, which waits for ever; `redirects`, how many to follow, 0 by default, so a 3xx comes
+  back as it is; and `maxBody`, 16 MiB by default.
+- **The server takes one connection at a time** in the first version: it reads one request, calls the handler, writes the response, and
+  closes. The handler is a plain function, and an `async` one is awaited at once.
+- **`limits`** has `maxHeader`, 8 KiB by default, `maxBody`, 16 MiB, and `timeout`, 30 s for each request. A request past them gets
+  413 or 408, and the handler is not called.
+- **`response.bytes(read u8[] b, read str type)`** makes a response from bytes, and **`.header(name, value)`** gives a copy with a
+  header added. `response.json()` takes a `str` the program has made.
+- **Bodies** are read by `Content-Length` or `chunked`, and sent with `Content-Length`.
+- **Not in the first version:** keep-alive, HTTP/2, compression, cookies kept between calls, multipart forms and proxies.
 
 ### Windows, drawing and sound
 
