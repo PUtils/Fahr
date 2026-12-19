@@ -27,6 +27,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 On an unsigned type, arithmetic that cannot be proved in range is refused.
 
 ```fahr-refused

@@ -22,6 +22,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 126
+```
+
 ## In HOL4
 
 The mode is `Assertive`, and `fit` gives `SOME Assertive => Stops`: a value that does not fit makes the run stop, which the core reports as the `Stop` outcome: see the `fahr` theory's `fahrInt` ancestor in [hol/](../../hol).

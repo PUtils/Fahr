@@ -21,6 +21,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 Under `clamp`, a difference below zero on an unsigned type stays at zero.
 
 ```fahr
@@ -29,6 +35,12 @@ ngc panic i64 main() {
     clamp u8 b = a - 100;
     ret 0;
 }
+```
+
+Result:
+
+```text
+exit 0
 ```
 
 A difference `panic` on an unsigned type cannot prove in range is refused.

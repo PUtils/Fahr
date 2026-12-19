@@ -23,6 +23,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 ## In HOL4
 
 The expression is `Compare Less` with its two sides swapped: see the `fahr` theory in [hol/](../../hol).

@@ -23,6 +23,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 A number given to a `bool` is refused.
 
 ```fahr-refused

@@ -27,6 +27,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 A function that returns a value but can reach its end without one is refused.
 
 ```fahr-refused

@@ -22,6 +22,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 ## In HOL4
 
 The mode is `Modulo`, and `fit` gives `SOME Modulo => Fits (wrap_into (from d) (to d) i)`: a value outside the destination is wrapped into it: see the `fahr` theory's `fahrInt` ancestor in [hol/](../../hol).

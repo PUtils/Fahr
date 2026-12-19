@@ -28,6 +28,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 A loop that runs forever must say so with `unbound`.
 
 ```fahr
@@ -37,6 +43,12 @@ ngc panic i64 main() {
     }
     ret 0;
 }
+```
+
+Result:
+
+```text
+exit 0
 ```
 
 A loop with nothing to show it ends is refused.

@@ -28,6 +28,12 @@ ngc panic i64 main() {
 }
 ```
 
+Result:
+
+```text
+exit 0
+```
+
 A number is not a condition.
 
 ```fahr-refused

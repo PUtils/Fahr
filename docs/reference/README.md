@@ -19,6 +19,8 @@ the page says, and an example marked as refused is refused. Each page states a f
 [the rule](../design.md#the-rule). A page from microFahr is ported (decided 2026-12-18): its meaning is kept, and its examples are written again in Fahr's form, with `gc` or `ngc` on every function and an overflow mode on every integer type, since microFahr's do not compile as they are.
 A new page is written once its feature is designed.
 
+**The result of an example.** A runnable `fahr` example is also built to a program and run, and the page states what running it does. Right after the example, a `Result:` line is followed by a `text` block: its first line is `exit N`, the exit code the program gives, where the return type picks the code, so a `main` that `ret 0` gives `exit 0`. To also check what the program prints, a line `stdout:` follows, and every line after it is the output, verbatim. `tests/check_reference.py` builds and runs the example and checks the exit code, and the output where it is given. A `fahr-refused` example is refused by the compiler, so it is never run and has no `Result:` block.
+
 ## Types
 
 | Entry | Status | In Fahr |
