@@ -1222,7 +1222,7 @@ i64 in 0..NODES next_call(i64 in 0..SYMS s, i64 in 0..NODES from) {
 void find_recursion() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms or failed) { ret; }
-        if (sym_kind[s] == S_FUNCTION and sym_colour[s] == 0) {
+        if (sym_kind[s] == S_FUNCTION and sym_colour[s] == 0 and not sym_broken[s]) {
             i64 in 0..SYMS top = 1;
             sym_stack[1] = s;
             sym_at[1] = sym_node[s];
