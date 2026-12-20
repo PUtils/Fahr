@@ -58,8 +58,8 @@ void forget_globals() {
 
 bool is_call(i64 in 0..NODES n) {
     if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret false; }
-    // bitSize(x) and the like are numbers, worked out when the program is compiled.
-    ret sort_of(node_child[n]) == K_NAME and node_meth[n] == 0 and node_case[n] == 0 and node_type[n] != t_number and node_sym[n] != 0;
+    // bitSize(x) and the like are numbers, worked out when the program is compiled; round(x, way) is handled on its own.
+    ret sort_of(node_child[n]) == K_NAME and node_meth[n] == 0 and node_case[n] == 0 and node_type[n] != t_number and not is_round(n);
 }
 
 // round(x, way)
