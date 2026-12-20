@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 77 |
-| **Pending** | Decided; its page is not yet written | 164 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 86 |
+| **Pending** | Decided; its page is not yet written | 155 |
 | | Total | 241 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -134,17 +134,17 @@ A new page is written once its feature is designed.
 | [`==` equal to](equal.md) | Written |  |
 | [`!=` not equal to](not-equal.md) | Written |  |
 | [`<` less than](less.md) | Written |  |
-| `<=` at most | Pending |  |
+| [`<=` at most](at-most.md) | Written |  |
 | [`>` greater than](greater.md) | Written |  |
-| `>=` at least | Pending |  |
-| `=` assignment | Pending |  |
-| `++`, `--` | Pending | As `+` and `-`: [Language](../design.md#language) |
+| [`>=` at least](at-least.md) | Written |  |
+| [`=` assignment](assign.md) | Written |  |
+| [`++`, `--`](increment.md) | Written | As `+` and `-`: [Language](../design.md#language) |
 | [`and`, `&`](and.md) | Written | `&` stays logical, and an option can swap it with `&&`: [bit operations](../design.md#bit-operations). `&` in front of a value still takes its address: [memory](../design.md#memory) |
 | [`or`, `\|`](or.md) | Written | `\|` stays logical, and an option can swap it with `\|\|`: [bit operations](../design.md#bit-operations) |
 | [`not`, `!`](not.md) | Written | `!` binds tightly and `not` loosely: [names and returns](../design.md#names-and-returns). Bitwise not is `~` |
-| `.` field and `.len` | Pending |  |
-| `[]` index | Pending |  |
-| `()` call and grouping | Pending | Recursion is refused unless `fahr.config` enables it, and is then bounded or `unbound`: [recursion](../design.md#recursion) |
+| [`.` field and `.len`](field.md) | Written |  |
+| [`[]` index](index.md) | Written |  |
+| [`()` call and grouping](call.md) | Written | Recursion is refused unless `fahr.config` enables it, and is then bounded or `unbound`: [recursion](../design.md#recursion) |
 | [`^`](xor.md) | Written | `^` is xor as in C: [bit operations](../design.md#bit-operations) |
 | [`<<`](shift-left.md) | Written | Shifts left as in C; bits fall off the top whatever the mode: [bit operations](../design.md#bit-operations) |
 | [`>>`](shift-right.md) | Written | Shifts right as in C; keeps the sign on a signed type: [bit operations](../design.md#bit-operations) |
@@ -155,8 +155,8 @@ A new page is written once its feature is designed.
 | [`x#n`](bit.md) | Written | Bit `n` of `x`, as a `bool`, read and assigned. `n` past the width is a compile error, and a variable `n` must be proved in range: [bit operations](../design.md#bit-operations) |
 | [`x##n`](wrapping-bit.md) | Written | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles: [bit operations](../design.md#bit-operations) |
 | [`with`](with.md) | Written | `x with #n = v`, a copy of `x` with one bit set: [bit operations](../design.md#bit-operations) |
-| `?:` | Pending | `c ? a : b`, as in C. Needs its page: [conditional values](../design.md#conditional-values-and-returns) |
-| `=>` | Pending | Only in `match` and `switch` arms. Not implication, as `=>` sits too close to `>=`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
+| [`?:`](conditional.md) | Written | `c ? a : b`, as in C: [conditional values](../design.md#conditional-values-and-returns) |
+| [`=>`](arrow.md) | Written | Only in `match` and `switch` arms. Not implication, as `=>` sits too close to `>=`: [match](../design.md#sum-types-match-and-switch) |
 | `<=>` | Pending | Not used. Equivalence is `iff` or `<==>`, as `<=>` sits too close to `<=`: [implication](../design.md#implication-and-equivalence) |
 | `implies`, `==>` | Pending | Implication, two spellings of the same operator. Needs its page: [implication](../design.md#implication-and-equivalence) |
 | `iff`, `<==>` | Pending | Equivalence, two spellings of the same operator. Needs its page: [implication](../design.md#implication-and-equivalence) |
