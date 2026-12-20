@@ -256,9 +256,9 @@ runner=$tools/mfrun
 hosts=$(sed -n 's/^    host\(io\)\{0,1\} //p' "$dir/a.nfahr" | sort -un)
 for n in $hosts; do
     case $n in
-        1|2|6) ;;
+        1|2|6|7|8) ;;
         3|4|5) runner=${tools}/mfrun_window ;;
-        *) echo "frc: this program asks for capability $n, and the runner only offers 1, 2 and 6, or 3 to 5 with a window" >&2; exit 1 ;;
+        *) echo "frc: this program asks for capability $n, and the runner only offers 1, 2, 6, 7 and 8, or 3 to 5 with a window" >&2; exit 1 ;;
     esac
 done
 # A program is the runner, the bytecode, its length in 8 bytes with the low ones first, and a word that the runner looks for.
