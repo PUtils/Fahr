@@ -1127,7 +1127,13 @@ i64 in 0..SYMS find_entry(i64 in 0..NODES root) {
                 not_yet(sym_node[s], "an entry parameter that is not a number, bool or str");
             }
         }
-        if (t != t_void and (ty_form[t] != F_INT or is_wide(t))) { not_yet(sym_node[s], "a main that gives back more than a word"); }
+        if (t != t_void and (ty_form[t] != F_INT or is_wide(t))) {
+            // A result<T, str> is allowed: ok gives exit code 0, err prints its message and exits 1.
+            i64 in 0..SYMS re = enum_of(t);
+            if (re == 0 or sym_generic[re] != 2 or not is_text(held_of(re, 2))) {
+                not_yet(sym_node[s], "a main that gives back more than a word or a result<T, str>");
+            }
+        }
         ret s;
     }
     if (warned(tok_use[node_tok[root]])) { say("there is no main, which is where a program starts, so this one does nothing\n"); }
@@ -1540,8 +1546,8 @@ void emit_store_param(i64 in 0..TYPES pt, i64 in 0..MEM word, i64 in 0..MEM bad)
 
 // Fill the entry's parameters by name: each --name picks a parameter, and a bool named with no value is true.
 // Unknown names, a missing value, or a missing non-bool parameter stop the program.
-void write_entry_by_name(i64 in 0..SYMS s, i64 in 0..MEM bad) {
-    i64 in 0..MEM slot = 1;
+void write_entry_by_name(i64 in 0..SYMS s, i64 in 0..MEM bad, i64 in 0..MEM base) {
+    i64 in 0..MEM slot = base;
     for (i64 p = sym_first[s]; p < PARTS; p++) {
         if (p - sym_first[s] >= sym_count[s]) { break; }
         i64 in 0..TYPES pt = part_type[p];
@@ -1662,6 +1668,9 @@ void write_entry_by_name(i64 in 0..SYMS s, i64 in 0..MEM bad) {
 // ill-typed argument prints a short message and stops with code 2. Each argument in the buffer is a str value.
 void write_entry_args(i64 in 0..SYMS s) {
     if (sym_count[s] == 0) { ret; }
+    // A result-giving entry is passed the address of its result first, so its parameters start one word further down.
+    i64 in 0..MEM base = 1;
+    if (is_big(sym_type[s])) { base = 2; }
     i64 in 0..MEM bad = new_label();
     i64 in 0..MEM ok = new_label();
     // A first call with no room reports the total length in r0.
@@ -1707,7 +1716,7 @@ void write_entry_args(i64 in 0..SYMS s) {
     op3("eq", SB, SB, 1);
     jump_if_not(SB, bad);
     li(10, plus(args_at, 8));
-    i64 in 0..MEM word = 1;
+    i64 in 0..MEM word = base;
     for (i64 p = sym_first[s]; p < PARTS; p++) {
         if (p - sym_first[s] >= sym_count[s]) { break; }
         emit_store_param(part_type[p], word, bad);
@@ -1716,7 +1725,7 @@ void write_entry_args(i64 in 0..SYMS s) {
     }
     jump(ok);
     put_label(by_name);
-    write_entry_by_name(s, bad);
+    write_entry_by_name(s, bad, base);
     jump(ok);
     put_label(bad);
     emit_text("bad arguments\n", 0 - 64);
@@ -1730,6 +1739,32 @@ void write_entry_args(i64 in 0..SYMS s) {
     li(0, 2);
     say("    halt r0\n");
     put_label(ok);
+}
+
+// After a result-giving entry returns, read its result at result_at: ok sets exit code 0, err prints its str and
+// sets exit code 1. The exit code is left in r0 for the halt that follows.
+void write_entry_result(i64 in 0..SYMS s) {
+    i64 in 0..SYMS e = enum_of(sym_type[s]);
+    i64 in 0..MEM is_err = new_label();
+    i64 in 0..MEM done = new_label();
+    emit_li64(5, result_at);
+    load(sym_tag_type[e], SB, 5, 0);
+    jump_if(SB, is_err);
+    li(0, 0);
+    jump(done);
+    put_label(is_err);
+    // The err holds a str, kept inline at the payload as [length][bytes]: print it, then exit with code 1.
+    li(SB, sym_payload[e]);
+    op3("add", 1, 5, SB);
+    mem("load64", 2, 1, 0);
+    li(3, 8);
+    op3("add", 1, 1, 3);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+    li(0, 1);
+    put_label(done);
 }
 
 void write_program(i64 in 0..NODES root) {
@@ -1795,6 +1830,12 @@ void write_program(i64 in 0..NODES root) {
     if (main_is != 0 and sym_count[main_is] != 0) {
         args_at = at;
         at = round_up(plus(at, ARGS_ROOM), 8);
+    }
+    // Where the entry writes its result when it gives back more than a word (a result<T, E>), read after it returns.
+    result_at = 0;
+    if (main_is != 0 and is_big(sym_type[main_is])) {
+        result_at = at;
+        at = round_up(plus(at, bytes_of(sym_type[main_is])), 8);
     }
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
     if (threads_used() or futures_used()) { top = plus(top, THREAD_ROOM); }
@@ -1863,10 +1904,16 @@ void write_program(i64 in 0..NODES root) {
         }
     }
     if (main_is != 0) {
+        // A result-giving entry is handed the address of its result in the first argument slot.
+        if (is_big(sym_type[main_is])) {
+            emit_li64(3, result_at);
+            mem("store64", 3, SP, -8);
+        }
         write_entry_args(main_is);
         say("    jal r15, F");
         say_value(main_is);
         put('\n');
+        if (is_big(sym_type[main_is])) { write_entry_result(main_is); }
     }
     if (sym_type[main_is] == t_void or main_is == 0) { say("    li r0, 0\n"); }
     end_undefined(main_is);
