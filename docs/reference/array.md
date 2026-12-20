@@ -14,7 +14,7 @@ A fixed array holds a set number of elements of one type, written `T[n]`, where 
 
 `a.len` is the length. A `for (T x in a)` loop visits the elements in order; with `edit` it writes them in place. Elements pack by width, so a `panic i4[10]` takes 10 nibbles.
 
-A literal such as `[10, 20, 12]` is [still to come](../design.md#what-is-still-open): build an array with `= 0` and assign its elements.
+A literal such as `[10, 20, 12]` gives an array all its elements at once, one for each; an array is also cleared with `= 0` and its elements assigned by index.
 
 ## Example
 
@@ -43,11 +43,28 @@ stdout:
 length 3, sum 42
 ```
 
-An array literal is not accepted yet.
+An array literal gives every element at once.
+
+```fahr
+ngc panic i64 main() {
+    panic i64[3] a = [10, 20, 12];
+    panic i64 x = a[1];
+    if (x is Undefined) { ret 0; }
+    ret x;
+}
+```
+
+Result:
+
+```text
+exit 20
+```
+
+A literal whose length does not match the array is refused.
 
 ```fahr-refused
 ngc panic i64 main() {
-    panic i64[3] a = [10, 20, 12];
+    panic i64[3] a = [10, 20];
     ret 0;
 }
 ```
