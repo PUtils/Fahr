@@ -1,0 +1,28 @@
+host void print(read str text) = 1;
+
+// A str in a list's node or a map's entry is kept as one in a struct is.
+ngc void words() {
+    list<str> names = ["ada", "bob", "a rather long name"];
+    names.push("carol");
+    str w = "dave";
+    names.push(`${w}!`);
+    for (str n in names) { print(`${n} `); }
+    print(`${names.len}\n`);
+    str first = match (names.get(0)) { some v => v.value, none => "?", };
+    str last = match (names.pop()) { some v => v.value, none => "?", };
+    print(`${first} ${last} ${names.len}\n`);
+}
+
+ngc void numbers() {
+    map<panic i64, str> m = { 1: "one", 2: "two" };
+    m.set(3, "three and more");
+    str got = match (m.get(3)) { some v => v.value, none => "?", };
+    for (panic i64 k, str v in m) { print(`${k}=${v} `); }
+    print(`${got} ${m.len}\n`);
+}
+
+ngc panic i64 main() {
+    words();
+    numbers();
+    ret 0;
+}

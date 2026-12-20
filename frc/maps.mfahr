@@ -46,10 +46,6 @@ i64 in 0..TYPES make_map(i64 in 0..NODES m, i64 in 0..NODES args) {
         not_yet(a, "a map whose keys are not integers of 64 bits or less, or bool");
         ret 0;
     }
-    if (holds_text(v)) {
-        not_yet(b, "a map of str, or of what holds one");
-        ret 0;
-    }
     if (packed(v)) {
         not_yet(b, "a map of i4 or u4");
         ret 0;
@@ -246,7 +242,7 @@ void into_entry(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
         move(2, taken(temp, SB));
         li(1, VALUE_AT);
         op3("add", 1, 0, 1);
-        copy_bytes(bytes_of(t));
+        if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
     } else {
         store(t, taken(temp, SA), 0, VALUE_AT, false);
     }
