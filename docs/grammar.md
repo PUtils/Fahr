@@ -814,6 +814,7 @@ option = "cbit" ( scope | "exclude" files )
        | "endian" ( "machine" | "little" | "big" ) scope
        | ( "pedantic" | "hot" ) scope
        | "proof" ( "auto" | "manual" ) ";"
+       | "fileerror" ( "obstruct" | "reveal" | "both" ) ";"
        | "report" ( "long" | "short" ) [ STRING STRING ] ";"
        | "web" ( "worker" | "jspi" | "c" ) ";"
        | "seed" ( "random" | INT ) "all" ";"
@@ -829,7 +830,10 @@ scope = "all" ";" | files ;
 files = "file" list ;
 list = "{" { STRING ";" } "}" ;
 library = NAME [ "version" STRING | ( "latest" | "first" ) ( "lock" | "build" ) ] [ ( "git" | "folder" ) STRING ] ";" ;
-access = ( "files" STRING ( "read" | "write" ) { "read" | "write" } | "net" ( STRING | "listen" INT ) ) ";" ;
+access = ( "files" STRING right { right }
+         | "net" ( STRING | "listen" INT )
+         | "limit" ( "files" | "net" ) INT ) ";" ;
+right = "read" | "write" | "create" | "remove" ;
 ```
 
 ```fahr-config
@@ -858,10 +862,14 @@ libs {
     nightly latest build;
     mine folder "../mine";
 }
+fileerror obstruct;
 access {
     files "./data" read;
+    files "./out" write create;
     net "api.example.com:443";
     net listen 8080;
+    limit files 64;
+    limit net 8;
 }
 ```
 
