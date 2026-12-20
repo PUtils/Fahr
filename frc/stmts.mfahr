@@ -79,6 +79,10 @@ void read_fields(i64 in 0..SYMS s, i64 in 0..NODES first) {
             complain(k, "a struct cannot hold itself");
             ret;
         }
+        if (ty_form[t] == F_LIST) {
+            not_yet(k, "a list in a struct");
+            ret;
+        }
         k = node_next[k];
         add_part(s, k, t, P_COPY);
         if (not clears(t)) { sym_clear[s] = false; }
@@ -254,13 +258,17 @@ i64 in 0..TYPES built_enum(i64 in 0..NODES at, u8 kind, i64 in 0..TYPES a, i64 i
 
 // A type argument: a type that is not an array, or one of these that is made already.
 i64 in 0..TYPES type_arg(i64 in 0..NODES k) {
-    if (is_rule(k, R_NAMED_TYPE)) { ret node_over[k]; }
+    if (is_rule(k, R_NAMED_TYPE)) {
+        if (ty_form[node_over[k]] == F_LIST) { not_yet(k, "a list inside another type"); }
+        ret node_over[k];
+    }
     if (is_rule(k, R_TYPE)) {
         not_yet(k, "an array as a type's argument");
         ret 0;
     }
     i64 in 0..TYPES t = read_plain(k);
     if (t == t_void) { complain(k, "void is not a value"); }
+    if (ty_form[t] == F_LIST) { not_yet(k, "a list inside another type"); }
     ret t;
 }
 
@@ -271,6 +279,11 @@ i64 in 0..TYPES make_named(i64 in 0..NODES m) {
     i64 in 0..SYMS g = name_sym[name_at_node(name)];
     if (g != 0 and sym_kind[g] == S_GENERIC and sort_of(name) == K_TYPENAME) {
         i64 in 0..TYPES made = struct_copy(m, g, args);
+        node_over[m] = made;
+        ret made;
+    }
+    if (name_is(name_at_node(name), "list") and is_rule(args, R_TYPE_ARGS)) {
+        i64 in 0..TYPES made = make_list(m, args);
         node_over[m] = made;
         ret made;
     }
@@ -289,7 +302,7 @@ i64 in 0..TYPES make_named(i64 in 0..NODES m) {
             }
             c = node_next[c];
         }
-        not_yet(m, "Fahr's own types, such as lists");
+        not_yet(m, "Fahr's own types, such as maps");
         ret 0;
     }
     i64 in 0..NODES a = node_next[node_child[args]];
@@ -475,6 +488,10 @@ void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
             }
             i64 in 0..TYPES t = read_type(p, pass != P_COPY);
             if (failed or no_value(p, t)) { ret; }
+            if (ty_form[t] == F_LIST and pass == P_COPY) {
+                not_yet(p, "a list given by value: lend it with read or edit");
+                ret;
+            }
             add_part(s, node_next[p], t, pass);
         } else if (sort_of(k) == K_RPAREN) {
             ret;
@@ -513,6 +530,10 @@ void read_globals(i64 in 0..NODES n) {
         k = node_next[k];
         i64 in 0..TYPES t = read_type(k, false);
         if (failed or no_value(k, t)) { ret; }
+        if (ty_form[t] == F_LIST) {
+            not_yet(k, "a global list");
+            ret;
+        }
         k = node_next[k];
         i64 in 0..NODES name = k;
         i64 in 0..NODES first = 0;
@@ -636,6 +657,10 @@ i64 in 0..SYMS read_header_body(i64 in 0..NODES h, i64 in 0..NODES node) {
     k = node_next[k];
     i64 in 0..TYPES t = read_type(k, false);
     if (failed) { ret 0; }
+    if (ty_form[t] == F_LIST) {
+        not_yet(k, "a function that gives a list");
+        ret 0;
+    }
     k = node_next[k];
     i64 in 0..SYMS s = 0;
     if (making != 0) {
@@ -975,6 +1000,12 @@ i64 in 0..NODES check_declaration(i64 in 0..NODES n) {
     node_over[n] = t;
     i64 in 0..NODES name = node_next[k];
     i64 in 0..NODES value = node_next[node_next[name]];
+    if (ty_form[t] == F_LIST) {
+        check_list_start(name, value, t);
+        if (failed) { ret 0; }
+        i64 in 0..SYMS v = declare_local(name, t);
+        ret 0;
+    }
     if (value != 0) {
         goes_to = name;
         check_given(value, t);
@@ -1028,6 +1059,10 @@ i64 in 0..NODES check_simple(i64 in 0..NODES n) {
         i64 in 0..TYPES t = check_target(a);
         i64 in 0..NODES value = node_next[b];
         if (failed) { ret 0; }
+        if (ty_form[t] == F_LIST) {
+            not_yet(a, "giving a list the elements of another: push them, or clear() it");
+            ret 0;
+        }
         // Writing it is not reading it: its read as what is written is taken back.
         i64 in 0..SYMS s = 0;
         if (sort_of(a) == K_NAME) { s = node_sym[a]; }
@@ -1691,8 +1726,9 @@ void check_each(i64 in 0..NODES l) {
                 put('\n');
             }
         }
-    } else if (ty_form[c] == F_ARRAY) {
+    } else if (ty_form[c] == F_ARRAY or ty_form[c] == F_LIST) {
         send(e, c);
+        if (ty_form[c] == F_LIST) { list_walked(l, e); }
         if (ty_elem[c] != t) {
             if (wrong(p)) {
                 say("the elements are ");
@@ -1716,7 +1752,7 @@ void check_each(i64 in 0..NODES l) {
         }
     } else if (not failed) {
         if (wrong(e)) {
-            say("for ... in walks an array or a str, and this is ");
+            say("for ... in walks an array, a list or a str, and this is ");
             say_type(c);
             put('\n');
         }
@@ -1994,6 +2030,7 @@ i64 in 0..NODES with_methods(i64 in 0..NODES root) {
         }
         n = node_next[n];
     }
+    if (list_methods()) { any = true; }
     if (not any) { ret root; }
     for (i64 p = 1; p < NODES; p++) {
         if (p > nodes or failed) { break; }
@@ -2200,6 +2237,7 @@ i64 in 0..SYMS method_for(i64 in 0..NODES n, i64 in 0..NODES f) {
     i64 in 0..NAMES name = name_at_node(f);
     i64 in 0..NODES a = first_argument(n);
     i64 in 0..TYPES t = node_type[a];
+    if (ty_form[t] == F_LIST) { ret list_method(f, t); }
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
         if (sym_kind[s] == S_FUNCTION and sym_owner[s] == t and t != 0 and sym_name[s] == name) { ret s; }
@@ -2657,6 +2695,11 @@ void learn_type(i64 in 0..NODES q, i64 in 0..TYPES t, i64 in 0..NODES tp, edit i
         // G<T, U>, given a copy of G: each of its types, where a type parameter alone is written
         i64 in 0..SYMS g = name_sym[name_at_node(node_child[base])];
         i64 in 0..NODES args = node_next[node_child[base]];
+        if (ty_form[e] == F_LIST and name_is(name_at_node(node_child[base]), "list") and is_rule(args, R_TYPE_ARGS)) {
+            // list<T>, given a list
+            learn_name(node_next[node_child[args]], ty_elem[e], tp, got);
+            ret;
+        }
         if (g == 0 or sym_kind[g] != S_GENERIC or ty_form[e] != F_STRUCT or not is_rule(args, R_TYPE_ARGS)) { ret; }
         i64 in 0..SYMS c = ty_struct[e];
         if (sym_template[c] != g) { ret; }

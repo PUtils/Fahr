@@ -20,6 +20,7 @@ circle.mfahr
 gen.mfahr
 wide.mfahr
 strgen.mfahr
+lists.mfahr
 code.mfahr
 modules.mfahr
 main.mfahr

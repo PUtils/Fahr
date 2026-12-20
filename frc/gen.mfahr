@@ -800,6 +800,10 @@ void do_address(i64 in 0..NODES n, i64 in 0..DEEP temp) {
 void do_length(i64 in 0..NODES n, i64 in 0..DEEP temp, bool in_bytes) {
     look_at(n);
     i64 in 0..TYPES t = pl_type;
+    if (ty_form[t] == F_LIST) {
+        list_length(temp);
+        ret;
+    }
     i64 in 0..16 r = into(temp, SA);
     if (ty_form[t] == F_ARRAY and ty_open[t]) {
         // The word below the address
@@ -1190,6 +1194,10 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     i64 in 0..TYPES t = sym_type[s];
     if (sym_kind[s] == S_HOST) {
         do_host(call, temp);
+        ret;
+    }
+    if (sym_kind[s] == S_BUILTIN) {
+        list_call(call, temp);
         ret;
     }
     i64 in 0..DEEP at = temp;

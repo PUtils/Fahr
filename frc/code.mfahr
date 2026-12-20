@@ -74,6 +74,10 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     i64 in 0..NODES value = node_next[node_next[name]];
     i64 in 0..SYMS s = node_sym[name];
     i64 in 0..TYPES t = sym_type[s];
+    if (ty_form[t] == F_LIST) {
+        code_list_start(s, value);
+        ret 0;
+    }
     sym_slot[s] = room_for(value_bytes(s));
     if (not is_big(t)) { sym_slot[s] = round_up(sym_slot[s], 8); }
     if (value == 0) {
@@ -577,6 +581,22 @@ void code_each(i64 in 0..NODES l, i64 in 0..NODES after) {
     i64 in 0..MEM base = room_for(24);
     evaluate(e, c, 0);
     if (failed) { ret; }
+    if (ty_form[c] == F_LIST) {
+        mem("load64", SB, taken(0, SA), 0);
+        mem("store64", SB, SP, base);
+        if (sym_each_edit[s] or not is_big(t)) { sym_slot[s] = room_for(8); } else { sym_slot[s] = room_for(bytes_of(t)); }
+        sym_far[s] = sym_each_edit[s];
+        i64 in 0..MEM first = new_label();
+        i64 in 0..MEM onward = new_label();
+        i64 in 0..MEM done = new_label();
+        put_label(first);
+        code_list_each(s, base, done);
+        open_code(after, X_LOOP, l, first);
+        open_each[deep] = base;
+        if (used_by < WEIGHT / 8) { used_by = used_by * 8; }
+        if (onward != plus(first, 1) or done != plus(first, 2)) { too_big("labels"); }
+        ret;
+    }
     if (text and sort_of(e) == K_NAME and writes_variable(last_kid(l), node_sym[e])) {
         // The body changes the str, so the loop walks a copy of it.
         i64 in 0..MEM area = str_area(sym_cap[node_sym[e]]);
@@ -671,6 +691,13 @@ i64 in 0..NODES code_close() {
         // On to the next element, or past the code point
         i64 in 0..MEM base = open_each[d];
         put_label(plus(at, 1));
+        if (ty_form[node_over[l]] == F_LIST) {
+            list_each_next(base);
+            jump(at);
+            used_by = open_used[d];
+            put_label(plus(at, 2));
+            ret after;
+        }
         i64 in 0..16 i = into(0, SA);
         mem("load64", i, SP, plus(base, 16));
         if (is_text(node_over[l])) {
@@ -946,7 +973,7 @@ void find_needs() {
 void write_functions() {
     i64 in 0..SYMS end = globals_end;
     labels = 0;
-    for (i64 i = 0; i < 32; i++) { needs[i] = false; }
+    for (i64 i = 0; i < 40; i++) { needs[i] = false; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= end or failed) { break; }
         if (sym_kind[s] == S_FUNCTION and not sym_imported[s]) { write_function(s); }
@@ -1036,6 +1063,13 @@ void write_program(i64 in 0..NODES root) {
         err_at = at;
         at = round_up(plus(at, plus(err_room, 8)), 8);
     }
+    // The nodes of lists
+    heap_used = lists_used();
+    heap_at = 0;
+    if (heap_used) {
+        heap_at = at;
+        at = plus(at, plus(HEAP_TABLE, HEAP_SIZE));
+    }
     find_needs();
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
     if (main_is == 0) { top = plus(at, 64); }
@@ -1099,6 +1133,7 @@ void write_program(i64 in 0..NODES root) {
     exact_routines();
     mode_routines();
     memory_routines();
+    list_routines();
     wide_routines();
     str_routines();
 }
