@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 109 |
-| **Pending** | Decided; its page is not yet written | 134 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 114 |
+| **Pending** | Decided; its page is not yet written | 129 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -31,12 +31,12 @@ A new page is written once its feature is designed.
 | [`u64`](u64.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
 | [`f64`](f64.md) | Written | IEEE 754 binary64, no overflow mode: a result past its range is an infinity. A literal is read exactly. [Number widths](../design.md#number-widths) |
 | [`bool`](bool.md) | Written |  |
-| `void` | Pending |  |
-| Arrays | Pending |  |
-| `struct` | Pending | `ordered` keeps its order, and `lazy` allows `over` on all of it: [sizes](../design.md#sizes-bit-casts-and-no-unions). A literal is [still open](../design.md#what-is-still-open) |
+| [`void`](void.md) | Written |  |
+| [Arrays](array.md) | Written |  |
+| [`struct`](struct.md) | Written | `ordered` keeps its order, and `lazy` allows `over` on all of it: [sizes](../design.md#sizes-bit-casts-and-no-unions). A literal is [still open](../design.md#what-is-still-open) |
 | Struct literals | Pending | `Point { x: 1, y: 2 }`: every field named and given, in any order. Needs its page: [struct literals](../design.md#struct-literals) |
 | Pointers: `*`, `&`, `ptr`, `adr` | Pending | Both `T *` with `&` and `ptr<T>` with `pointer_to`: [memory](../design.md#memory) |
-| Range types, `T in from..to` | Pending | An [overflow mode](../design.md#overflow-modes) is optional: without one every write is proved in range, with one it handles a value outside, at the range's ends |
+| [Range types, `T in from..to`](range-type.md) | Written | An [overflow mode](../design.md#overflow-modes) is optional: without one every write is proved in range, with one it handles a value outside, at the range's ends |
 | [`i128`](i128.md) | Written | Signed 128-bit integer, several words: [number widths](../design.md#number-widths) |
 | [`i256`](i256.md) | Written | Signed 256-bit integer, several words: [number widths](../design.md#number-widths) |
 | [`u128`](u128.md) | Written | Unsigned 128-bit integer, several words: [number widths](../design.md#number-widths) |
@@ -51,7 +51,7 @@ A new page is written once its feature is designed.
 | `inff`, `inffN` | Pending | A decimal number that grows as needed; `inff100` keeps 100 digits after the dot, plain `inff` is unlimited and a result that never ends is `Undefined`. Needs its page: [infinite numbers](../design.md#infinite-numbers-infi-and-inff) |
 | [`i4`](i4.md) | Written | Signed 4-bit integer with the overflow modes, packed two to a byte in arrays: [number widths](../design.md#number-widths) |
 | [`u4`](u4.md) | Written | Unsigned 4-bit integer with the overflow modes, packed two to a byte in arrays: [number widths](../design.md#number-widths) |
-| `bitSize`, `byteSize`, `byteBits` | Pending | The bits and bytes a type or value takes in memory, padding included, and the bits in a byte, 8 everywhere. On `infi` and `inff`, the handle and the digits allocated now. Needs its page: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
+| [`bitSize`, `byteSize`, `byteBits`](sizes.md) | Written | The bits and bytes a type or value takes in memory, padding included, and the bits in a byte, 8 everywhere. On `infi` and `inff`, the handle and the digits allocated now: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
 | [`as bits`](as-bits.md) | Written | A bit cast between plain-bits types of the same `bitSize`, floats included: a float's IEEE bits as the same-size integer. [Sizes](../design.md#sizes-bit-casts-and-no-unions) |
 | [`round`](round.md) | Written | Makes a float whole: `round(x, way)`, with six ways, giving an integer or a float. The way is always named. [Number widths](../design.md#number-widths) |
 | `union` | Pending | `enum` with payloads instead. [Sizes and no unions](../design.md#sizes-bit-casts-and-no-unions) |
