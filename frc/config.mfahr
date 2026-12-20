@@ -14,6 +14,18 @@
 //             target yet, so it only keeps these
 //
 // If the config has report, a second line says how the launcher writes errors and warnings: long or short, and, after tabs, the log's folder and name.
+//
+// If the config states any file or network access (an access block, or fileerror), more lines say the sandbox policy the launcher gives the
+// runtime. Each begins with the word access and a tab, so a reader picks them out by that tag and their order does not matter. When there is
+// such policy but no report, the report's line is left empty, so a reader that takes the report from the second line never takes an access line
+// for it. The fields of each are separated by tabs; they are shown here with spaces:
+//
+//   access files RIGHTS PATH   a granted path and its rights: r read, w write, c create, x remove, in that order, each only if granted
+//   access net HOST:PORT       a host and port the program may connect to
+//   access listen PORT         a port the program may listen on
+//   access limit files N       at most N files open at once
+//   access limit net N         at most N network connections at once
+//   access error MODE          how a file error is disclosed: obstruct, reveal or both
 
 bool word_is(i64 in 0..NODES n, read u8[] word) {
     if (n == 0 or node_rule[n] != 0) { ret false; }
@@ -208,13 +220,156 @@ void write_options(i64 in 0..NODES root) {
         n = node_next[n];
     }
     put('\n');
+    bool reported = false;
     n = root;
     if (is_rule(root, R_CONFIG)) { n = node_child[root]; }
     for (i64 i = 0; i < NODES; i++) {
         if (n == 0 or failed) { break; }
-        if (word_is(node_child[n], "report")) { write_report(n); }
+        if (word_is(node_child[n], "report")) {
+            write_report(n);
+            reported = true;
+        }
         n = node_next[n];
     }
+    // The sandbox policy, for the launcher to give the runtime, after the report line. When there is no report, that line is left empty, so a
+    // reader that takes the report from the second line never takes an access line for it.
+    if (not failed and has_access_policy(root)) {
+        if (not reported) { put('\n'); }
+        n = root;
+        if (is_rule(root, R_CONFIG)) { n = node_child[root]; }
+        for (i64 i = 0; i < NODES; i++) {
+            if (n == 0 or failed) { break; }
+            i64 in 0..NODES first = node_child[n];
+            if (word_is(first, "fileerror")) { write_fileerror(n); }
+            if (word_is(first, "access")) { write_access_block(n); }
+            n = node_next[n];
+        }
+    }
+}
+
+// Whether fahr.config states any file or network access policy: a non-empty access block, or fileerror.
+bool has_access_policy(i64 in 0..NODES root) {
+    i64 in 0..NODES n = root;
+    if (is_rule(root, R_CONFIG)) { n = node_child[root]; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (n == 0) { break; }
+        i64 in 0..NODES first = node_child[n];
+        if (word_is(first, "fileerror")) { ret true; }
+        if (word_is(first, "access")) {
+            i64 in 0..NODES k = node_child[n];
+            for (i64 j = 0; j < NODES; j++) {
+                if (k == 0) { break; }
+                if (is_rule(k, R_ACCESS)) { ret true; }
+                k = node_next[k];
+            }
+        }
+        n = node_next[n];
+    }
+    ret false;
+}
+
+// access<TAB>files<TAB>rights<TAB>path. Rights are r read, w write, c create, x remove, in that order, each only if the config grants it.
+void write_files_grant(i64 in 0..NODES a) {
+    bool can_read = false;
+    bool can_write = false;
+    bool can_create = false;
+    bool can_remove = false;
+    i64 in 0..NODES pathnode = 0;
+    i64 in 0..NODES k = node_child[a];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (sort_of(k) == K_STRING and pathnode == 0) { pathnode = k; }
+        if (word_is(k, "read")) { can_read = true; }
+        if (word_is(k, "write")) { can_write = true; }
+        if (word_is(k, "create")) { can_create = true; }
+        if (word_is(k, "remove")) { can_remove = true; }
+        k = node_next[k];
+    }
+    say("access");
+    put(9);
+    say("files");
+    put(9);
+    if (can_read) { put('r'); }
+    if (can_write) { put('w'); }
+    if (can_create) { put('c'); }
+    if (can_remove) { put('x'); }
+    put(9);
+    if (pathnode != 0) { say_quoted(pathnode); }
+    put('\n');
+}
+
+// access<TAB>net<TAB>host:port, or access<TAB>listen<TAB>port.
+void write_net_grant(i64 in 0..NODES a) {
+    bool is_listen = false;
+    i64 in 0..NODES hostnode = 0;
+    i64 in 0..NODES portnode = 0;
+    i64 in 0..NODES k = node_child[a];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (word_is(k, "listen")) { is_listen = true; }
+        if (sort_of(k) == K_STRING and hostnode == 0) { hostnode = k; }
+        if (sort_of(k) == K_INT and portnode == 0) { portnode = k; }
+        k = node_next[k];
+    }
+    say("access");
+    put(9);
+    if (is_listen) {
+        say("listen");
+        put(9);
+        if (portnode != 0) { say_source(tok_at[node_tok[portnode]], tok_end[node_tok[portnode]]); }
+    } else {
+        say("net");
+        put(9);
+        if (hostnode != 0) { say_quoted(hostnode); }
+    }
+    put('\n');
+}
+
+// access<TAB>limit<TAB>files|net<TAB>n.
+void write_limit(i64 in 0..NODES a) {
+    bool is_net = false;
+    i64 in 0..NODES limitnode = 0;
+    i64 in 0..NODES k = node_child[a];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (word_is(k, "net")) { is_net = true; }
+        if (sort_of(k) == K_INT and limitnode == 0) { limitnode = k; }
+        k = node_next[k];
+    }
+    say("access");
+    put(9);
+    say("limit");
+    put(9);
+    if (is_net) { say("net"); } else { say("files"); }
+    put(9);
+    if (limitnode != 0) { say_source(tok_at[node_tok[limitnode]], tok_end[node_tok[limitnode]]); }
+    put('\n');
+}
+
+// Each grant, connect, listen and limit in an access block.
+void write_access_block(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (is_rule(k, R_ACCESS)) {
+            i64 in 0..NODES first = node_child[k];
+            if (word_is(first, "files")) { write_files_grant(k); }
+            else if (word_is(first, "net")) { write_net_grant(k); }
+            else if (word_is(first, "limit")) { write_limit(k); }
+        }
+        k = node_next[k];
+    }
+}
+
+// access<TAB>error<TAB>obstruct|reveal|both, from a top-level fileerror option.
+void write_fileerror(i64 in 0..NODES n) {
+    i64 in 0..NODES mode = node_next[node_child[n]];
+    say("access");
+    put(9);
+    say("error");
+    put(9);
+    if (mode != 0) { say_source(tok_at[node_tok[mode]], tok_end[node_tok[mode]]); }
+    put('\n');
 }
 
 // report long; or report short "logs" "frc.log";
