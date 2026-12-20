@@ -174,9 +174,9 @@ the machine runs it over the source. The machine keeps its own stacks, since mic
 
 | Option | Now |
 |---|---|
-| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry`, `report` | Done. `entry` matters where it names the file being built. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
+| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry`, `report`, `seed` | Done. `entry` matters where it names the file being built. `seed N all` fixes the map hash seed; `seed random all` is the default. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
 | `express end`, `default array` other than 0 | Refused, as they change what a program means, and frc does not compile that yet |
-| `proof`, `endian`, `seed`, `hot`, `default channel`, `infi` and `round`, `fetch`, `compatible`, `libs`, `access` | Read, and there is nothing yet that they change |
+| `proof`, `endian`, `hot`, `default channel`, `infi` and `round`, `fetch`, `compatible`, `libs`, `access` | Read, and there is nothing yet that they change |
 
 Each option is stated once. A file with no `main` is built into a program that does nothing, with a warning.
 
@@ -367,7 +367,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   bytes too, and the table starts with 8 buckets and
   doubles when there are more entries than buckets. Entries and tables come from the same memory as a list's nodes. A map starts as `{ k: v, ... }`, or `= 0`
   for none. `for (edit K k, V v in m)` changes each value where it is, and the keys are copies. `set(k, v)` puts a value in or replaces it, `get(k)` and `remove(k)` give an `option`, and `has(k)` a `bool`. A generic parameter `map<K, V>`
-  gives `K` and `V` their types. A map lets its entries and table go, and is copied, as a list is. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
+  gives `K` and `V` their types. A map lets its entries and table go, and is copied, as a list is. SipHash is keyed from a seed the host writes at the start through its `entropy` capability, so bucketing differs between runs while the order above does not; `seed N all` in `fahr.config` fixes the seed instead. Not yet:
   keys that are not integers of 64 bits or less, `bool` or `str`, `hash(x, method)`, and maps in HOL4's form.
 - **Threads.** `chan<T> c = channel(n)` makes a channel that holds `n` values, and `channel()` one that holds none, so a send waits until its value is
   received. `c.send(v)` waits for room and `c.recv()` for a value. `thread<T> w = spawn f(...)` starts a thread, or `spawn f(...);` one that is not kept,
@@ -483,7 +483,7 @@ the bytecode level, and with it the source level switches on. The format is [`de
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 305 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 88 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
+mistakes have a message of their own, and each is checked too, as are 311 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 92 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.

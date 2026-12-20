@@ -178,6 +178,19 @@ void write_option(i64 in 0..NODES root, i64 in 0..NODES n) {
             put('u');
             say_value(v);
         }
+    } else if (word_is(first, "seed")) {
+        // seed random all | seed N all. Random is the default (entropy), so only a fixed number is passed on, as 's' and its digits.
+        if (not word_is(second, "random")) {
+            bool known = false;
+            bool fits64 = false;
+            i64 in LOW..HIGH v = read_number(second, known, fits64);
+            if (not known or not fits64) {
+                complain(second, "a fixed seed is a 64-bit number");
+            } else {
+                put('s');
+                say_large(v as u64);
+            }
+        }
     } else if (word_is(first, "entry")) {
         // The entry of a file that is not this one does not matter to it.
         if (names_file(node_next[second])) {
@@ -438,6 +451,16 @@ void read_options() {
                 if (not digit(opts[at])) { break; }
                 i64 v = under_code * 10 + opts[at] as i64 - 48;
                 if (v in 0..256) { under_code = v; }
+                at = at + 1;
+            }
+        }
+        if (c == 's') {
+            seed_fixed = true;
+            seed_value = 0;
+            for (i64 j = 0; j < 20; j++) {
+                if (at >= opts_len or at >= 1024) { break; }
+                if (not digit(opts[at])) { break; }
+                seed_value = seed_value * 10 + (opts[at] as u64 - 48);
                 at = at + 1;
             }
         }
