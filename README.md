@@ -42,7 +42,7 @@ See [Getting started](docs/getting-started.md) for the full setup, and [frc, the
 - The Arm64 native runner: `nfrun_compiled_correct` holds of the actual emitted machine code.
 - The x86-64 backend (Backend B): the emitted code is proved against the target's L3 hardware model.
 
-**Implemented and tested against the proven core, proofs landing incrementally.** The frc compiler front-end and the passes beyond the proved subset, and the further backends marked direct/tested, are built on the proven core and checked against it by the test suite, not yet proved. Per-target tiers are listed by `frc version`, which reads them from nanoFahr's `backends.txt` portability table.
+**Implemented and tested against the proven core, proofs landing incrementally.** The frc compiler front-end and the passes beyond the proved subset, and the further backends marked direct/tested, are built on the proven core and checked against it by the test suite, not yet proved. Per-target tiers are listed by `frc version`, which reads them from nanoFahr's [`backends.txt`](https://github.com/PUtils/nanoFahr/blob/main/backends.txt) portability table.
 
 **Homomorphic encryption (FHE).** The homomorphic lowering has no cheats or axioms and a continuous gate is being added, and is machine-checked relative to standard TFHE cryptographic assumptions. It is not in the same embedded-gate tier as the core and the native backends.
 
