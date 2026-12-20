@@ -144,8 +144,9 @@ if [ -n "$config" ] && [ "$(basename "$file")" != fahr.config ]; then
 fi
 # Separate compilation. The checker is told the interfaces of the modules FILE imports, and FILE's own interface if a
 # sibling .ifahr declares it, as signature tables. The launcher finds each imported module's .ifahr under the project
-# folder (the one with fahr.config, or FILE's own folder), with dots in the name standing for folders; it turns each
-# into a table with `frc sigs`, and frames the tables as a preamble that `ask` puts before FILE's source. A table is
+# folder (the one with fahr.config, or FILE's own folder), with dots in the name standing for folders, or failing that
+# in the standard library next to frc (lib/ beside this launcher); it turns each into a table with `frc sigs`, and
+# frames the tables as a preamble that `ask` puts before FILE's source. A table is
 # tagged `import` for a module FILE uses and `expect` for the .ifahr FILE is checked against. A library's identity is
 # the full path of its .ifahr, so the same one imported twice, under any names, is caught. read, tree and hol do not
 # resolve names, so they need no preamble.
@@ -166,7 +167,11 @@ if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = ch
     mods=$({ printf 'imports\n%s\n' "$name"; cat "$file"; } | "$exe" 2> /dev/null) || mods=
     for m in $mods; do
         rel=$(printf '%s' "$m" | tr . /)
-        [ -f "$root/$rel.ifahr" ] && add_table import "$m" "$root/$rel.ifahr"
+        if [ -f "$root/$rel.ifahr" ]; then
+            add_table import "$m" "$root/$rel.ifahr"
+        elif [ -f "$here/lib/$rel.ifahr" ]; then
+            add_table import "$m" "$here/lib/$rel.ifahr"
+        fi
     done
     sib=${file%.fahr}.ifahr
     [ -f "$sib" ] && add_table expect "$(basename "$sib" .ifahr)" "$sib"
