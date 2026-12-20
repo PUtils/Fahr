@@ -61,10 +61,10 @@ sh frc/install.sh
 ```bash
 frc/frc build examples/life.fahr   # makes ./life
 ./life                             # Conway's Game of Life, a few generations
-frc/frc check examples/sum_to.fahr # checks the contracts, builds nothing
+frc/frc check examples/life.fahr   # names, types and proofs, builds nothing
 ```
 
-`./life` prints each generation as a grid of `#` and `.` and exits 0. `frc check` prints any errors and warnings it finds, or nothing when the file is clean.
+`./life` prints each generation as a grid of `#` and `.` and exits 0. `frc check` prints any errors and warnings it finds, or nothing when the file is clean, as here. For a program whose contracts need a full proof — such as the loop invariant in `examples/sum_to.fahr` — `frc prove` discharges them with the machine-checked prover (this needs HOL4; see Prerequisites).
 
 ## Next steps
 
