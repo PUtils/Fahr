@@ -404,7 +404,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   block only if it has the block's address and generation and the bit says a block starts there; the registers are put away first, as around a call.
   Threads take turns in one machine, so a thread can collect while the others wait; then the first stack is scanned from its top to where it is in use, or all of it from a thread, and the stacks of the
   others are in the nodes of lists. Not yet: an arena in a struct or given back, an arena of a block left by `goto` or declared in a `try`,
-  a pointer to a `str`, a list, a map or a handle, and pointers in HOL4's form, so a function that uses one is not proved.
+  a pointer to a list, a map or a handle, and pointers in HOL4's form, so a function that uses one is not proved.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it

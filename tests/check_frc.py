@@ -366,7 +366,7 @@ WRONG = {
     "global { ngc panic i64 g; } $ panic i64 * p = &g; free(p); }": "free takes what alloc gives", "ngc void g(panic i64 * p) { panic i64 v = *p else { ret; }; }": "could be Undefined, and is followed",
     "$ panic i64[] * p = alloc<panic i64>(2) else { ret; }; *p = 1; }": "write one of them, like p[i] = v", "global { ngc arena a; } gc void g() { a.reset(); }": "reset is for ngc",
     "ngc void g() { } $ panic i64[] * p = alloc<panic i64>(2) else { ret; }; g(); p[0] = 1; }": "could be Undefined, and is followed", "ngc void g(panic i64 * p, panic i64 * q) { if (p == q) { } }": "could be Undefined, and is compared",
-    "$ panic i64[] * p = alloc<str>(2) else { ret; }; }": "alloc of a str", "$ panic i64[] * p = alloc<panic i64>(2) else { ret; }; p[2] = 1; }": "not proved to be inside the array",
+    "$ panic i64[] * p = alloc<str>(2) else { ret; }; }": "this is ptr<str[]>, and goes to ptr<panic i64[]>", "$ panic i64[] * p = alloc<panic i64>(2) else { ret; }; p[2] = 1; }": "not proved to be inside the array",
     "$ arena a; }": "", "struct B { arena a; }": "an arena in a struct", "ngc void g(arena a) { }": "an arena is lent with edit", "global { ngc arena a; } $ arena b = a; }": "an arena starts empty",
     "ngc void g(edit arena a) { a.reset(); }": "", "ngc bool g(panic i64 * p, panic i64 * q) { ret p == q; }": "could be Undefined, and is compared",
     "ngc bool g(panic i64 * p, panic i64 * q) { if (p is Undefined or q is Undefined) { ret false; } ret p == q; }": "", "ngc bool g(panic i64 * p, panic i64 * q) { ret p < q; }": "compared only with ==",
