@@ -1,10 +1,6 @@
 .\" frc(1) -- the Fahr compiler.
 .\" Written in mdoc. Render with:  man ./frc/frc.1   or   mandoc frc/frc.1
 .\"
-.\" This page documents the command surface that is settled on main. The parts
-.\" that are still being finished are marked below with TODO(strings); fill
-.\" them in when that work lands, not before.
-.\"
 .Dd December 13, 2026
 .Dt FRC 1
 .Os Fahr
@@ -290,11 +286,8 @@ is not compiled yet: import the name in braces to call it.
 .Pa examples/modules
 is a library, its interface and a program that imports it.
 .Ss A built program's arguments
-.\" TODO(strings): document args() and the entry point's command-line
-.\" parameters here once the strings/args work merges from pr1nted/strings.
-A built program does not yet take arguments from the command line.
-That, together with the string, list, map and sorting surface it would use, is
-being finished and will be documented here when it lands.
+A built program does not yet take arguments from the command line: an entry
+point with parameters is not compiled yet.
 .Sh OPTIONS
 .Ss Report flags
 Every command takes these.
