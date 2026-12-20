@@ -35,7 +35,7 @@ GIVES = {
     "fallbacks.fahr": (0, "20 99 53 -99 yes no ok 31 err no such item\n"),
     "floats.fahr": (0, "4591870180066957722 4936209963552724370 4638387860618067575 4534972062662729065 9223372036854775808 4599075939470750516\n1036831949 1050253722 1051372203 4615063718147915776 true false true false\n2 -2 4 3 -3 -2 -3 -2 -3 1 -3 3 true false true\n4895412794951729152 1509949440 1568669697 -7 -21\n"),
     "generics.fahr": (0, "-1 0 200 -2 13 3 true 42 250 250 81 81\n"),
-    "goto.fahr": (0, "111\n"),
+    "goto.fahr": (0, "111\n6\n"),
     "lists.fahr": (0, "(0)\n0 10 20 30 40 (5)\ntrue false true\n0 10 15 20 30 40 99 (7)\n10 99 -1 -1\n10 15 20 30 40 99 (6)\n20 30 40 60 80 198 100 (7)\n30 40 60 80 198 (5)\n(0)\n-1\n2 1 0 (3)\n3912 3\n11 2 2\n2\n5 true 170141183460469231731687303715884105727 2 66 3 103\n"),
     "stuck.fahr": (124, "waiting\n"),
     "threads.fahr": (0, "total 190\nmain sends 0\nping 0\nmain sends 10\nping 10\nmain sends 110\nping 110\nx 1110\ntrue false 1\n100 1100 2100 3100 4100 \nsquares 285\n"),
@@ -64,8 +64,8 @@ GIVES = {
     "numbered.fahr": (0, "2 404 418 true -1 no no fine\n"),
     "options.fahr": (0, "n none ok 7 err 8\nok 30 err too big err too big some 10 none none\n"),
     "throws.fahr": (0, "[one is bad] no throw thrown 7 1048 fine 10 caught too big\n"),
-    "over.fahr": (0, "-32536 32767 4 255\n"),
-    "sizes.fahr": (0, "64 40 5 8 6 128 8\n255 -1 -7 18446744073709551614\n"),
+    "over.fahr": (0, "-32536 32767 4 255\n-32536 4 32767\n"),
+    "sizes.fahr": (0, "64 40 5 8 6 128 8\n255 -1 -7 18446744073709551614\n340282366920938463463374607431768211455 115792089237316195423570985008687907853269984665640564039457584007913129639934 -1\n2147483648 -2147483648 255 2658455991569831745807614120560689153\n"),
     "switch.fahr": (0, "101 1 1 1 99 -5 99\n1 2 2 0\n105 1 2\nok not found other 0 1 -1 57\n"),
 }
 LIMIT = int(os.environ.get("LIMIT", "60"))      # seconds for one program

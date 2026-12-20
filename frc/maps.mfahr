@@ -526,7 +526,15 @@ void bucket_of(read u8[] reg) {
     say(", r5\n    li r12, 3\n    shl r5, r5, r12\n    add r5, r5, r4\n");
 }
 
-// The key, with the seed, is the eight bytes of the word, and the seed is 0 until the host gives one.
+// Keys SipHash with the 16-byte seed the host wrote at seed_at: k0 into v0 and v2, k1 into v1 and v3, as SipHash does. A zero seed leaves the
+// state as the bare constants, so a program with no seed hashes as before. Uses only r12 and r13, free in both hash routines.
+void sip_key() {
+    if (seed_at == 0) { ret; }
+    say_at("    li r12, ", seed_at);
+    say("    load64 r13, r12, 8\n    load64 r12, r12, 0\n    xor r0, r0, r12\n    xor r4, r4, r12\n    xor r3, r3, r13\n    xor r5, r5, r13\n");
+}
+
+// The key SipHash hashes is the eight bytes of the word; the seed keys the state through sip_key.
 void map_routines() {
     if (needs[N_HASH]) {
         say("N33:\n");
@@ -534,6 +542,7 @@ void map_routines() {
         sip_constant("r3", 1685025377, 1852075885);
         sip_constant("r4", 1819895653, 1852142177);
         sip_constant("r5", 1952801890, 2037671283);
+        sip_key();
         say("    xor r5, r5, r2\n");
         sip_round();
         say("    xor r0, r0, r2\n    li r2, 8\n    li r12, 56\n    shl r2, r2, r12\n    xor r5, r5, r2\n");
@@ -594,6 +603,7 @@ void map_routines() {
         sip_constant("r3", 1685025377, 1852075885);
         sip_constant("r4", 1819895653, 1852142177);
         sip_constant("r5", 1952801890, 2037671283);
+        sip_key();
         say("    load64 r2, r1, 0\n    store64 r2, r14, -112\n    li r12, 3\n    shr r2, r2, r12\n    store64 r2, r14, -104\n    li r12, 8\n    add r1, r1, r12\n");
         say("N54a:\n    load64 r2, r14, -104\n    bnz r2, N54b\n    jmp N54c\nN54b:\n    li r12, 1\n    sub r2, r2, r12\n    store64 r2, r14, -104\n    load64 r2, r1, 0\n");
         say("    li r12, 8\n    add r1, r1, r12\n    xor r5, r5, r2\n");

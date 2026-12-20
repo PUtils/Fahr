@@ -174,9 +174,9 @@ the machine runs it over the source. The machine keeps its own stacks, since mic
 
 | Option | Now |
 |---|---|
-| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry`, `report` | Done. `entry` matters where it names the file being built. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
+| `recursion`, `cbit`, `order`, `memory`, `pedantic`, `underentry`, `entry`, `report`, `seed` | Done. `entry` matters where it names the file being built. `seed N all` fixes the map hash seed; `seed random all` is the default. Both `strict` and `lazy` refuse the word in the project's own code, as there are no libraries yet |
 | `express end`, `default array` other than 0 | Refused, as they change what a program means, and frc does not compile that yet |
-| `proof`, `endian`, `seed`, `hot`, `default channel`, `infi` and `round`, `fetch`, `compatible`, `libs`, `access` | Read, and there is nothing yet that they change |
+| `proof`, `endian`, `hot`, `default channel`, `infi` and `round`, `fetch`, `compatible`, `libs`, `access` | Read, and there is nothing yet that they change |
 
 Each option is stated once. A file with no `main` is built into a program that does nothing, with a warning.
 
@@ -367,7 +367,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   bytes too, and the table starts with 8 buckets and
   doubles when there are more entries than buckets. Entries and tables come from the same memory as a list's nodes. A map starts as `{ k: v, ... }`, or `= 0`
   for none. `for (edit K k, V v in m)` changes each value where it is, and the keys are copies. `set(k, v)` puts a value in or replaces it, `get(k)` and `remove(k)` give an `option`, and `has(k)` a `bool`. A generic parameter `map<K, V>`
-  gives `K` and `V` their types. A map lets its entries and table go, and is copied, as a list is. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
+  gives `K` and `V` their types. A map lets its entries and table go, and is copied, as a list is. SipHash is keyed from a seed the host writes at the start through its `entropy` capability, so bucketing differs between runs while the order above does not; `seed N all` in `fahr.config` fixes the seed instead. Not yet:
   keys that are not integers of 64 bits or less, `bool` or `str`, `hash(x, method)`, and maps in HOL4's form.
 - **Threads.** `chan<T> c = channel(n)` makes a channel that holds `n` values, and `channel()` one that holds none, so a send waits until its value is
   received. `c.send(v)` waits for room and `c.recv()` for a value. `thread<T> w = spawn f(...)` starts a thread, or `spawn f(...);` one that is not kept,
@@ -425,18 +425,19 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
   is kept. Not yet: a type in the parentheses, which the grammar has no form for, and the size of a struct, an enum or a `str`.
-- **`x as bits T`** reads the bits of an integer or a float as another integer or float of the same `bitSize`, with the sign or zeros above them. A `panic` type can get its
-  reserved value, which has to be proved away before use. Not yet: arrays and structs, and `i128` to `u256`.
+- **`x as bits T`** reads the bits of an integer, a float, or an array of them as another integer or float of the same `bitSize`, with the sign or zeros above them. An
+  array reads in the machine's byte order, so `u8[4] as bits u32` is the four bytes least-significant first. A `panic` type can get its reserved value, which has to be
+  proved away before use. Not yet: a struct, and reading into an array.
 - **`f32` and `f64`** use nanoFahr's float instructions. An `f32` is worked out in `f64` and rounded once to `f32`, which gives the same for `+`, `-`, `*` and `/`.
   A float written in the program is its digits as a whole number, times or over a power of ten, both held exactly, so the one operation rounds it once. Up to
   2^53 and 10^22 for `f64`, and 2^24 and 10^10 for `f32`. An integer as `f32` keeps the bits under 2^11 as one, so it is rounded once too, and a
   `panic` integer's `Undefined` is NaN. `round(x, way)` takes the whole part with `ftoi`, the fraction exactly, and adds or takes one by the way; a NaN, or what
   `i64` cannot hold, is `Undefined`. `%` is C's `fmod`, exact, as musl works it out on the bits as whole numbers. A float is not refined by what the program tests. `round` gives what it goes to, when it is the whole value: a float, whole and with the sign of 0 kept, or an integer of 64 bits or fewer in any mode, where NaN is 0 in `clamp` and `modulo`, an infinity is the end it is past in `clamp` and 0 in `modulo`, and a float past 2^63, whole already, is wrapped or clamped exactly. Elsewhere it is `panic i64`. Not yet: `f16` and the other widths, and
   a float written with more digits than these.
-- **`over(x, mode);`** gives a variable, or every integer in an array, another mode in the code written from there to the end of its block, and
-  the declared one again after it. Not yet: a field, and a whole `lazy struct`.
-- **`goto name;`** jumps to `name:` anywhere in the function. One back says `unbound`, or `decreases` and what gets smaller, which frc does not
-  prove yet. frc knows nothing at a label of what the function writes. Not yet: `goto` to a loop's name.
+- **`over(x, mode);`** gives a variable, a field such as `over(p.x, modulo)`, or every integer in an array, another mode in the code written from
+  there to the end of its block, and the declared one again after it. A field over reaches that field of that variable alone. Not yet: a whole `lazy struct`.
+- **`goto name;`** jumps to `name:` anywhere in the function. A loop's name is a label too, so `goto` to it starts the loop over, a `for` with its
+  first statement. One back says `unbound`, or `decreases` and what gets smaller, which frc does not prove yet. frc knows nothing at a label of what the function writes.
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
   `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 
@@ -482,7 +483,7 @@ the bytecode level, and with it the source level switches on. The format is [`de
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 305 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 88 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
+mistakes have a message of their own, and each is checked too, as are 311 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 92 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
