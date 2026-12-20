@@ -387,7 +387,10 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **Pointers.** `T *` and `ptr<T>` are a word: an address, and from bit 48 the generation of the block it is in. `&x` and `pointer_to(x)` take the address
   of a global or a part of one, whose generation is 0 and which is always alive. `alloc<T>(n)` gives a `T[] *` of `n` elements, or `Undefined` when there is
   no room, and `alloc<T>(n, a)` puts the block in arena `a`. `free(p)` lets a block go, and raises its generation, so every copy of a pointer to it is dead;
-  `a.reset()` lets all of an arena's blocks go. A pointer is followed only from a variable, as `p.x`, `p[i]`, `p.len`, `*p` and `*p = v`, and frc has to
+  `a.reset()` lets all of an arena's blocks go. An arena is a global, or a variable of a block, which is reset when the code leaves the block by its
+  end, `break`, `continue`, `fallthrough` or a way out of the function, or a parameter lent with `edit`. `p == q` and `p != q` say whether two live
+  pointers point at the same place; there is no `<`, as addresses are not visible. `pin(p)` and `unpin(p)` mark a block that is not to be moved, and
+  `scatter()` gives 1 less the largest free block over all that is free, as an `f64`. Blocks of `i4` and `u4` hold two elements in a byte. A pointer is followed only from a variable, as `p.x`, `p[i]`, `p.len`, `*p` and `*p = v`, and frc has to
   prove it alive there: tested with `is Undefined`, or made by `alloc` or `&` and not passed by a call since, as a call could free it. Indexes are proved
   inside `p.len` the same way as an array's. A `T[] *` goes to a `T *` only when it has an element. Blocks are powers of two from 64 bytes, in a region
   of their own with a list of each size; when there is no room, the free ones next to each other are merged, and a bit for each 32 bytes says where a
@@ -395,9 +398,9 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **`gc`.** In a `gc` function `alloc` gives a block that is collected, and `free` and `reset` are refused. When alloc finds no room, it marks every `gc`
   block that a word points at, from the globals, the nodes of lists, the stack in use and every other block, and lets the rest go. A word points at a
   block only if it has the block's address and generation and the bit says a block starts there; the registers are put away first, as around a call.
-  Not yet: `defrag()` and `scatter()`, `pin` and `unpin`, an arena that is not a global, comparing pointers but for `is Undefined`, a pointer to a
-  `str`, a list, a map or a handle, `alloc` of `i4` or `u4`, `alloc` in a program with threads or futures, and pointers in HOL4's form, so a function
-  that uses one is not proved.
+  Threads take turns in one machine, so a thread can collect while the others wait; then all of the first stack is scanned, and the stacks of the
+  others are in the nodes of lists. Not yet: `defrag()`, an arena in a struct or given back, an arena of a block left by `goto` or declared in a `try`,
+  a pointer to a `str`, a list, a map or a handle, and pointers in HOL4's form, so a function that uses one is not proved.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it

@@ -54,6 +54,8 @@
 @V_DEREF (44)       // *x, with the pointer x in temp
 @V_ALLOC (45)       // alloc<T>(count) at n, with the count in temp
 @V_FREE (46)        // free(p), with p in temp
+@V_PIN (47)         // pin(p) or unpin(p) at n, with p in temp
+@V_SCATTER (48)     // scatter(), into temp
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
     i64 in 0..FRAMES top = todo;
@@ -1973,6 +1975,8 @@ void work() {
         if (what == V_AWAIT) { code_await(n, of, temp); }
         if (what == V_DEREF) { code_deref(t, temp); }
         if (what == V_ALLOC) { code_alloc(n, temp); }
+        if (what == V_PIN) { code_pin(n, temp); }
+        if (what == V_SCATTER) { code_scatter(temp); }
         if (what == V_FREE) { code_free(temp); }
         if (what == V_TELL) { tell_apart(n, of, temp); }
         if (what == V_SMETHOD) { do_str_method(n, t, temp); }

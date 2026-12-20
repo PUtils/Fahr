@@ -10,6 +10,7 @@ struct Point {
 global {
     ngc Point origin;
     ngc arena level;
+    ngc panic i64[] * kept;
 }
 
 ngc panic i64 sum(Point[] * ps) {
@@ -110,6 +111,67 @@ ngc void merged() {
     if (dead) { print(`merged ${made}\n`); }
 }
 
+// Two pointers are the same when they point at the same place.
+ngc void compared() {
+    panic i64 * a = &origin.x;
+    panic i64 * b = pointer_to(origin.x);
+    panic i64 * c = &origin.y;
+    panic i64[] * x = alloc<panic i64>(3) else { ret; };
+    panic i64[] * y = x;
+    pin(x);
+    unpin(x);
+    print(`same ${a == b} ${a != c} ${x == y}\n`);
+}
+
+// Halves of a byte, and how scattered the free memory is.
+ngc void small() {
+    modulo u4[] * h = alloc<modulo u4>(11) else { ret; };
+    for (panic i64 i = 0; i < h.len; i++) { h[i] = i as modulo u4; }
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < h.len; i++) { total = total + h[i] as panic i64; }
+    clamp i4[] * s = alloc<clamp i4>(5) else { ret; };
+    s[1] = -8;
+    s[2] = 7;
+    panic i64 v = s[1] as panic i64 + s[2] as panic i64 + s[0] as panic i64;
+    print(`small ${h.len} ${total} ${v}\n`);
+}
+
+ngc void fill(edit arena a, i64 in 0..1000 n) {
+    for (panic i64 i = 0; i < n; i++) {
+        panic i64[] * p = alloc<panic i64>(10000, a) else { ret; };
+        if (p.len > 0) { p[0] = i; }
+    }
+}
+
+ngc panic i64 early(i64 in 0..3 stop) {
+    arena mine;
+    panic i64[] * p = alloc<panic i64>(4, mine) else { ret -1; };
+    kept = p;
+    if (stop == 1) { ret 1; }
+    ret 2;
+}
+
+// An arena of a block is reset when the code leaves the block, however it does.
+ngc void blocks_arenas() {
+    panic i64 rounds = 0;
+    for (panic i64 r = 0; r < 60; r++) {
+        arena turn;
+        fill(turn, 100);
+        rounds++;
+        if (r == 50) { break; }
+    }
+    panic i64 e = early(1);
+    bool dead = kept is Undefined;
+    unbound while (true) {
+        arena inner;
+        panic i64[] * q = alloc<panic i64>(4, inner) else { ret; };
+        kept = q;
+        break;
+    }
+    bool dead2 = kept is Undefined;
+    print(`blocks ${rounds} ${e} ${dead} ${dead2}\n`);
+}
+
 ngc panic i64 main() {
     globals();
     blocks();
@@ -117,6 +179,9 @@ ngc panic i64 main() {
     words();
     arenas();
     merged();
+    compared();
+    small();
+    blocks_arenas();
     panic i64[] * huge = alloc<panic i64>(100000000) else { print("too big\n"); ret 0; };
     ret 1;
 }

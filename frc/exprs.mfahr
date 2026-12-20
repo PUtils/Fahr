@@ -669,7 +669,7 @@ void type_comparison(i64 in 0..NODES n) {
         ret;
     }
     if (is_ptr(t) or is_ptr(node_type[b])) {
-        not_yet(o, "comparing pointers, but for is Undefined");
+        type_pointer_comparison(n, o, a, b);
         ret;
     }
     if (k == K_IS) {

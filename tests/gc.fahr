@@ -57,8 +57,33 @@ gc void wide() {
     print(`wide ${total}\n`);
 }
 
+// Threads take turns in one machine, so one of them can collect while the others wait.
+gc panic i64 worker(panic i64 base) {
+    Node * keep = alloc<Node>(1) else { ret -1; };
+    keep.value = base;
+    for (panic i64 i = 1; i <= 2000; i++) {
+        panic i64[] * junk = alloc<panic i64>(1000) else { ret -2; };
+        if (junk.len > 0) { junk[0] = i; }
+        if (i % 100 == 0) { keep = push(keep, i); }
+    }
+    panic i64 total = 0;
+    Node * at = keep;
+    unbound while (true) {
+        if (at is Undefined) { break; }
+        total = total + at.value else { ret -4; };
+        at = at.next;
+    }
+    print(`worker ${base} ${total}\n`);
+    ret total;
+}
+
 gc panic i64 main() {
     chain();
     wide();
+    thread<panic i64> a = spawn worker(1);
+    thread<panic i64> b = spawn worker(2);
+    panic i64 mine = worker(3);
+    result<panic i64, panic i64> ra = join(a);
+    result<panic i64, panic i64> rb = join(b);
     ret 0;
 }

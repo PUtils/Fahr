@@ -536,7 +536,11 @@ void read_params(i64 in 0..SYMS s, i64 in 0..NODES params) {
                 ret;
             }
             i64 in 0..TYPES t = read_type(p, pass != P_COPY);
-            if (failed or no_value(p, t) or not global_arena(p, t)) { ret; }
+            if (failed or no_value(p, t)) { ret; }
+            if (ty_form[t] == F_ARENA and pass != P_EDIT) {
+                complain(p, "an arena is lent with edit: it is not copied, and alloc and reset change it");
+                ret;
+            }
             if (ty_form[t] == F_LIST and pass == P_COPY) {
                 not_yet(p, "a list given by value: lend it with read or edit");
                 ret;
@@ -1081,7 +1085,6 @@ i64 in 0..NODES check_handler(i64 in 0..NODES h, i64 in 0..TYPES t) {
 }
 
 i64 in 0..SYMS declare_local(i64 in 0..NODES n, i64 in 0..TYPES t) {
-    if (not global_arena(n, t)) { ret 0; }
     i64 in 0..SYMS s = declare(n, S_LOCAL, t, n);
     node_sym[n] = s;
     ret s;
@@ -1115,6 +1118,10 @@ i64 in 0..NODES check_declaration(i64 in 0..NODES n) {
         check_list_start(name, value, t);
         if (failed) { ret 0; }
         i64 in 0..SYMS v = declare_local(name, t);
+        ret 0;
+    }
+    if (value != 0 and ty_form[t] == F_ARENA) {
+        complain(value, "an arena starts empty, and is not given a value");
         ret 0;
     }
     if (value != 0) {
