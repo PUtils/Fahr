@@ -43,6 +43,7 @@
 @V_FCAST (40)       // x as a float, with x in temp, of type t
 @V_ROUND (41)       // round(x, way), with x in temp, of float type t, and the way in number
 @V_FNEG (42)        // -x, for float x in temp, of type t
+@V_AWAIT (43)       // await x at n, with x in of, whose futures are in temp and after
 @V_ERRED (35)       // f(...){err v}: the err made, with v above temp, in the room in node_label of the fallback
 
 // What a place is in
@@ -1208,6 +1209,10 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
         list_call(call, temp);
         ret;
     }
+    if (sym_async[s] != 0) {
+        future_call(call, temp);
+        ret;
+    }
     i64 in 0..DEEP at = temp;
     i64 in 0..MEM word = 1;
     bool jumps = is_last[call];
@@ -1609,6 +1614,8 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
             b = a;
         }
         do_next(V_VALUE, first, 0, t, temp, 0);
+    } else if (is_rule(n, R_UNARY) and sort_of(first) == K_AWAIT) {
+        start_await(n, last_kid(n), temp);
     } else if (is_rule(n, R_UNARY) and sort_of(first) == K_MINUS and ty_form[node_type[n]] == F_FLOAT) {
         do_next(V_FNEG, n, 0, node_type[n], temp, 0);
         do_next(V_VALUE, last_kid(n), 0, node_type[n], temp, 0);
@@ -1921,6 +1928,7 @@ void work() {
         if (what == V_LENGTH) { do_length(n, temp, number == 1); }
         if (what == V_ARGS) { do_args(n, of, temp, number); }
         if (what == V_CALL) { write_call(n, temp); }
+        if (what == V_AWAIT) { code_await(n, of, temp); }
         if (what == V_TELL) { tell_apart(n, of, temp); }
         if (what == V_SMETHOD) { do_str_method(n, t, temp); }
         if (what == V_SJOIN) { str_join(n, temp, number == 1); }

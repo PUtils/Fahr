@@ -13,6 +13,10 @@ bool is_scalar(i64 in 0..TYPES t) { ret ty_form[t] == F_INT or ty_form[t] == F_B
 
 // Whether the proof rules cover all of a function. They are for copies of numbers and bools, and calls between such functions.
 bool can_prove(i64 in 0..SYMS s) {
+    if (sym_async[s] != 0) {
+        leave_out(s, "it is async");
+        ret false;
+    }
     if (sym_round[s]) {
         leave_out(s, "it can lead back to itself");
         ret false;
@@ -54,7 +58,7 @@ bool can_prove(i64 in 0..SYMS s) {
                 ret false;
             }
             if (sym_kind[v] == S_LOCAL and handle_type(sym_type[v])) {
-                leave_out(s, "it uses a channel or a thread");
+                leave_out(s, "it uses a channel, a thread or a future");
                 ret false;
             }
             if (sym_kind[v] == S_LOCAL and not is_scalar(sym_type[v])) {
@@ -64,6 +68,10 @@ bool can_prove(i64 in 0..SYMS s) {
         }
         if (is_rule(k, R_SPAWN)) {
             leave_out(s, "it starts a thread");
+            ret false;
+        }
+        if ((is_rule(k, R_UNARY) or is_rule(k, R_SIMPLE)) and sort_of(node_child[k]) == K_AWAIT) {
+            leave_out(s, "it awaits a future");
             ret false;
         }
         if (is_call(k) and v != 0) {

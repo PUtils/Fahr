@@ -46,6 +46,7 @@
 @F_MAP (13)         // map<K,V>, with V in ty_elem and K in ty_len: five words, a list's three, its table and the log2 of its size
 @F_CHAN (14)        // chan<T>, with T in ty_elem: a word, where the channel is
 @F_THREAD (15)      // thread<T>, with T in ty_elem: a word, where the thread is
+@F_FUTURE (16)      // future<T>, with T in ty_elem: a word, where the future is
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
@@ -325,6 +326,10 @@ global {
     bool in_ensures;
     bool[SYMS] sym_vows;                // the function has ensures or invariants
     bool[SYMS] sym_spawned;             // a function that a thread starts with
+    u8[SYMS] sym_async;                 // 0, or async, wait async or err async in front of a function
+    i64 in 0..SYMS[SYMS] sym_from;      // the async function a future variable comes from
+    i64 in 0..NODES[SYMS] sym_awaited;  // where a future variable is awaited, or 0
+    bool[SYMS] sym_queued;              // an async function that a future is made of
     bool[SYMS] sym_shown;               // it is gone through, so its ensures can be used
     bool trying;                        // what is wrong is not told, as it only says that something is not shown
     bool was_trying;

@@ -23,6 +23,7 @@ strgen.mfahr
 lists.mfahr
 maps.mfahr
 threads.mfahr
+futures.mfahr
 code.mfahr
 modules.mfahr
 main.mfahr
