@@ -1,0 +1,19 @@
+host void print(read str text) = 1;
+
+// for (edit K k, V v in m) changes each value where it is; the keys are copies.
+struct P { panic i64 x; panic i64 y; }
+ngc void bump(edit map<panic i64, panic i64> m) {
+    for (edit panic i64 k, panic i64 v in m) { v = v + k else { ret; }; }
+}
+ngc panic i64 main() {
+    map<panic i64, panic i64> m = { 1: 10, 2: 20 };
+    for (edit panic i64 k, panic i64 v in m) { v = v * 2 else { ret 1; }; }
+    bump(m);
+    map<panic i64, P> ps = 0;
+    P p = 0;
+    ps.set(5, p);
+    for (edit panic i64 k, P q in ps) { q.x = k; q.y = 7; }
+    for (panic i64 k, panic i64 v in m) { print(`${k}:${v} `); }
+    for (panic i64 k, P q in ps) { print(`${q.x},${q.y}\n`); }
+    ret 0;
+}
