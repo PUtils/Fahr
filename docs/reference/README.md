@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 140 |
-| **Pending** | Decided; its page is not yet written | 103 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 142 |
+| **Pending** | Decided; its page is not yet written | 101 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -302,8 +302,8 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `print` | Pending |  |
-| `scan` | Pending |  |
+| [`print`](print.md) | Written | Writes bytes to standard output; built-in host call number `1`, taken by a `read` borrow, returning nothing |
+| [`scan`](scan.md) | Written | Reads bytes from standard input into an `edit` buffer; built-in host call number `2`, returning how many it read |
 | `open` | Pending |  |
 | `read` | Pending |  |
 | `write` | Pending |  |

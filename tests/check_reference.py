@@ -136,7 +136,7 @@ def build_and_run(src, config=None):
         b = subprocess.run([FRC_CLI, "build", path, "-o", out], capture_output=True, env=env, timeout=300)
         if b.returncode != 0:
             return None, (b.stdout + b.stderr).decode(errors="replace").strip()
-        r = subprocess.run([out], capture_output=True, timeout=300)
+        r = subprocess.run([out], stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
         return r.returncode, r.stdout.decode(errors="replace")
 
 
