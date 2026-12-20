@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 86 |
-| **Pending** | Decided; its page is not yet written | 155 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 96 |
+| **Pending** | Decided; its page is not yet written | 145 |
 | | Total | 241 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -94,15 +94,15 @@ A new page is written once its feature is designed.
 | A call's fallback | Pending | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
 | [`break`](break.md) | Written | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
 | [`continue`](continue.md) | Written | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
-| `goto` | Pending | `goto name;` to a label `name:`, forward or backward within one function. A backward `goto` is a loop and must end. Leaving a scope closes and frees as `break` does; jumping into a block is a compile error. Needs its page: [goto](../design.md#goto) |
-| `skip` | Pending |  |
-| `read` | Pending | A borrow never outlives its call: [memory](../design.md#memory) |
-| `edit` | Pending | As `read` |
-| `in`, `..` | Pending |  |
-| `is Undefined` | Pending |  |
-| `Undefined` | Pending |  |
+| [`goto`](goto.md) | Written | `goto name;` to a label `name:`, forward or backward within one function. A backward `goto` is a loop and must end. Leaving a scope closes and frees as `break` does; jumping into a block is a compile error: [goto](../design.md#goto) |
+| [`skip`](skip.md) | Written | After a declaration or assignment, returns `Undefined` from the function if the value is, else goes on: [memory](../design.md#memory) |
+| [`read`](read.md) | Written | A borrow never outlives its call: [memory](../design.md#memory) |
+| [`edit`](edit.md) | Written | A writable borrow, otherwise as `read`: [memory](../design.md#memory) |
+| [`in`, `..`](in.md) | Written | `low..high` is a range; `value in low..high` is a `bool` that learns the range: [number widths](../design.md#number-widths) |
+| [`is Undefined`](is-undefined.md) | Written | The test that proves a value is not `Undefined`: [memory](../design.md#memory) |
+| [`Undefined`](undefined.md) | Written | The reserved value of a signed type or pointer, the value of what has no answer: [memory](../design.md#memory) |
 | [`true`, `false`](true-false.md) | Written |  |
-| `gc`, `ngc` | Pending | Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
+| [`gc`, `ngc`](gc-ngc.md) | Written | Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
 | `const` | Pending | Not in Fahr, and not reserved: [labels](../design.md#names-and-returns) name constants |
 | [`switch`](switch.md) | Written | Chooses by a value that is an integer, a `bool` or a `str`. Cases as `case 0: { ... }` or `case 200 => ...`, a warning if mixed. A bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value: [switch](../design.md#sum-types-match-and-switch) |
 | [`case`](case.md) | Written | One or more values, `case 0, 2, 4:`, or a range, `case 10..19:`: [switch](../design.md#sum-types-match-and-switch) |
@@ -115,7 +115,7 @@ A new page is written once its feature is designed.
 | `throws` | Pending | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`. Needs its page: [errors](../design.md#errors) |
 | `many` | Pending | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
 | [`for (T x in xs)`](for-each.md) | Written | A loop over the elements of an array, or the code points of a `str`; `edit` writes elements in place. Lists and maps still to come: [lists and maps](../design.md#lists-and-maps) |
-| `unbound` | Pending | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`. Needs its page: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
+| [`unbound`](unbound.md) | Written | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
 | `recursive` | Pending | Marks a function that may call itself, where `fahr.config` asks for the mark. Needs its page: [recursion](../design.md#recursion) |
 | `lang nano` | Pending | Inline nanoFahr, as C's `asm volatile`, with what it reads and writes named in front. [Language](../design.md#language) |
 | `lang fahrgpu` | Pending | Named kernels for FahrGPU, started by the program. [Language](../design.md#language) |
@@ -199,7 +199,7 @@ A new page is written once its feature is designed.
 | Sort methods | Pending | `bubble`, `quick`, `merge`, `select`, `insert`, `bucket`, `radix`, `count`, with the keys each takes. Needs its page: [sort](../design.md#sort) |
 | `alloc` | Pending | In a `gc` function it gives collected memory. It can take an arena: [memory](../design.md#memory) |
 | `free` | Pending | Only in `ngc` code. [Memory](../design.md#memory) |
-| `main` | Pending | Like every function, it needs `gc` or `ngc`: [Memory](../design.md#memory) |
+| [`main`](main.md) | Written | Like every function, it needs `gc` or `ngc`; the return type picks the exit code, 0 to 255, and a possibly-`Undefined` result is refused: [Memory](../design.md#memory) |
 
 ## Memory
 
