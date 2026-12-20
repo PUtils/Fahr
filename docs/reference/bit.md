@@ -15,7 +15,7 @@ x#n = v;
 
 A constant `n` past the type's width is a compile error; the wrapping form `x##n` takes `n` round the width instead, and always compiles. A variable index is proved in range, as an array index is.
 
-Setting a bit, `x#n = v`, is more limited for now. It is refused when `x`'s type has a [range](../design.md#overflow-modes), and when there is a call in `x` or in `v`.
+Setting a bit, `x#n = v`, is more limited for now. It is refused when `x`'s type has a [range](../design.md#overflow-modes), and when there is a call in `x` or in `v`. The workaround for a call is a local variable: `i = g(); a[i]#0 = true;` lifts the call out, and the same for the value, `b = h(); a#0 = b;`.
 
 ## Example
 
@@ -98,4 +98,4 @@ In the `fahr` theory, `x#n` is `Bit F t x n` and the wrapping `x##n` is `Bit T t
 
 ## See also
 
-[`with`](with.md), [`<<` shift left](shift-left.md), [`>>` shift right](shift-right.md)
+[`x##n` index wrapped](wrapping-bit.md), [`with`](with.md), [`<<` shift left](shift-left.md), [`>>` shift right](shift-right.md)

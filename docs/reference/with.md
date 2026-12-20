@@ -12,7 +12,7 @@ x with #n = v
 
 Gives a copy of `x` with bit `n` set to the `bool` `v`, leaving `x` itself unchanged. It works with both bit indexes: `x with #n = v`, where a constant `n` past the width is refused, and the wrapping `x with ##n = v`, which always compiles. The value reaches to the end of the expression, so `x with #3 = a | b` sets bit 3 to `a | b`.
 
-`with` on a number that has a [range](../design.md#overflow-modes) is not compiled yet.
+`with` on a number that has a [range](../design.md#overflow-modes) is not compiled yet. This is the same open question as setting a bit of a ranged number with [`x#n = v`](bit.md), and the two are refused together.
 
 ## Example
 
