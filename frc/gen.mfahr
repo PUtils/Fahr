@@ -1200,6 +1200,10 @@ void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
         map_call(call, temp);
         ret;
     }
+    if (sym_kind[s] == S_BUILTIN and handle_type(sym_owner[s])) {
+        handle_call(call, temp);
+        ret;
+    }
     if (sym_kind[s] == S_BUILTIN) {
         list_call(call, temp);
         ret;

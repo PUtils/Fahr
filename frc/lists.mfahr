@@ -20,7 +20,7 @@
 @N_NODE_AT (31)     // the node of list r1 at index r2 in r0, or 0
 @N_EMPTY (32)       // every node of list r1, of r2 bytes, is let go
 
-@HEAP_TABLE (784)   // how much is used, the first node let go of each size, from 8 bytes to 512, and the first table of a map let go of each size
+@HEAP_TABLE (848)   // how much is used, the first node let go of each size, from 8 bytes to 512, the first table of a map or other block let go of each size, and the threads
 @HEAP_SIZE (16777216)
 @NODE_MOST (512)
 

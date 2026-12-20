@@ -933,6 +933,14 @@ void type_call(i64 in 0..NODES n) {
         if (s == 0) { ret; }
     }
     if (s == 0 and size_call(n, name, args)) { ret; }
+    if (s == 0 and name == name_of("join", 0, 4)) {
+        s = join_method(n, f);
+        if (s == 0) { ret; }
+    }
+    if (s == 0 and name == name_of("channel", 0, 7)) {
+        not_yet(n, "channel(n) outside a declaration such as chan<T> c = channel(n)");
+        ret;
+    }
     if (s == 0 and name == name_of("round", 0, 5)) {
         round_call(n);
         ret;

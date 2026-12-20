@@ -340,6 +340,10 @@ void say_type(i64 in 0..TYPES t) {
         say("list<");
         say_plain_type(ty_elem[t]);
         put('>');
+    } else if (ty_form[t] == F_CHAN or ty_form[t] == F_THREAD) {
+        if (ty_form[t] == F_CHAN) { say("chan<"); } else { say("thread<"); }
+        say_plain_type(ty_elem[t]);
+        put('>');
     } else if (ty_form[t] == F_MAP) {
         say("map<");
         say_plain_type(key_type(t));
