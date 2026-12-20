@@ -1417,11 +1417,15 @@ gc response handle(read request r) {
 `fahr.config`, and the host then grants those, or fewer:
 
 ```
+fileerror obstruct;
 access {
-    files "./data" read;
-    files "./out" write;
+    files "./data"  read;
+    files "./out"   write create;
+    files "./cache" read write;
     net "api.example.com:443";
     net listen 8080;
+    limit files 64;
+    limit net 8;
 }
 ```
 
@@ -1434,6 +1438,115 @@ access {
   `response.status()`.
 - **Routes** are a package on top of the one handler.
 - **TLS for the server** comes from the host, as it does for the client, after the first version.
+
+#### Access: rights, limits and disclosure
+
+**Decided 2026-12-20.** The `access` block is one block for both the filesystem and the network. A
+`files` line names a path and the rights granted on it; a `net` line names an address or a port to
+listen on. Everything is default-deny: what the block does not grant is not reachable.
+
+**A `files` line grants a list of rights,** and each is separate. Nothing is implied by anything else:
+
+| Right | What it allows |
+|---|---|
+| `read` | open for reading, read, `stat`, `listDir`, `exists` |
+| `write` | open for writing, appending or truncating, and writing an existing path |
+| `create` | bringing a new path into being: `open … create`/`new`, `writeFile`, `mkdir` |
+| `remove` | `remove` (delete a file, remove an empty directory) |
+
+So `write` does **not** imply `create`: a program that may change existing files but not make new
+ones is granted `write` alone. A path reachable with more than one right lists them, `read write`.
+
+**Grant paths in `access` are absolute or relative to the `fahr.config` directory,** not to where the
+program is run — the same base as `modules` and the `libs` folders — so the files a program is
+allowed do not change with where it is launched. A folder covers everything under it, and there are no
+patterns. A relative path a *running* program opens is resolved against the **working directory**, as
+for any command-line tool, so `open("notes.txt")` and a path from `args()` mean the file where the
+program runs. Either way the host resolves the path to its real location and checks it against the
+granted tree, refusing one that climbs out with `..` or through a symbolic link — so a
+working-directory path still cannot reach anything ungranted, and a grant cannot be escaped.
+
+**`limit` caps how many handles are open at once,** one line for files and one for connections. Each
+is optional; without it the host's own ceiling stands. Past the limit a call gives `tooMany`.
+
+```
+limit files 64;
+limit net 8;
+```
+
+**How much a refusal tells the program is a choice, and the safe one is the default.** A `fileerror`
+statement in `fahr.config` picks it, for file access:
+
+| Mode | A path that is absent | Outside `access`, or the right not granted | Granted, but the system refuses |
+|---|---|---|---|
+| `fileerror obstruct;` (default) | `notFound` | `notFound` | `notFound` |
+| `fileerror reveal;` | `notFound` | `denied` | `denied` |
+| `fileerror both;` | `notFound` | `denied` | `permission` |
+
+Under `obstruct`, the default even when unstated, a program cannot tell a missing path from one it is
+not allowed, so it cannot map what the `access` block holds. `reveal` tells it that a path is blocked,
+but not whether the block is the project's or the system's. `both` tells it which. `exists` gives a
+plain `bool` and follows `obstruct` whatever the mode is, so it is never a way around the setting.
+
+#### Files
+
+**Decided 2026-12-20.** A file is used as a socket is: a typed `file` handle, a `result` from every
+call, closed at the end of its scope. There are whole-file helpers for the common case, and the
+handle for the rest. Text is a `str`; bytes are a `u8[]`. The handle calls mirror the socket calls,
+`read`/`readExact`/`write` beside `recv`/`recvExact`/`send`.
+
+```
+import file;
+
+str  text = readFile("notes.txt")?;            // whole file, as text
+u8[] raw  = readFileBytes("photo.jpg")?;        // whole file, as bytes
+writeFile("out.txt", text)?;                    // create or truncate
+appendFile("log.txt", "started\n")?;
+
+file f = open("log.txt", append)?;              // words, or a mode string like "a"
+f.write("one line\n")?;
+str line = f.readLine()?;
+f.seek(0, start)?;
+u8[512] buf = 0;
+u64 n = f.read(edit buf)?;                       // up to buf; 0 at end of file
+ret ok;                                          // f closes here
+```
+
+| Call | Gives | What it does |
+|---|---|---|
+| `readFile(read str path)` | `result<str, FileError>` | The whole file as text |
+| `readFileBytes(read str path)` | `result<u8[], FileError>` | The whole file as bytes |
+| `writeFile(read str path, read str s)`, `(…, read u8[] b)` | `result<void, FileError>` | Creates or truncates, then writes all |
+| `appendFile(read str path, read str s)`, `(…, read u8[] b)` | `result<void, FileError>` | Creates if absent, then appends |
+| `open(read str path, mode…)` | `result<file, FileError>` | `read`, `write`, `append`, `create`, `truncate`, `new`, or a mode string |
+| `f.read(edit u8[] buf)` | `result<u64, FileError>` | Reads up to `buf`, and gives how many. 0 is the end |
+| `f.readExact(edit u8[] buf)` | `result<void, FileError>` | Fills all of `buf`, or gives `eof` |
+| `f.readLine()` | `result<str, FileError>` | One line, without its newline; `eof` at the end |
+| `f.write(read u8[] b)`, `f.write(read str s)` | `result<void, FileError>` | Writes every byte |
+| `f.flush()` | `result<void, FileError>` | Sends buffered bytes on their way |
+| `f.seek(i64 off, whence w)` | `result<void, FileError>` | Moves the position |
+| `f.tell()` | `result<u64, FileError>` | The position now |
+| `f.close()` | `void` | Closes it early. A second close does nothing |
+| `stat(read str path)` | `result<fileInfo, FileError>` | Size, kind and time |
+| `listDir(read str path)` | `result<list<str>, FileError>` | The names in a directory |
+| `mkdir(read str path)` | `result<void, FileError>` | Makes one directory |
+| `exists(read str path)` | `bool` | Whether it is there and visible. Never throws |
+| `remove(read str path)` | `result<void, FileError>` | Deletes a file or an empty directory |
+
+```
+enum FileError { notFound, denied, permission, exists, isDir, notDir, closed, eof, tooMany, tooLarge, badText, other(i64 code) }
+enum whence { start, cur, end }
+struct fileInfo { u64 size; bool isDir; u64 mtime; }
+```
+
+- **`mtime`** is nanoseconds since the Unix epoch, as the wall clock gives.
+- **A handle is a number the host keeps,** with a generation, so a closed one gives `closed` and
+  never reaches another file. It stays in the thread that opened it.
+- **`rename`, recursive directory removal, permissions and watching come after the first version.**
+- **Under it is one capability, `fs`,** a `hostio` capability with the operation in its argument
+  word, so the machine's proofs of `hostio` cover every file call as they are. Its number is the next
+  free one when the runner gets it. The host does the system calls and checks each path against the
+  grant; it parses nothing structured that it receives.
 
 #### TCP and UDP
 
