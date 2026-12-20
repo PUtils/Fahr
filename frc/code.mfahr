@@ -1112,12 +1112,47 @@ void start_globals() {
     }
 }
 
+// The part index of the entry's trailing list parameter, or 0 if it has none.
+i64 in 0..PARTS entry_list_part(i64 in 0..SYMS s) {
+    i64 in 0..16384 cnt = sym_count[s];
+    if (s == 0 or cnt == 0) { ret 0; }
+    i64 in 0..MEM last = 0;
+    if (cnt >= 1) { last = plus(sym_first[s], cnt - 1); }
+    if (last in 0..PARTS and ty_form[part_type[last]] == F_LIST) { ret last; }
+    ret 0;
+}
+
 i64 in 0..SYMS find_entry(i64 in 0..NODES root) {
     i64 in 0..SYMS s = the_entry();
     if (s != 0) {
         i64 in 0..TYPES t = sym_type[s];
-        if (sym_count[s] != 0) { not_yet(sym_node[s], "a main with parameters"); }
-        if (t != t_void and (ty_form[t] != F_INT or is_wide(t))) { not_yet(sym_node[s], "a main that gives back more than a word"); }
+        for (i64 p = sym_first[s]; p < PARTS; p++) {
+            if (p - sym_first[s] >= sym_count[s]) { break; }
+            i64 in 0..TYPES pt = part_type[p];
+            i64 in 0..TYPES el = ty_elem[pt];
+            bool scalar = is_text(pt) or ty_form[pt] == F_BOOL or ty_form[pt] == F_FLOAT or (ty_form[pt] == F_INT and not is_wide(pt));
+            bool last = p - sym_first[s] == sym_count[s] - 1;
+            bool list_ok = ty_form[pt] == F_LIST and last and (is_text(el) or ty_form[el] == F_BOOL or ty_form[el] == F_FLOAT or (ty_form[el] == F_INT and not is_wide(el)));
+            if (part_pass[p] != P_COPY) {
+                not_yet(sym_node[s], "an entry that lends or borrows a parameter");
+            } else if (scalar) {
+                // read from the command line below
+            } else if (list_ok) {
+                // a trailing list collects the remaining arguments, each read as its element type
+                if (is_text(el)) { raise_inner(ARG_STR_CAP); }
+            } else {
+                not_yet(sym_node[s], "an entry parameter that is not a number, bool, str, or a last list of those");
+            }
+        }
+        if (t != t_void and (ty_form[t] != F_INT or is_wide(t))) {
+            // A result<T, str> gives exit code 0 on ok and prints its message and exits 1 on err; any other value
+            // that prints as text (a float, a str, a bool, a plain enum, or a struct of those) is printed, then exit 0.
+            i64 in 0..SYMS re = enum_of(t);
+            bool as_result = re != 0 and sym_generic[re] == 2 and is_text(held_of(re, 2));
+            if (not as_result and not printable_type(t)) {
+                not_yet(sym_node[s], "a main that gives back more than a word, a result<T, str>, or a value that prints as text");
+            }
+        }
         ret s;
     }
     if (warned(tok_use[node_tok[root]])) { say("there is no main, which is where a program starts, so this one does nothing\n"); }
@@ -1140,8 +1175,1189 @@ void end_undefined(i64 in 0..SYMS main_is) {
     put('\n');
 }
 
+// Store a short message's bytes at [SP, off ...], one byte at a time, for an error the entry prints.
+void emit_text(read u8[] msg, i64 in LOW..HIGH off) {
+    li(1, off);
+    op3("add", 1, 1, SP);
+    for (i64 in 0..257 k = 0; k < 256; k++) {
+        if (k >= msg.len) { break; }
+        li(6, msg[k] as i64);
+        mem("store8", 6, 1, k);
+    }
+}
+
+// Step a cursor register past one argument in the buffer: 8 for the length word, then its bytes padded up to 8.
+void emit_advance(i64 in 0..16 c) {
+    mem("load64", SB, c, 0);
+    li(SA, 7);
+    op3("add", SB, SB, SA);
+    li(SA, 0 - 8);
+    op3("and", SB, SB, SA);
+    li(SA, 8);
+    op3("add", SB, SB, SA);
+    op3("add", c, c, SB);
+}
+
+// Emit a test that the argument the cursor register c points at equals "--" followed by the name nm. On any
+// difference it jumps to miss; otherwise it falls through. SA and SB are used.
+void emit_name_test(i64 in 0..16 c, i64 in 0..NAMES nm, i64 in 0..MEM miss) {
+    i64 in 0..POOL from = name_at[nm];
+    i64 in 0..POOL nl = name_len[nm];
+    mem("load64", SA, c, 0);
+    li(SB, plus(nl, 2));
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, miss);
+    mem("load8", SA, c, 8);
+    li(SB, 45);
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, miss);
+    mem("load8", SA, c, 9);
+    li(SB, 45);
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, miss);
+    for (i64 in 0..1048577 k = 0; k < POOL; k++) {
+        if (k >= nl) { break; }
+        i64 in 0..MEM idx = plus(from, k);
+        if (idx in 0..POOL) {
+            mem("load8", SA, c, plus(10, k));
+            li(SB, pool[idx] as i64);
+            op3("eq", SB, SA, SB);
+            jump_if_not(SB, miss);
+        }
+    }
+}
+
+// Load the constant v into register r, in the generated program, without the constant pool (which the prologue
+// is emitted too late to add to). Values beyond a 32-bit immediate are built up in 16-bit pieces. SA is used, so
+// r must not be SA.
+void emit_li64(i64 in 0..16 r, i64 in LOW..HIGH v) {
+    if (v < 2147483648 and v >= 0 - 2147483648) {
+        li(r, v);
+        ret;
+    }
+    bool neg = v < 0;
+    // LOW cannot be negated at compile time, so its magnitude is built as HIGH - 1 and stepped one further down.
+    bool extra = v == LOW;
+    i64 in 0..HIGH m = 0;
+    if (v >= 0) { m = v; }
+    if (v < 0) {
+        if (v > LOW) { m = 0 - v; } else { m = HIGH - 1; }
+    }
+    i64 in 0..65536 c3 = m / 281474976710656 % 65536;
+    i64 in 0..65536 c2 = m / 4294967296 % 65536;
+    i64 in 0..65536 c1 = m / 65536 % 65536;
+    i64 in 0..65536 c0 = m % 65536;
+    li(r, c3);
+    li(SA, 65536);
+    op3("mul", r, r, SA);
+    li(SA, c2);
+    op3("add", r, r, SA);
+    li(SA, 65536);
+    op3("mul", r, r, SA);
+    li(SA, c1);
+    op3("add", r, r, SA);
+    li(SA, 65536);
+    op3("mul", r, r, SA);
+    li(SA, c0);
+    op3("add", r, r, SA);
+    if (neg) { op3("sub", r, ZR, r); }
+    if (extra) {
+        li(SA, 1);
+        op3("sub", r, r, SA);
+    }
+}
+
+// Emit a test that the argument the cursor register c points at equals the literal lit. On a difference it jumps
+// to miss; otherwise it falls through. SA and SB are used.
+void emit_literal_test(i64 in 0..16 c, read u8[] lit, i64 in 0..MEM miss) {
+    i64 in 0..300 n = 0;
+    for (i64 in 0..300 k = 0; k < 257; k++) {
+        if (k >= lit.len) { break; }
+        if (n < 299) { n = n + 1; }
+    }
+    mem("load64", SA, c, 0);
+    li(SB, n);
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, miss);
+    for (i64 in 0..300 k = 0; k < 257; k++) {
+        if (k >= lit.len) { break; }
+        mem("load8", SA, c, plus(8, k));
+        li(SB, lit[k] as i64);
+        op3("eq", SB, SA, SB);
+        jump_if_not(SB, miss);
+    }
+}
+
+// Parse a signed integer from the str at the cursor (r10 points at [length][bytes]) into r1. A non-number, or
+// one outside the parameter's type, jumps to bad.
+void emit_parse_int(i64 in 0..MEM bad, i64 in 0..TYPES pt) {
+    mem("load64", 2, 10, 0);
+    jump_if_not(2, bad);
+    li(3, 8);
+    op3("add", 3, 10, 3);
+    li(1, 0);
+    li(4, 0);
+    li(5, 0);
+    mem("load8", SA, 3, 0);
+    li(SB, 45);
+    op3("eq", SB, SA, SB);
+    i64 in 0..MEM no_sign = new_label();
+    jump_if_not(SB, no_sign);
+    li(5, 1);
+    li(4, 1);
+    op3("eq", SB, 2, 4);
+    jump_if(SB, bad);
+    put_label(no_sign);
+    i64 in 0..MEM loop = new_label();
+    i64 in 0..MEM done = new_label();
+    put_label(loop);
+    op3("slt", SB, 4, 2);
+    jump_if_not(SB, done);
+    op3("add", SA, 3, 4);
+    mem("load8", SA, SA, 0);
+    li(SB, 48);
+    op3("sub", SA, SA, SB);
+    li(SB, 0);
+    op3("slt", SB, SA, SB);
+    jump_if(SB, bad);
+    li(SB, 9);
+    op3("slt", SB, SB, SA);
+    jump_if(SB, bad);
+    li(SB, 10);
+    op3("mul", 1, 1, SB);
+    op3("add", 1, 1, SA);
+    // The magnitude stays non-negative until the sign is applied; going negative means it overflowed.
+    op3("slt", SB, 1, ZR);
+    jump_if(SB, bad);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    jump(loop);
+    put_label(done);
+    i64 in 0..MEM pos = new_label();
+    jump_if_not(5, pos);
+    op3("sub", 1, ZR, 1);
+    put_label(pos);
+    // The value must fall inside the parameter's type: its explicit range, or else its width.
+    i64 in LOW..HIGH lo = smallest(ty_int[pt]);
+    i64 in LOW..HIGH hi = too_large(ty_int[pt]);
+    if (ty_ranged[pt]) {
+        lo = ty_from[pt];
+        hi = ty_to[pt];
+    }
+    emit_li64(SB, lo);
+    op3("slt", SA, 1, SB);
+    jump_if(SA, bad);
+    emit_li64(SB, hi);
+    op3("slt", SA, 1, SB);
+    jump_if_not(SA, bad);
+}
+
+// Parse a decimal float (sign, digits, optional .fraction, optional e-exponent) from the str at the cursor into
+// r1 as f64 bits (or f32 bits for an f32 parameter). A non-number jumps to bad. Best effort: the digits are
+// accumulated and the exponent applied in f64, so the result is not guaranteed to be the exact round-to-nearest.
+void emit_parse_float(i64 in 0..MEM bad, i64 in 0..TYPES pt) {
+    mem("load64", 5, 10, 0);
+    jump_if_not(5, bad);
+    li(3, 8);
+    op3("add", 2, 10, 3);
+    li(4, 0);
+    li(8, 0);
+    li(1, 0);
+    op2("itof", 1, 1);
+    li(6, 10);
+    op2("itof", 6, 6);
+    mem("load8", SA, 2, 0);
+    li(SB, 45);
+    op3("eq", SB, SA, SB);
+    i64 in 0..MEM ns = new_label();
+    jump_if_not(SB, ns);
+    li(8, 1);
+    li(4, 1);
+    op3("eq", SB, 5, 4);
+    jump_if(SB, bad);
+    put_label(ns);
+    i64 in 0..MEM iloop = new_label();
+    i64 in 0..MEM idone = new_label();
+    put_label(iloop);
+    op3("slt", SB, 4, 5);
+    jump_if_not(SB, idone);
+    op3("add", SA, 2, 4);
+    mem("load8", SA, SA, 0);
+    li(SB, 48);
+    op3("sub", SA, SA, SB);
+    li(SB, 0);
+    op3("slt", SB, SA, SB);
+    jump_if(SB, idone);
+    li(SB, 9);
+    op3("slt", SB, SB, SA);
+    jump_if(SB, idone);
+    op2("itof", 3, SA);
+    op3("fmul", 1, 1, 6);
+    op3("fadd", 1, 1, 3);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    jump(iloop);
+    put_label(idone);
+    // The fraction, if a dot follows.
+    i64 in 0..MEM nofrac = new_label();
+    op3("slt", SB, 4, 5);
+    jump_if_not(SB, nofrac);
+    op3("add", SA, 2, 4);
+    mem("load8", SA, SA, 0);
+    li(SB, 46);
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, nofrac);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    li(9, 1);
+    op2("itof", 9, 9);
+    op3("fdiv", 9, 9, 6);
+    move(7, 9);
+    i64 in 0..MEM floop = new_label();
+    i64 in 0..MEM fdone = new_label();
+    put_label(floop);
+    op3("slt", SB, 4, 5);
+    jump_if_not(SB, fdone);
+    op3("add", SA, 2, 4);
+    mem("load8", SA, SA, 0);
+    li(SB, 48);
+    op3("sub", SA, SA, SB);
+    li(SB, 0);
+    op3("slt", SB, SA, SB);
+    jump_if(SB, fdone);
+    li(SB, 9);
+    op3("slt", SB, SB, SA);
+    jump_if(SB, fdone);
+    op2("itof", 3, SA);
+    op3("fmul", 3, 3, 7);
+    op3("fadd", 1, 1, 3);
+    op3("fmul", 7, 7, 9);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    jump(floop);
+    put_label(fdone);
+    put_label(nofrac);
+    // The exponent, if e or E follows.
+    i64 in 0..MEM noexp = new_label();
+    op3("slt", SB, 4, 5);
+    jump_if_not(SB, noexp);
+    op3("add", SA, 2, 4);
+    mem("load8", SA, SA, 0);
+    li(SB, 101);
+    op3("eq", SB, SA, SB);
+    i64 in 0..MEM is_e = new_label();
+    jump_if(SB, is_e);
+    li(SB, 69);
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, noexp);
+    put_label(is_e);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    li(0, 0);
+    li(9, 0);
+    op3("slt", SB, 4, 5);
+    jump_if_not(SB, bad);
+    op3("add", SA, 2, 4);
+    mem("load8", SA, SA, 0);
+    li(SB, 45);
+    op3("eq", SB, SA, SB);
+    i64 in 0..MEM notminus = new_label();
+    i64 in 0..MEM signdone = new_label();
+    jump_if_not(SB, notminus);
+    li(9, 1);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    jump(signdone);
+    put_label(notminus);
+    li(SB, 43);
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, signdone);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    put_label(signdone);
+    op3("slt", SB, 4, 5);
+    jump_if_not(SB, bad);
+    i64 in 0..MEM edig = new_label();
+    i64 in 0..MEM edone = new_label();
+    put_label(edig);
+    op3("slt", SB, 4, 5);
+    jump_if_not(SB, edone);
+    op3("add", SA, 2, 4);
+    mem("load8", SA, SA, 0);
+    li(SB, 48);
+    op3("sub", SA, SA, SB);
+    li(SB, 0);
+    op3("slt", SB, SA, SB);
+    jump_if(SB, bad);
+    li(SB, 9);
+    op3("slt", SB, SB, SA);
+    jump_if(SB, bad);
+    li(SB, 10);
+    op3("mul", 0, 0, SB);
+    op3("add", 0, 0, SA);
+    li(SB, 1);
+    op3("add", 4, 4, SB);
+    jump(edig);
+    put_label(edone);
+    move(SA, 0);
+    i64 in 0..MEM xloop = new_label();
+    i64 in 0..MEM xdone = new_label();
+    put_label(xloop);
+    jump_if_not(SA, xdone);
+    i64 in 0..MEM isdiv = new_label();
+    i64 in 0..MEM after = new_label();
+    jump_if(9, isdiv);
+    op3("fmul", 1, 1, 6);
+    jump(after);
+    put_label(isdiv);
+    op3("fdiv", 1, 1, 6);
+    put_label(after);
+    li(SB, 1);
+    op3("sub", SA, SA, SB);
+    jump(xloop);
+    put_label(xdone);
+    put_label(noexp);
+    // All of the text must have been a number.
+    op3("eq", SB, 4, 5);
+    jump_if_not(SB, bad);
+    i64 in 0..MEM nonneg = new_label();
+    jump_if_not(8, nonneg);
+    li(3, 0);
+    op2("itof", 3, 3);
+    op3("fsub", 1, 3, 1);
+    put_label(nonneg);
+    if (ty_int[pt] == 2) { op2("ftos", 1, 1); }
+}
+
+// Store one argument into the parameter slot for word, given its str value's address in r10. A str is the address
+// itself; a bool reads "true"/"false"; a number is parsed and range-checked. An ill-typed value jumps to bad.
+// Parse a scalar argument (a bool, a float or an integer) from the str at the cursor (r10) into r1. A bad value jumps to bad.
+void emit_parse_scalar(i64 in 0..TYPES pt, i64 in 0..MEM bad) {
+    if (ty_form[pt] == F_BOOL) {
+        mem("load64", 2, 10, 0);
+        jump_if_not(2, bad);
+        li(3, 8);
+        op3("add", 3, 10, 3);
+        mem("load8", SA, 3, 0);
+        li(SB, 116);
+        op3("eq", SB, SA, SB);
+        i64 in 0..MEM is_true = new_label();
+        i64 in 0..MEM done_bool = new_label();
+        jump_if(SB, is_true);
+        li(SB, 102);
+        op3("eq", SB, SA, SB);
+        jump_if_not(SB, bad);
+        li(1, 0);
+        jump(done_bool);
+        put_label(is_true);
+        li(1, 1);
+        put_label(done_bool);
+    } else if (ty_form[pt] == F_FLOAT) {
+        emit_parse_float(bad, pt);
+    } else {
+        emit_parse_int(bad, pt);
+    }
+}
+
+// Store one argument into the parameter slot for word, given its str value's address in r10. A str is the address
+// itself; a scalar is parsed into a word.
+void emit_store_param(i64 in 0..TYPES pt, i64 in 0..MEM word, i64 in 0..MEM bad) {
+    if (is_text(pt)) {
+        mem("store64", 10, SP, 0 - word * 8);
+    } else {
+        emit_parse_scalar(pt, bad);
+        mem("store64", 1, SP, 0 - word * 8);
+    }
+}
+
+// Zero a list's three-word header (first node, last node, count) at hdr_at. Uses r1.
+void emit_zero_header(i64 in 0..MEM hdr_at) {
+    emit_li64(1, hdr_at);
+    mem("store64", ZR, 1, 0);
+    mem("store64", ZR, 1, 8);
+    mem("store64", ZR, 1, 16);
+}
+
+// Push the argument at the cursor (r10) onto the list whose three-word header is at hdr_at. A str is copied inline
+// (an argument longer than the slot stops the program); a scalar is parsed into the node. Clobbers r0..r7, SA, SB.
+void emit_push_element(i64 in 0..TYPES t, i64 in 0..MEM hdr_at, i64 in 0..MEM bad, i64 in 0..NODES at) {
+    i64 in 0..TYPES e = ty_elem[t];
+    i64 in 0..MEM nb = node_bytes(t, at);
+    if (is_text(e)) {
+        mem("load64", SB, 10, 0);
+        emit_li64(SA, inner_cap);
+        op3("slt", SA, SA, SB);
+        jump_if(SA, bad);
+        li(2, nb);
+        call_routine(N_ALLOC);
+        move(7, 0);
+        li(4, 16);
+        op3("add", 1, 7, 4);
+        move(2, 10);
+        copy_str();
+        emit_li64(1, hdr_at);
+        move(0, 7);
+        move(3, ZR);
+        call_routine(N_LINK);
+    } else {
+        emit_parse_scalar(e, bad);
+        move(6, 1);
+        li(2, nb);
+        call_routine(N_ALLOC);
+        move(7, 0);
+        mem("store64", 6, 7, 16);
+        emit_li64(1, hdr_at);
+        move(0, 7);
+        move(3, ZR);
+        call_routine(N_LINK);
+    }
+}
+
+// Fill the entry's parameters by name: each --name picks a parameter, and a bool named with no value is true.
+// Unknown names, a missing value, or a missing non-bool parameter stop the program.
+void write_entry_by_name(i64 in 0..SYMS s, i64 in 0..MEM bad, i64 in 0..MEM base) {
+    i64 in 0..MEM slot = base;
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        i64 in 0..TYPES pt = part_type[p];
+        if (ty_form[pt] == F_LIST) {
+            // Collect every --name value into the list; its header's address goes in the parameter slot.
+            emit_li64(SA, listhdr_at);
+            mem("store64", SA, SP, 0 - slot * 8);
+            emit_zero_header(listhdr_at);
+            li(9, plus(args_at, 8));
+            mem("load64", 8, ZR, args_at);
+            i64 in 0..MEM gather = new_label();
+            i64 in 0..MEM gather_done = new_label();
+            put_label(gather);
+            jump_if_not(8, gather_done);
+            i64 in 0..MEM miss2 = new_label();
+            emit_name_test(9, part_name[p], miss2);
+            li(SB, 1);
+            op3("eq", SB, 8, SB);
+            jump_if(SB, bad);
+            move(10, 9);
+            emit_advance(10);
+            emit_push_element(pt, listhdr_at, bad, sym_node[s]);
+            emit_advance(9);
+            emit_advance(9);
+            li(SB, 2);
+            op3("sub", 8, 8, SB);
+            jump(gather);
+            put_label(miss2);
+            emit_advance(9);
+            li(SB, 1);
+            op3("sub", 8, 8, SB);
+            jump(gather);
+            put_label(gather_done);
+            slot = plus(slot, 1);
+        } else {
+        // Scan the arguments for this parameter's --name. r9 the cursor, r7 how many are left, r6 whether found,
+        // r8 the matched name's cursor, r5 how many were left at the match (to tell if it has a following value).
+        li(9, plus(args_at, 8));
+        mem("load64", 7, ZR, args_at);
+        li(6, 0);
+        i64 in 0..MEM look = new_label();
+        i64 in 0..MEM look_done = new_label();
+        put_label(look);
+        jump_if_not(7, look_done);
+        i64 in 0..MEM no_match = new_label();
+        emit_name_test(9, part_name[p], no_match);
+        li(6, 1);
+        move(8, 9);
+        move(5, 7);
+        jump(look_done);
+        put_label(no_match);
+        emit_advance(9);
+        li(SB, 1);
+        op3("sub", 7, 7, SB);
+        jump(look);
+        put_label(look_done);
+        if (ty_form[pt] == F_BOOL) {
+            // Present is true; a following "true" or "false" sets it explicitly; absent is false.
+            i64 in 0..MEM set_false = new_label();
+            i64 in 0..MEM set_done = new_label();
+            i64 in 0..MEM no_next = new_label();
+            i64 in 0..MEM try_false = new_label();
+            i64 in 0..MEM not_literal = new_label();
+            jump_if_not(6, set_false);
+            li(1, 1);
+            li(SB, 1);
+            op3("slt", SB, SB, 5);
+            jump_if_not(SB, no_next);
+            move(10, 8);
+            emit_advance(10);
+            emit_literal_test(10, "true", try_false);
+            li(1, 1);
+            jump(set_done);
+            put_label(try_false);
+            emit_literal_test(10, "false", not_literal);
+            li(1, 0);
+            jump(set_done);
+            put_label(not_literal);
+            put_label(no_next);
+            li(1, 1);
+            jump(set_done);
+            put_label(set_false);
+            li(1, 0);
+            put_label(set_done);
+            mem("store64", 1, SP, 0 - slot * 8);
+        } else {
+            jump_if_not(6, bad);
+            li(SB, 1);
+            op3("eq", SB, 5, SB);
+            jump_if(SB, bad);
+            move(10, 8);
+            emit_advance(10);
+            emit_store_param(pt, slot, bad);
+        }
+        slot = plus(slot, 1);
+        }
+    }
+    // Every argument must be a known --name or the value that follows one: anything else stops the program.
+    li(9, plus(args_at, 8));
+    mem("load64", 7, ZR, args_at);
+    i64 in 0..MEM walk = new_label();
+    i64 in 0..MEM walk_done = new_label();
+    put_label(walk);
+    jump_if_not(7, walk_done);
+    li(6, 0);
+    li(4, 0);
+    li(3, 0);
+    i64 in 0..MEM hit = new_label();
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        i64 in 0..MEM nope = new_label();
+        emit_name_test(9, part_name[p], nope);
+        li(6, 1);
+        if (ty_form[part_type[p]] == F_BOOL) { li(3, 1); } else { li(4, 1); }
+        jump(hit);
+        put_label(nope);
+    }
+    put_label(hit);
+    jump_if_not(6, bad);
+    emit_advance(9);
+    li(SB, 1);
+    op3("sub", 7, 7, SB);
+    i64 in 0..MEM no_val = new_label();
+    // A non-bool name takes the next argument as its value; a bool takes one only if it is "true" or "false".
+    i64 in 0..MEM bool_flag = new_label();
+    jump_if(3, bool_flag);
+    jump_if_not(4, no_val);
+    jump_if_not(7, bad);
+    emit_advance(9);
+    li(SB, 1);
+    op3("sub", 7, 7, SB);
+    jump(no_val);
+    put_label(bool_flag);
+    jump_if_not(7, no_val);
+    i64 in 0..MEM take_bf = new_label();
+    i64 in 0..MEM try_bf = new_label();
+    emit_literal_test(9, "true", try_bf);
+    jump(take_bf);
+    put_label(try_bf);
+    emit_literal_test(9, "false", no_val);
+    put_label(take_bf);
+    emit_advance(9);
+    li(SB, 1);
+    op3("sub", 7, 7, SB);
+    put_label(no_val);
+    jump(walk);
+    put_label(walk_done);
+}
+
+// Read the command line (capability 9) into the buffer before the entry runs. A first call with no room reports
+// the total length in r0; a line longer than the buffer stops the run with code 2. Each argument is a str value.
+void fill_args_buffer() {
+    i64 in 0..MEM over = new_label();
+    i64 in 0..MEM done = new_label();
+    li(1, 0);
+    li(2, 0);
+    li(3, args_at);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 9\n");
+    li(1, ARGS_ROOM);
+    op3("slt", SB, 1, 0);
+    jump_if(SB, over);
+    move(4, 0);
+    li(3, args_at);
+    li(1, 0);
+    li(2, 0);
+    li(5, 0);
+    say("    hostio 9\n");
+    jump(done);
+    put_label(over);
+    li(0, 2);
+    say("    halt r0\n");
+    put_label(done);
+}
+
+// Fill the entry's parameters from the already-filled command-line buffer before it runs. A missing, extra or
+// ill-typed argument prints a short message and stops with code 2. Each argument in the buffer is a str value.
+void write_entry_args(i64 in 0..SYMS s) {
+    if (sym_count[s] == 0) { ret; }
+    // A result-giving entry is passed the address of its result first, so its parameters start one word further down.
+    i64 in 0..MEM base = 1;
+    if (is_big(sym_type[s])) { base = 2; }
+    i64 in 0..MEM bad = new_label();
+    i64 in 0..MEM ok = new_label();
+    // Arguments are read by name when the first one begins with --, and by position otherwise.
+    i64 in 0..MEM by_name = new_label();
+    i64 in 0..MEM by_position = new_label();
+    mem("load64", SB, ZR, args_at);
+    jump_if_not(SB, by_position);
+    li(10, plus(args_at, 8));
+    mem("load64", SA, 10, 0);
+    li(SB, 2);
+    op3("slt", SB, SA, SB);
+    jump_if(SB, by_position);
+    mem("load8", SA, 10, 8);
+    li(SB, 45);
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, by_position);
+    mem("load8", SA, 10, 9);
+    li(SB, 45);
+    op3("eq", SB, SA, SB);
+    jump_if_not(SB, by_position);
+    jump(by_name);
+    put_label(by_position);
+    // A trailing list takes the arguments past the fixed parameters, so only the fixed ones need an exact count.
+    i64 in 0..PARTS lp = entry_list_part(s);
+    i64 in 0..16384 cnt = sym_count[s];
+    i64 in 0..MEM fixed = cnt;
+    if (lp != 0) {
+        if (cnt >= 1) { fixed = cnt - 1; }
+    }
+    mem("load64", SB, ZR, args_at);
+    if (lp != 0) {
+        li(SA, fixed);
+        op3("slt", SA, SB, SA);
+        jump_if(SA, bad);
+    } else {
+        li(1, sym_count[s]);
+        op3("eq", SB, SB, 1);
+        jump_if_not(SB, bad);
+    }
+    li(10, plus(args_at, 8));
+    i64 in 0..MEM word = base;
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= fixed) { break; }
+        emit_store_param(part_type[p], word, bad);
+        emit_advance(10);
+        word = plus(word, 1);
+    }
+    if (lp != 0) {
+        // The list header's address goes in its parameter slot; then the remaining arguments become its nodes.
+        emit_li64(SA, listhdr_at);
+        mem("store64", SA, SP, 0 - word * 8);
+        emit_zero_header(listhdr_at);
+        mem("load64", 9, ZR, args_at);
+        li(SA, fixed);
+        op3("sub", 9, 9, SA);
+        i64 in 0..MEM more = new_label();
+        i64 in 0..MEM no_more = new_label();
+        put_label(more);
+        jump_if_not(9, no_more);
+        emit_push_element(part_type[lp], listhdr_at, bad, sym_node[s]);
+        emit_advance(10);
+        li(SA, 1);
+        op3("sub", 9, 9, SA);
+        jump(more);
+        put_label(no_more);
+    }
+    jump(ok);
+    put_label(by_name);
+    write_entry_by_name(s, bad, base);
+    jump(ok);
+    put_label(bad);
+    emit_text("bad arguments\n", 0 - 64);
+    li(1, 0 - 64);
+    op3("add", 1, 1, SP);
+    li(2, 14);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+    li(0, 2);
+    say("    halt r0\n");
+    put_label(ok);
+}
+
+// ---- printing an entry's result as text ----
+// When the entry gives back a value that is not a word exit code, a void, or a result<T, str>, the program prints
+// it and exits 0. The printer runs in the prologue, after the entry returns, with no temp stack: it builds each
+// piece of text in the scratch buffer at print_at and writes it with hostio 1, using r0-r5, SA and SB freely.
+// Every address it reads is known as the program is compiled, so it keeps nothing live in a register between pieces.
+
+// Whether format_value_at can print a value of type t: a str, a bool, a float, a non-wide integer, a plain enum,
+// or a struct whose every field is itself printable. Not an array, a list, a map, a wide integer, or an enum with a payload.
+bool printable_type(i64 in 0..TYPES t0) {
+    for (i64 i = 0; i < TYPES; i++) { chk_seen[i] = false; }
+    i64 in 0..NODES top = 1;
+    chk_stack[0] = t0;
+    for (i64 guard = 0; guard < NODES; guard++) {
+        if (top < 1) { break; }
+        i64 in 0..NODES lvl = top - 1;
+        if (lvl >= TYPES) { break; }
+        top = lvl;
+        i64 in 0..TYPES t = chk_stack[lvl];
+        if (chk_seen[t]) { continue; }
+        chk_seen[t] = true;
+        if (is_text(t) or t == t_bool or ty_form[t] == F_FLOAT) { continue; }
+        if (ty_form[t] == F_INT and not is_wide(t)) { continue; }
+        i64 in 0..SYMS e = enum_of(t);
+        if (e != 0) {
+            if (not plain_enum(e)) { ret false; }
+            continue;
+        }
+        if (ty_form[t] != F_STRUCT) { ret false; }
+        i64 in 0..SYMS s = ty_struct[t];
+        for (i64 p = sym_first[s]; p < PARTS; p++) {
+            if (p - sym_first[s] >= sym_count[s]) { break; }
+            i64 in 0..TYPES ft = part_type[p];
+            if (not chk_seen[ft] and top < TYPES) {
+                chk_stack[top] = ft;
+                top = top + 1;
+            }
+        }
+    }
+    ret true;
+}
+
+// Whether the entry's result is printed as text, rather than used as a word exit code (a non-wide integer),
+// returned as nothing (void), or read as a result<T, str>.
+bool entry_prints(i64 in 0..TYPES t) {
+    if (t == t_void) { ret false; }
+    i64 in 0..SYMS re = enum_of(t);
+    if (re != 0 and sym_generic[re] == 2 and is_text(held_of(re, 2))) { ret false; }
+    if (ty_form[t] == F_INT and not is_wide(t)) { ret false; }
+    ret printable_type(t);
+}
+
+// Write the compile-time bytes msg to the scratch buffer and print them.
+void emit_say_cstr(read u8[] msg) {
+    emit_li64(1, print_at);
+    i64 in 0..300 n = 0;
+    for (i64 in 0..300 k = 0; k < 256; k++) {
+        if (k >= msg.len) { break; }
+        li(6, msg[k] as i64);
+        mem("store8", 6, 1, k);
+        if (n < 299) { n = n + 1; }
+    }
+    emit_li64(1, print_at);
+    li(2, n);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+}
+
+// Write the name nm (a struct type's, a field's, or an enum case's) to the scratch buffer and print it.
+void emit_say_name(i64 in 0..NAMES nm) {
+    i64 in 0..POOL from = name_at[nm];
+    i64 in 0..POOL nl = name_len[nm];
+    emit_li64(1, print_at);
+    for (i64 in 0..1048577 k = 0; k < POOL; k++) {
+        if (k >= nl) { break; }
+        i64 in 0..MEM idx = plus(from, k);
+        if (idx in 0..POOL) {
+            li(6, pool[idx] as i64);
+            mem("store8", 6, 1, k);
+        }
+    }
+    emit_li64(1, print_at);
+    li(2, nl);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+}
+
+// Print the signed or unsigned integer in vin. The magnitude's digits are built from the right of the scratch
+// buffer, most-significant last, then written in one go.
+void emit_print_i64(i64 in 0..16 vin, bool signd) {
+    move(10, vin);
+    if (signd) {
+        i64 in 0..MEM pos = new_label();
+        op3("slt", SA, 10, ZR);
+        jump_if_not(SA, pos);
+        emit_li64(1, print_at);
+        li(2, 45);
+        mem("store8", 2, 1, 0);
+        emit_li64(1, print_at);
+        li(2, 1);
+        li(3, 0);
+        li(4, 0);
+        li(5, 0);
+        say("    hostio 1\n");
+        op3("sub", 10, ZR, 10);
+        put_label(pos);
+    }
+    emit_li64(9, print_at);
+    li(8, PRINT_ROOM - 1);
+    li(7, 10);
+    i64 in 0..MEM loop = new_label();
+    put_label(loop);
+    op3("remu", 3, 10, 7);
+    op3("divu", 10, 10, 7);
+    li(SA, 48);
+    op3("add", 3, 3, SA);
+    op3("add", SA, 9, 8);
+    mem("store8", 3, SA, 0);
+    li(SA, 1);
+    op3("sub", 8, 8, SA);
+    jump_if(10, loop);
+    li(SA, 1);
+    op3("add", 8, 8, SA);
+    op3("add", 1, 9, 8);
+    li(SA, PRINT_ROOM);
+    op3("sub", 2, SA, 8);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+}
+
+// Print the bool in vin as "true" or "false".
+void emit_print_bool(i64 in 0..16 vin) {
+    move(10, vin);
+    i64 in 0..MEM f = new_label();
+    i64 in 0..MEM e = new_label();
+    jump_if_not(10, f);
+    emit_say_cstr("true");
+    jump(e);
+    put_label(f);
+    emit_say_cstr("false");
+    put_label(e);
+}
+
+// Print the str value (length then bytes) kept at the compile-time address addr.
+void emit_print_str_abs(i64 in 0..MEM addr) {
+    emit_li64(1, addr);
+    mem("load64", 2, 1, 0);
+    li(SA, 8);
+    op3("add", 1, 1, SA);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+}
+
+// Print the f64 whose bits are in vin as a plain decimal with no exponent: a sign if it is below zero, the whole
+// part, a point, and the fraction rounded to about fifteen significant digits with trailing zeros trimmed (but
+// always one digit after the point). Zero is "0.0"; a non-number is "nan"; an infinity is "inf" or "-inf".
+// Best effort: a very large magnitude, past what an i64 whole part holds, is not promised to be exact.
+void emit_print_f64(i64 in 0..16 vin) {
+    i64 in 0..MEM ip_at = plus(print_at, 256);
+    i64 in 0..MEM fp_at = plus(print_at, 264);
+    i64 in 0..MEM pow_at = plus(print_at, 272);
+    i64 in 0..MEM fd_at = plus(print_at, 280);
+    move(10, vin);
+    // magnitude bits: clear the sign bit by shifting out the top bit and back
+    li(SA, 1);
+    op3("shl", 9, 10, SA);
+    op3("shr", 9, 9, SA);
+    i64 in 0..MEM zero = new_label();
+    i64 in 0..MEM naninf = new_label();
+    i64 in 0..MEM finite = new_label();
+    i64 in 0..MEM done = new_label();
+    jump_if_not(9, zero);
+    li(SA, 52);
+    op3("shr", 8, 9, SA);
+    emit_li64(SA, 2047);
+    op3("eq", 8, 8, SA);
+    jump_if(8, naninf);
+    jump(finite);
+    put_label(zero);
+    emit_say_cstr("0.0");
+    jump(done);
+    put_label(naninf);
+    i64 in 0..MEM isnan = new_label();
+    i64 in 0..MEM ni_done = new_label();
+    emit_li64(SA, 4503599627370495);
+    op3("and", 8, 9, SA);
+    jump_if(8, isnan);
+    op3("slt", SA, 10, ZR);
+    i64 in 0..MEM inf_pos = new_label();
+    jump_if_not(SA, inf_pos);
+    emit_say_cstr("-");
+    put_label(inf_pos);
+    emit_say_cstr("inf");
+    jump(ni_done);
+    put_label(isnan);
+    emit_say_cstr("nan");
+    put_label(ni_done);
+    jump(done);
+    put_label(finite);
+    op3("slt", SA, 10, ZR);
+    i64 in 0..MEM nonneg = new_label();
+    jump_if_not(SA, nonneg);
+    emit_say_cstr("-");
+    put_label(nonneg);
+    // whole part ip = trunc(mag); fraction = mag - ip
+    op2("ftoi", SB, 9);
+    mem("store64", SB, ZR, ip_at);
+    op2("itof", SA, SB);
+    op3("fsub", 9, 9, SA);
+    mem("store64", 9, ZR, fp_at);
+    // fd = 15 - (digits of ip), held in 1..15
+    mem("load64", 1, ZR, ip_at);
+    li(7, 10);
+    li(3, 0);
+    i64 in 0..MEM dl = new_label();
+    i64 in 0..MEM dd = new_label();
+    put_label(dl);
+    jump_if_not(1, dd);
+    op3("divu", 1, 1, 7);
+    li(SA, 1);
+    op3("add", 3, 3, SA);
+    jump(dl);
+    put_label(dd);
+    li(SA, 15);
+    op3("sub", 4, SA, 3);
+    li(SA, 1);
+    op3("slt", SB, 4, SA);
+    i64 in 0..MEM lo_ok = new_label();
+    jump_if_not(SB, lo_ok);
+    li(4, 1);
+    put_label(lo_ok);
+    li(SA, 15);
+    op3("slt", SB, SA, 4);
+    i64 in 0..MEM hi_ok = new_label();
+    jump_if_not(SB, hi_ok);
+    li(4, 15);
+    put_label(hi_ok);
+    mem("store64", 4, ZR, fd_at);
+    // pow = 10^fd
+    li(1, 1);
+    li(7, 10);
+    li(3, 0);
+    i64 in 0..MEM pl = new_label();
+    i64 in 0..MEM pd = new_label();
+    put_label(pl);
+    op3("slt", SB, 3, 4);
+    jump_if_not(SB, pd);
+    op3("mul", 1, 1, 7);
+    li(SA, 1);
+    op3("add", 3, 3, SA);
+    jump(pl);
+    put_label(pd);
+    mem("store64", 1, ZR, pow_at);
+    // fpart = round(frac * pow)
+    mem("load64", 9, ZR, fp_at);
+    op2("itof", SA, 1);
+    op3("fmul", 9, 9, SA);
+    li(SA, 1);
+    op2("itof", SA, SA);
+    li(SB, 2);
+    op2("itof", SB, SB);
+    op3("fdiv", SA, SA, SB);
+    op3("fadd", 9, 9, SA);
+    op2("ftoi", 5, 9);
+    // carry into the whole part when the fraction rounds up to pow
+    mem("load64", 1, ZR, pow_at);
+    op3("slt", SB, 5, 1);
+    i64 in 0..MEM nocarry = new_label();
+    jump_if(SB, nocarry);
+    mem("load64", SA, ZR, ip_at);
+    li(SB, 1);
+    op3("add", SA, SA, SB);
+    mem("store64", SA, ZR, ip_at);
+    li(5, 0);
+    put_label(nocarry);
+    mem("store64", 5, ZR, fp_at);
+    // the whole part, the point, then the fraction
+    mem("load64", 2, ZR, ip_at);
+    emit_print_i64(2, false);
+    emit_say_cstr(".");
+    // the fraction's digits, most-significant first, with leading zeros
+    mem("load64", 4, ZR, fd_at);
+    mem("load64", 5, ZR, fp_at);
+    mem("load64", 1, ZR, pow_at);
+    li(SA, 10);
+    op3("divu", 6, 1, SA);
+    emit_li64(7, print_at);
+    li(8, 0);
+    i64 in 0..MEM fl = new_label();
+    i64 in 0..MEM fdone = new_label();
+    put_label(fl);
+    op3("slt", SB, 8, 4);
+    jump_if_not(SB, fdone);
+    op3("divu", 3, 5, 6);
+    op3("remu", 5, 5, 6);
+    li(SA, 10);
+    op3("divu", 6, 6, SA);
+    li(SA, 48);
+    op3("add", 3, 3, SA);
+    op3("add", SA, 7, 8);
+    mem("store8", 3, SA, 0);
+    li(SA, 1);
+    op3("add", 8, 8, SA);
+    jump(fl);
+    put_label(fdone);
+    // trim trailing zeros, keeping at least one digit
+    mem("load64", 4, ZR, fd_at);
+    i64 in 0..MEM tl = new_label();
+    i64 in 0..MEM tdone = new_label();
+    put_label(tl);
+    li(SA, 1);
+    op3("slt", SB, SA, 4);
+    jump_if_not(SB, tdone);
+    emit_li64(7, print_at);
+    li(SA, 1);
+    op3("sub", SB, 4, SA);
+    op3("add", SB, 7, SB);
+    mem("load8", 3, SB, 0);
+    li(SA, 48);
+    op3("eq", SA, 3, SA);
+    jump_if_not(SA, tdone);
+    li(SA, 1);
+    op3("sub", 4, 4, SA);
+    jump(tl);
+    put_label(tdone);
+    emit_li64(1, print_at);
+    move(2, 4);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+    put_label(done);
+}
+
+// Print a value with no fields of its own: a str, a plain enum's case name, a float, a bool, or a non-wide integer.
+void emit_leaf(i64 in 0..TYPES t, i64 in 0..MEM addr) {
+    if (is_text(t)) {
+        emit_print_str_abs(addr);
+        ret;
+    }
+    i64 in 0..SYMS e = enum_of(t);
+    if (e != 0) {
+        emit_li64(1, addr);
+        load(sym_tag_type[e], 2, 1, 0);
+        i64 in 0..MEM end = new_label();
+        for (i64 c = e + 1; c < SYMS; c++) {
+            if (c > syms or sym_enum[c] != e) { break; }
+            i64 in 0..MEM other = new_label();
+            li(3, sym_tag[c]);
+            op3("eq", 3, 2, 3);
+            jump_if_not(3, other);
+            emit_say_name(sym_name[c]);
+            jump(end);
+            put_label(other);
+        }
+        put_label(end);
+        ret;
+    }
+    if (ty_form[t] == F_FLOAT) {
+        emit_li64(1, addr);
+        mem("load64", 2, 1, 0);
+        emit_print_f64(2);
+        ret;
+    }
+    if (t == t_bool) {
+        emit_li64(1, addr);
+        mem("load8", 2, 1, 0);
+        emit_print_bool(2);
+        ret;
+    }
+    emit_li64(1, addr);
+    load(t, 2, 1, 0);
+    emit_print_i64(2, signed_int(ty_int[t]));
+}
+
+// Print the value of type t0 kept at the compile-time address addr0: a leaf directly, a struct as
+// Name{field: value, ...}. A struct's fields sit at fixed offsets, so the printer walks the value level by level
+// with an explicit stack of open structs, rather than calling itself.
+void format_value_at(i64 in 0..TYPES t0, i64 in 0..MEM addr0) {
+    i64 in 0..NODES top = 1;
+    fmt_type[0] = t0;
+    fmt_addr[0] = addr0;
+    fmt_idx[0] = 0;
+    for (i64 guard = 0; guard < NODES; guard++) {
+        if (top < 1) { break; }
+        i64 in 0..NODES lvl = top - 1;
+        if (lvl >= TYPES) { break; }
+        i64 in 0..TYPES t = fmt_type[lvl];
+        i64 in 0..MEM addr = fmt_addr[lvl];
+        i64 in 0..LONG idx = fmt_idx[lvl];
+        if (ty_form[t] != F_STRUCT or enum_of(t) != 0) {
+            emit_leaf(t, addr);
+            top = lvl;
+            continue;
+        }
+        i64 in 0..SYMS s = ty_struct[t];
+        if (idx == 0) {
+            emit_say_name(sym_name[s]);
+            emit_say_cstr("{");
+            fmt_idx[lvl] = 1;
+            continue;
+        }
+        if (idx < 1) { top = lvl; continue; }
+        i64 in 0..LONG fi = idx - 1;
+        if (fi >= sym_count[s]) {
+            emit_say_cstr("}");
+            top = lvl;
+            continue;
+        }
+        i64 in 0..LONG p = plus(sym_first[s], fi);
+        if (idx < LONG - 1) { fmt_idx[lvl] = idx + 1; }
+        if (p in 0..PARTS and top < TYPES) {
+            if (fi > 0) { emit_say_cstr(", "); }
+            emit_say_name(part_name[p]);
+            emit_say_cstr(": ");
+            fmt_type[top] = part_type[p];
+            fmt_addr[top] = plus(addr, part_at[p]);
+            fmt_idx[top] = 0;
+            top = top + 1;
+        }
+    }
+}
+
+// After the entry returns a value that prints as text, print it and set the exit code to 0. A big value (a str,
+// a struct or an enum) is at result_at; a bare f64 or bool is in r0.
+void write_entry_print(i64 in 0..SYMS s) {
+    i64 in 0..TYPES t = sym_type[s];
+    if (is_big(t)) {
+        format_value_at(t, result_at);
+    } else if (ty_form[t] == F_FLOAT) {
+        emit_print_f64(0);
+    } else if (t == t_bool) {
+        emit_print_bool(0);
+    }
+    li(0, 0);
+}
+
+// After a result-giving entry returns, read its result at result_at: ok sets exit code 0, err prints its str and
+// sets exit code 1. The exit code is left in r0 for the halt that follows.
+void write_entry_result(i64 in 0..SYMS s) {
+    i64 in 0..SYMS e = enum_of(sym_type[s]);
+    i64 in 0..MEM is_err = new_label();
+    i64 in 0..MEM done = new_label();
+    emit_li64(5, result_at);
+    load(sym_tag_type[e], SB, 5, 0);
+    jump_if(SB, is_err);
+    li(0, 0);
+    jump(done);
+    put_label(is_err);
+    // The err holds a str, kept inline at the payload as [length][bytes]: print it, then exit with code 1.
+    li(SB, sym_payload[e]);
+    op3("add", 1, 5, SB);
+    mem("load64", 2, 1, 0);
+    li(3, 8);
+    op3("add", 1, 1, 3);
+    li(3, 0);
+    li(4, 0);
+    li(5, 0);
+    say("    hostio 1\n");
+    li(0, 1);
+    put_label(done);
+}
+
 void write_program(i64 in 0..NODES root) {
     i64 in 0..SYMS main_is = find_entry(root);
+    // args() gives a list<str>, whose nodes hold their bytes inline, so its inner cap is raised like a list parameter's.
+    if (args_used) { raise_inner(ARG_STR_CAP); }
     lay_out_structs();
     if (failed) { ret; }
     mute = true;
@@ -1197,6 +2413,30 @@ void write_program(i64 in 0..NODES root) {
     if (needs[N_HASH] or needs[N_HASH_STR]) {
         seed_at = at;
         at = round_up(plus(at, 16), 8);
+    }
+    // The command-line arguments the host fills in before the entry runs, when the entry takes any.
+    args_at = 0;
+    if (main_is != 0 and (sym_count[main_is] != 0 or args_used)) {
+        args_at = at;
+        at = round_up(plus(at, ARGS_ROOM), 8);
+    }
+    // Where the entry writes its result when it gives back more than a word (a result<T, E>), read after it returns.
+    result_at = 0;
+    if (main_is != 0 and is_big(sym_type[main_is])) {
+        result_at = at;
+        at = round_up(plus(at, bytes_of(sym_type[main_is])), 8);
+    }
+    // The three-word header of the entry's trailing list parameter, whose nodes are built on the heap.
+    listhdr_at = 0;
+    if (entry_list_part(main_is) != 0) {
+        listhdr_at = at;
+        at = round_up(plus(at, 24), 8);
+    }
+    // Scratch where a printed result's text is built, when the entry gives back a value that prints as text.
+    print_at = 0;
+    if (main_is != 0 and entry_prints(sym_type[main_is])) {
+        print_at = at;
+        at = round_up(plus(at, PRINT_ROOM), 8);
     }
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
     if (threads_used() or futures_used()) { top = plus(top, THREAD_ROOM); }
@@ -1265,14 +2505,40 @@ void write_program(i64 in 0..NODES root) {
         }
     }
     if (main_is != 0) {
+        // A result-giving entry is handed the address of its result in the first argument slot.
+        if (is_big(sym_type[main_is])) {
+            emit_li64(3, result_at);
+            mem("store64", 3, SP, -8);
+        }
+        if (args_at != 0) { fill_args_buffer(); }
+        write_entry_args(main_is);
         say("    jal r15, F");
         say_value(main_is);
         put('\n');
+        if (entry_prints(sym_type[main_is])) {
+            write_entry_print(main_is);
+        } else if (is_big(sym_type[main_is])) {
+            write_entry_result(main_is);
+        }
     }
     if (sym_type[main_is] == t_void or main_is == 0) { say("    li r0, 0\n"); }
     end_undefined(main_is);
     say("    halt r0\n");
     write_functions();
+    // The entry's trailing list parameter builds its nodes in the prologue, which runs after the bodies, so its
+    // routines are forced on here in case no function body already asks for them.
+    i64 in 0..PARTS lp = entry_list_part(main_is);
+    if (lp != 0) {
+        needs[N_ALLOC] = true;
+        needs[N_LINK] = true;
+        if (is_text(ty_elem[part_type[lp]])) { needs[N_COPY] = true; }
+    }
+    // args() builds its list<str> in a body, but the prologue may be the only caller, so its routines are forced on here too.
+    if (args_used) {
+        needs[N_ALLOC] = true;
+        needs[N_LINK] = true;
+        needs[N_COPY] = true;
+    }
     put('\n');
     exact_routines();
     mode_routines();

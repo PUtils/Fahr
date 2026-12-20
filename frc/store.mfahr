@@ -23,6 +23,9 @@
 @LONG (1073741824)  // the longest array
 @MEM (1073741824)   // bytes of memory a program can have, and the numbers of labels in its code
 @NUMBERS (64)       // numbers in one function that could be kept in a register
+@ARGS_ROOM (65536)  // bytes reserved for the command-line arguments the host hands the entry
+@ARG_STR_CAP (472)  // the most bytes a str in an entry's list<str> argument holds (a list node is at most 496 bytes); a longer argument stops the program
+@PRINT_ROOM (512)   // bytes reserved for building the text of an entry's printed result, one piece at a time
 @WEIGHT (1000000000)
 @STR_MOST (16777216)  // bytes a str can be, at most
 @STR_MOST1 (STR_MOST + 1)
@@ -475,6 +478,16 @@ global {
     i64 in 0..MEM heap_at;
     i64 in 0..MEM alloc_at;
     i64 in 0..MEM seed_at;                  // 16 bytes for the map hash seed, 0 when no map is used
+    i64 in 0..MEM args_at;                  // the command-line argument buffer, 0 when the entry takes none
+    i64 in 0..MEM result_at;                // where the entry's result lands when it gives back more than a word, else 0
+    i64 in 0..MEM listhdr_at;               // the three-word header of the entry's trailing list parameter, 0 when it has none
+    bool args_used;                         // a body calls args(), so the command-line buffer is filled even when the entry takes no parameters
+    i64 in 0..MEM print_at;                  // scratch where the entry's printed result is built, 0 when the entry gives a word or void
+    i64 in 0..TYPES[TYPES] chk_stack;        // the types left to check while deciding whether a result prints as text
+    bool[TYPES] chk_seen;                    // the types already checked, so each is looked at once
+    i64 in 0..TYPES[TYPES] fmt_type;         // the type at each open level while a result is printed
+    i64 in 0..MEM[TYPES] fmt_addr;           // where that level's value is
+    i64 in 0..LONG[TYPES] fmt_idx;           // how far through that level's fields the printer has got
     i64 in 0..SYMS[32] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
     i64 in 0..DEEP[32] arena_deep;
     i64 in 0..32 arenas_open;

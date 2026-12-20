@@ -93,7 +93,7 @@ ngc void show(panic i64 v) {
 """
 
 
-def run_code(src, options=""):
+def run_code(src, options="", argv=None):
     """Compiles and runs a program. Gives its exit code, what it printed, and what the runner said."""
     status, out = check_frc.run(f"asm {options}", "a.fahr", src)
     if status:
@@ -111,7 +111,7 @@ def run_code(src, options=""):
             f.write(data + code + len(code).to_bytes(8, "little") + b"MFAHRBIN")
         os.chmod(path, 0o755)
         try:
-            r = subprocess.run([path], capture_output=True, timeout=LIMIT, check=False)
+            r = subprocess.run([path] + (argv or []), capture_output=True, timeout=LIMIT, check=False)
         except subprocess.TimeoutExpired:
             return None, b"", "it does not end"
     return r.returncode, r.stdout, r.stderr.decode(errors="replace")
@@ -416,6 +416,154 @@ def programs():
     code, out, said = run_code('host void print(read panic u8[] text) = 1;\n' + r'ngc panic i64 main() { print("é\u{e9}\u{20ac}\u{1F600}\0\\\""); ret 3; }')
     if (code, out) != (3, 'éé€😀\0\\"'.encode()):
         wrong.append(f"a text with characters past ASCII gives {code}, {out!r}. {said}")
+    # The entry reads its parameters from the command line (by position).
+    arg_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(str name, modulo i64 count, bool loud) {\n"
+               "    print(`${name} ${count} ${loud}\\n`);\n    ret 0;\n}\n")
+    for argv, want in ((["hi", "7", "true"], (0, b"hi 7 true\n")),
+                       (["w", "-3", "false"], (0, b"w -3 false\n")),
+                       (["hi", "7"], (2, b"bad arguments\n")),
+                       (["hi", "x", "true"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(arg_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the entry with arguments {argv} gives {code}, {out!r}, not {want}. {said}")
+    # The same entry read by name, which is chosen when the first argument begins with --.
+    for argv, want in ((["--name", "hi", "--count", "7", "--loud", "true"], (0, b"hi 7 true\n")),
+                       (["--count", "7", "--name", "hi", "--loud"], (0, b"hi 7 true\n")),
+                       (["--name", "hi", "--count", "7"], (0, b"hi 7 false\n")),
+                       (["--name", "hi", "--count", "7", "--bogus", "x"], (2, b"bad arguments\n")),
+                       (["--name", "hi", "--count"], (2, b"bad arguments\n")),
+                       (["--count", "7", "--loud"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(arg_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the entry by name {argv} gives {code}, {out!r}, not {want}. {said}")
+    # An out-of-range integer argument is rejected, not truncated to the parameter's width.
+    rng_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(panic i8 x) {\n"
+               "    print(`${x}\\n`);\n    ret 0;\n}\n")
+    for argv, want in ((["100"], (0, b"100\n")),
+                       (["-128"], (0, b"-128\n")),
+                       (["200"], (2, b"bad arguments\n")),
+                       (["-200"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(rng_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the i8 entry with arguments {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A float argument is parsed (observed by scaling and rounding to an integer).
+    flt_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(f64 x) {\n"
+               "    panic i64 n = round(x * 1000.0, close);\n"
+               "    print(`${n}\\n`);\n    ret 0;\n}\n")
+    for argv, want in ((["3.14"], (0, b"3140\n")),
+                       (["-2.5"], (0, b"-2500\n")),
+                       (["1.5e3"], (0, b"1500000\n")),
+                       (["abc"], (2, b"bad arguments\n")),
+                       (["1.2.3"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(flt_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the f64 entry with arguments {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A result<T, str> entry: ok exits 0 with no output, err prints its message and exits 1.
+    res_src = ("host void print(read str text) = 1;\n"
+               "ngc result<panic i64, str> main(str mode) {\n"
+               "    if (mode.len == 3) { ret err(\"it went bad\\n\"); }\n"
+               "    ret ok(0);\n}\n")
+    for argv, want in ((["fine"], (0, b"")),
+                       (["bad"], (1, b"it went bad\n")),
+                       (["--mode", "bad"], (1, b"it went bad\n")),
+                       (["--mode", "fine"], (0, b""))):
+        code, out, said = run_code(res_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the result entry {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A trailing list<str> collects the remaining positional arguments, or every --name by name.
+    lst_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(list<str> files) {\n"
+               "    for (str f in files) { print(f); print(\"\\n\"); }\n    ret 0;\n}\n")
+    for argv, want in ((["a", "b", "c"], (0, b"a\nb\nc\n")),
+                       ([], (0, b"")),
+                       (["--files", "a", "--files", "b"], (0, b"a\nb\n")),
+                       (["--files"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(lst_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the list entry {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A fixed parameter before a trailing list takes the first argument; the list takes the rest.
+    mix_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(str cmd, list<str> rest) {\n"
+               "    print(cmd); print(\":\\n\");\n"
+               "    for (str r in rest) { print(r); print(\"\\n\"); }\n    ret 0;\n}\n")
+    for argv, want in ((["run", "a", "b"], (0, b"run:\na\nb\n")),
+                       (["run"], (0, b"run:\n")),
+                       ([], (2, b"bad arguments\n")),
+                       (["--cmd", "run", "--rest", "a", "--rest", "b"], (0, b"run:\na\nb\n"))):
+        code, out, said = run_code(mix_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the fixed-plus-list entry {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A list of integers: each element is parsed and range-checked like a scalar argument.
+    num_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(list<panic i64> nums) {\n"
+               "    panic i64 sum = 0;\n"
+               "    for (panic i64 n in nums) { sum = sum + n; }\n"
+               "    print(`${sum}\\n`);\n    ret 0;\n}\n")
+    for argv, want in ((["3", "4", "5"], (0, b"12\n")),
+                       (["3", "x", "5"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(num_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the integer-list entry {argv} gives {code}, {out!r}, not {want}. {said}")
+    # args() gives every command-line argument as a list<str>, in order, in any function.
+    args_src = ("host void print(read str text) = 1;\n"
+                "ngc panic i64 main() {\n"
+                "    list<str> xs = args();\n"
+                "    for (str a in xs) { print(\"<\"); print(a); print(\">\\n\"); }\n    ret 0;\n}\n")
+    for argv, want in ((["one", "two", "three"], (0, b"<one>\n<two>\n<three>\n")),
+                       ([], (0, b"")),
+                       (["", "x"], (0, b"<>\n<x>\n"))):
+        code, out, said = run_code(args_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"args() {argv} gives {code}, {out!r}, not {want}. {said}")
+    # args() works in a helper and is returned from one, and it reads the same buffer as a list parameter.
+    helper_src = ("host void print(read str text) = 1;\n"
+                  "ngc list<str> grab() { ret args(); }\n"
+                  "ngc panic i64 main(list<str> files) {\n"
+                  "    for (str f in files) { print(\"f:\"); print(f); print(\"\\n\"); }\n"
+                  "    list<str> xs = grab();\n"
+                  "    for (str a in xs) { print(\"a:\"); print(a); print(\"\\n\"); }\n    ret 0;\n}\n")
+    code, out, said = run_code(helper_src, argv=["p", "q"])
+    if (code, out) != (0, b"f:p\nf:q\na:p\na:q\n"):
+        wrong.append(f"args() in a helper gives {code}, {out!r}. {said}")
+    # A list that a call gives back, args() among them, is put in a variable before it is used.
+    loose_src = ("host void print(read str text) = 1;\n"
+                 "ngc panic i64 main() {\n"
+                 "    for (str a in args()) { print(a); }\n    ret 0;\n}\n")
+    code, out, said = run_code(loose_src)
+    if code is not None or "put in a variable" not in said:
+        wrong.append(f"a loose args() is refused with a message about a variable, not {said!r}")
+    # An entry that gives back a value which is not a word, a void, or a result<T, str> prints it as text and exits 0.
+    # A float is a plain decimal with no exponent and trailing zeros trimmed, but always one digit after the point.
+    for ret, expr, want in (("f64", "3.14", b"3.14"), ("f64", "-2.5", b"-2.5"), ("f64", "1000000.0", b"1000000.0"),
+                            ("f64", "0.0", b"0.0"), ("f64", "0.05", b"0.05"), ("f64", "42.0", b"42.0"),
+                            ("bool", "true", b"true"), ("bool", "false", b"false"), ("str", '"hi there"', b"hi there")):
+        src = f"host void print(read str text) = 1;\nngc {ret} main() {{ ret {expr}; }}\n"
+        code, out, said = run_code(src)
+        if (code, out) != (0, want):
+            wrong.append(f"an entry giving {expr} ({ret}) prints {code}, {out!r}, not {want!r}. {said}")
+    # A struct prints as Name{field: value, ...}, each field by the same rules, nested structs included.
+    struct_src = ("host void print(read str text) = 1;\n"
+                  "struct Point { panic i64 x; f64 y; bool on; }\n"
+                  "ngc Point main() { Point p = 0; p.x = 3; p.y = -2.5; p.on = true; ret p; }\n")
+    code, out, said = run_code(struct_src)
+    if (code, out) != (0, b"Point{x: 3, y: -2.5, on: true}"):
+        wrong.append(f"a struct entry prints {code}, {out!r}, not Point{{...}}. {said}")
+    nested_src = ("host void print(read str text) = 1;\n"
+                  "struct Inner { panic i64 a; }\nstruct Outer { Inner i; bool b; }\n"
+                  "ngc Outer main() { Outer o = 0; o.i.a = 9; o.b = false; ret o; }\n")
+    code, out, said = run_code(nested_src)
+    if (code, out) != (0, b"Outer{i: Inner{a: 9}, b: false}"):
+        wrong.append(f"a nested struct entry prints {code}, {out!r}, not Outer{{...}}. {said}")
+    # A plain enum prints its case's name.
+    enum_src = ("host void print(read str text) = 1;\n"
+                "enum Color { red, green, blue }\n"
+                "ngc Color main() { ret Color.green; }\n")
+    code, out, said = run_code(enum_src)
+    if (code, out) != (0, b"green"):
+        wrong.append(f"an enum entry prints {code}, {out!r}, not green. {said}")
     return wrong
 
 
