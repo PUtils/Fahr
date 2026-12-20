@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 96 |
-| **Pending** | Decided; its page is not yet written | 145 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 97 |
+| **Pending** | Decided; its page is not yet written | 144 |
 | | Total | 241 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -116,7 +116,7 @@ A new page is written once its feature is designed.
 | `many` | Pending | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
 | [`for (T x in xs)`](for-each.md) | Written | A loop over the elements of an array, or the code points of a `str`; `edit` writes elements in place. Lists and maps still to come: [lists and maps](../design.md#lists-and-maps) |
 | [`unbound`](unbound.md) | Written | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
-| `recursive` | Pending | Marks a function that may call itself, where `fahr.config` asks for the mark. Needs its page: [recursion](../design.md#recursion) |
+| [`recursive`](recursive.md) | Written | Marks a function that may call itself, where `fahr.config` asks for the mark: [recursion](../design.md#recursion) |
 | `lang nano` | Pending | Inline nanoFahr, as C's `asm volatile`, with what it reads and writes named in front. [Language](../design.md#language) |
 | `lang fahrgpu` | Pending | Named kernels for FahrGPU, started by the program. [Language](../design.md#language) |
 | `hot` | Pending | Marks a function that can be replaced while the program runs. [Language](../design.md#language) |

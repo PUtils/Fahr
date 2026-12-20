@@ -55,8 +55,11 @@ TOOLS = os.environ.get("MFAHR") or os.path.join(ROOT, "..", "microFahr", "build"
 # frc's sources, in the order mfc takes them, as frc/sources.txt lists them for check_frc.py and frc update too.
 FILES = [line[:-len(".mfahr")] for line in open(os.path.join(ROOT, "frc", "sources.txt")).read().split("\n") if line.endswith(".mfahr")]
 
-# A fahr example, then optionally a Result block: "Result:" and a ```text``` block with the expected run.
-EXAMPLE = re.compile(r"```(fahr(?:-refused)?)\n(.*?)```(?:\s*Result:\s*```text\n(.*?)```)?", re.S)
+# An optional fahr-config block, a fahr example, then optionally a Result block: "Result:" and a ```text``` block with
+# the expected run. A ```fahr-config``` block written right before an example becomes a fahr.config beside it, so an
+# example that needs project configuration (such as recursion, which is refused unless the config enables it) can be
+# checked, built and run. The groups are: config (or empty), kind, code, result.
+EXAMPLE = re.compile(r"(?:```fahr-config\n(.*?)```\s*)?```(fahr(?:-refused)?)\n(.*?)```(?:\s*Result:\s*```text\n(.*?)```)?", re.S)
 
 # Absolute or private filesystem paths that must never appear on a published page: they leak a local machine's layout and resolve
 # nowhere for a reader. Matched as plain substrings.
@@ -100,20 +103,34 @@ def build():
 
 
 # frc reads a command, then the file's name, then its source, as check_frc.py drives it. check says nothing and exits 0 when a program is right,
-# and exits 1 when it is refused.
-def check(src):
-    r = subprocess.run([FRC], input=f"check\na.fahr\n{src}\n".encode(), capture_output=True, timeout=300)
-    return r.returncode, r.stdout.decode(errors="replace")
+# and exits 1 when it is refused. With a config, the example needs its fahr.config beside it, so the check goes through the
+# `frc` launcher in a temp folder (it finds fahr.config and frames the config the same way a real project build does).
+def check(src, config=None):
+    if config is None:
+        r = subprocess.run([FRC], input=f"check\na.fahr\n{src}\n".encode(), capture_output=True, timeout=300)
+        return r.returncode, r.stdout.decode(errors="replace")
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "a.fahr"), "w", encoding="utf8") as f:
+            f.write(src)
+        with open(os.path.join(d, "fahr.config"), "w", encoding="utf8") as f:
+            f.write(config)
+        env = dict(os.environ, MFAHR=TOOLS, FRC_COLOR="never")
+        r = subprocess.run([FRC_CLI, "check", "a.fahr"], cwd=d, capture_output=True, env=env, timeout=300)
+        return r.returncode, (r.stdout + r.stderr).decode(errors="replace")
 
 
 # Builds the example to a program with `frc build`, which assembles it with nfas and packs it with the runner, then runs it. Returns the exit
 # code and what it printed, or (None, message) when the build fails.
-def build_and_run(src):
+def build_and_run(src, config=None):
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "a.fahr")
         with open(path, "w", encoding="utf8") as f:
             f.write(src)
+        if config is not None:
+            with open(os.path.join(d, "fahr.config"), "w", encoding="utf8") as f:
+                f.write(config)
         out = os.path.join(d, "a.out")
         env = dict(os.environ, MFAHR=TOOLS)
         b = subprocess.run([FRC_CLI, "build", path, "-o", out], capture_output=True, env=env, timeout=300)
@@ -163,9 +180,10 @@ def main():
         for link in re.findall(r"\]\(([\w-]+)\.md\)", text):
             if link not in pages:
                 bad.append(f"{page}.md links to {link}.md, which does not exist")
-        for kind, code, result in EXAMPLE.findall(text):
+        for config, kind, code, result in EXAMPLE.findall(text):
+            config = config or None
             examples += 1
-            status, out = check(code)
+            status, out = check(code, config)
             if kind == "fahr-refused":
                 if status != 1:
                     bad.append(f"{page}.md: its example should be refused, and exited {status}")
@@ -183,7 +201,7 @@ def main():
             if want_exit is None:
                 bad.append(f"{page}.md: {want_out}")
                 continue
-            got_exit, got_out = build_and_run(code)
+            got_exit, got_out = build_and_run(code, config)
             ran += 1
             if got_exit is None:
                 bad.append(f"{page}.md: its example does not build: {got_out}")
