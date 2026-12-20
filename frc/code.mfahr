@@ -1112,6 +1112,16 @@ void start_globals() {
     }
 }
 
+// The part index of the entry's trailing list parameter, or 0 if it has none.
+i64 in 0..PARTS entry_list_part(i64 in 0..SYMS s) {
+    i64 in 0..16384 cnt = sym_count[s];
+    if (s == 0 or cnt == 0) { ret 0; }
+    i64 in 0..MEM last = 0;
+    if (cnt >= 1) { last = plus(sym_first[s], cnt - 1); }
+    if (last in 0..PARTS and ty_form[part_type[last]] == F_LIST) { ret last; }
+    ret 0;
+}
+
 i64 in 0..SYMS find_entry(i64 in 0..NODES root) {
     i64 in 0..SYMS s = the_entry();
     if (s != 0) {
@@ -1119,12 +1129,19 @@ i64 in 0..SYMS find_entry(i64 in 0..NODES root) {
         for (i64 p = sym_first[s]; p < PARTS; p++) {
             if (p - sym_first[s] >= sym_count[s]) { break; }
             i64 in 0..TYPES pt = part_type[p];
+            i64 in 0..TYPES el = ty_elem[pt];
+            bool scalar = is_text(pt) or ty_form[pt] == F_BOOL or ty_form[pt] == F_FLOAT or (ty_form[pt] == F_INT and not is_wide(pt));
+            bool last = p - sym_first[s] == sym_count[s] - 1;
+            bool list_ok = ty_form[pt] == F_LIST and last and (is_text(el) or ty_form[el] == F_BOOL or ty_form[el] == F_FLOAT or (ty_form[el] == F_INT and not is_wide(el)));
             if (part_pass[p] != P_COPY) {
                 not_yet(sym_node[s], "an entry that lends or borrows a parameter");
-            } else if (is_text(pt) or ty_form[pt] == F_BOOL or ty_form[pt] == F_FLOAT or (ty_form[pt] == F_INT and not is_wide(pt))) {
+            } else if (scalar) {
                 // read from the command line below
+            } else if (list_ok) {
+                // a trailing list collects the remaining arguments, each read as its element type
+                if (is_text(el)) { raise_inner(ARG_STR_CAP); }
             } else {
-                not_yet(sym_node[s], "an entry parameter that is not a number, bool or str");
+                not_yet(sym_node[s], "an entry parameter that is not a number, bool, str, or a last list of those");
             }
         }
         if (t != t_void and (ty_form[t] != F_INT or is_wide(t))) {
@@ -1512,10 +1529,9 @@ void emit_parse_float(i64 in 0..MEM bad, i64 in 0..TYPES pt) {
 
 // Store one argument into the parameter slot for word, given its str value's address in r10. A str is the address
 // itself; a bool reads "true"/"false"; a number is parsed and range-checked. An ill-typed value jumps to bad.
-void emit_store_param(i64 in 0..TYPES pt, i64 in 0..MEM word, i64 in 0..MEM bad) {
-    if (is_text(pt)) {
-        mem("store64", 10, SP, 0 - word * 8);
-    } else if (ty_form[pt] == F_BOOL) {
+// Parse a scalar argument (a bool, a float or an integer) from the str at the cursor (r10) into r1. A bad value jumps to bad.
+void emit_parse_scalar(i64 in 0..TYPES pt, i64 in 0..MEM bad) {
+    if (ty_form[pt] == F_BOOL) {
         mem("load64", 2, 10, 0);
         jump_if_not(2, bad);
         li(3, 8);
@@ -1534,13 +1550,64 @@ void emit_store_param(i64 in 0..TYPES pt, i64 in 0..MEM word, i64 in 0..MEM bad)
         put_label(is_true);
         li(1, 1);
         put_label(done_bool);
-        mem("store64", 1, SP, 0 - word * 8);
     } else if (ty_form[pt] == F_FLOAT) {
         emit_parse_float(bad, pt);
-        mem("store64", 1, SP, 0 - word * 8);
     } else {
         emit_parse_int(bad, pt);
+    }
+}
+
+// Store one argument into the parameter slot for word, given its str value's address in r10. A str is the address
+// itself; a scalar is parsed into a word.
+void emit_store_param(i64 in 0..TYPES pt, i64 in 0..MEM word, i64 in 0..MEM bad) {
+    if (is_text(pt)) {
+        mem("store64", 10, SP, 0 - word * 8);
+    } else {
+        emit_parse_scalar(pt, bad);
         mem("store64", 1, SP, 0 - word * 8);
+    }
+}
+
+// Zero a list's three-word header (first node, last node, count) at hdr_at. Uses r1.
+void emit_zero_header(i64 in 0..MEM hdr_at) {
+    emit_li64(1, hdr_at);
+    mem("store64", ZR, 1, 0);
+    mem("store64", ZR, 1, 8);
+    mem("store64", ZR, 1, 16);
+}
+
+// Push the argument at the cursor (r10) onto the list whose three-word header is at hdr_at. A str is copied inline
+// (an argument longer than the slot stops the program); a scalar is parsed into the node. Clobbers r0..r7, SA, SB.
+void emit_push_element(i64 in 0..TYPES t, i64 in 0..MEM hdr_at, i64 in 0..MEM bad, i64 in 0..NODES at) {
+    i64 in 0..TYPES e = ty_elem[t];
+    i64 in 0..MEM nb = node_bytes(t, at);
+    if (is_text(e)) {
+        mem("load64", SB, 10, 0);
+        emit_li64(SA, inner_cap);
+        op3("slt", SA, SA, SB);
+        jump_if(SA, bad);
+        li(2, nb);
+        call_routine(N_ALLOC);
+        move(7, 0);
+        li(4, 16);
+        op3("add", 1, 7, 4);
+        move(2, 10);
+        copy_str();
+        emit_li64(1, hdr_at);
+        move(0, 7);
+        move(3, ZR);
+        call_routine(N_LINK);
+    } else {
+        emit_parse_scalar(e, bad);
+        move(6, 1);
+        li(2, nb);
+        call_routine(N_ALLOC);
+        move(7, 0);
+        mem("store64", 6, 7, 16);
+        emit_li64(1, hdr_at);
+        move(0, 7);
+        move(3, ZR);
+        call_routine(N_LINK);
     }
 }
 
@@ -1551,6 +1618,38 @@ void write_entry_by_name(i64 in 0..SYMS s, i64 in 0..MEM bad, i64 in 0..MEM base
     for (i64 p = sym_first[s]; p < PARTS; p++) {
         if (p - sym_first[s] >= sym_count[s]) { break; }
         i64 in 0..TYPES pt = part_type[p];
+        if (ty_form[pt] == F_LIST) {
+            // Collect every --name value into the list; its header's address goes in the parameter slot.
+            emit_li64(SA, listhdr_at);
+            mem("store64", SA, SP, 0 - slot * 8);
+            emit_zero_header(listhdr_at);
+            li(9, plus(args_at, 8));
+            mem("load64", 8, ZR, args_at);
+            i64 in 0..MEM gather = new_label();
+            i64 in 0..MEM gather_done = new_label();
+            put_label(gather);
+            jump_if_not(8, gather_done);
+            i64 in 0..MEM miss2 = new_label();
+            emit_name_test(9, part_name[p], miss2);
+            li(SB, 1);
+            op3("eq", SB, 8, SB);
+            jump_if(SB, bad);
+            move(10, 9);
+            emit_advance(10);
+            emit_push_element(pt, listhdr_at, bad, sym_node[s]);
+            emit_advance(9);
+            emit_advance(9);
+            li(SB, 2);
+            op3("sub", 8, 8, SB);
+            jump(gather);
+            put_label(miss2);
+            emit_advance(9);
+            li(SB, 1);
+            op3("sub", 8, 8, SB);
+            jump(gather);
+            put_label(gather_done);
+            slot = plus(slot, 1);
+        } else {
         // Scan the arguments for this parameter's --name. r9 the cursor, r7 how many are left, r6 whether found,
         // r8 the matched name's cursor, r5 how many were left at the match (to tell if it has a following value).
         li(9, plus(args_at, 8));
@@ -1611,6 +1710,7 @@ void write_entry_by_name(i64 in 0..SYMS s, i64 in 0..MEM bad, i64 in 0..MEM base
             emit_store_param(pt, slot, bad);
         }
         slot = plus(slot, 1);
+        }
     }
     // Every argument must be a known --name or the value that follows one: anything else stops the program.
     li(9, plus(args_at, 8));
@@ -1710,18 +1810,49 @@ void write_entry_args(i64 in 0..SYMS s) {
     jump_if_not(SB, by_position);
     jump(by_name);
     put_label(by_position);
-    // The count must match the number of parameters.
+    // A trailing list takes the arguments past the fixed parameters, so only the fixed ones need an exact count.
+    i64 in 0..PARTS lp = entry_list_part(s);
+    i64 in 0..16384 cnt = sym_count[s];
+    i64 in 0..MEM fixed = cnt;
+    if (lp != 0) {
+        if (cnt >= 1) { fixed = cnt - 1; }
+    }
     mem("load64", SB, ZR, args_at);
-    li(1, sym_count[s]);
-    op3("eq", SB, SB, 1);
-    jump_if_not(SB, bad);
+    if (lp != 0) {
+        li(SA, fixed);
+        op3("slt", SA, SB, SA);
+        jump_if(SA, bad);
+    } else {
+        li(1, sym_count[s]);
+        op3("eq", SB, SB, 1);
+        jump_if_not(SB, bad);
+    }
     li(10, plus(args_at, 8));
     i64 in 0..MEM word = base;
     for (i64 p = sym_first[s]; p < PARTS; p++) {
-        if (p - sym_first[s] >= sym_count[s]) { break; }
+        if (p - sym_first[s] >= fixed) { break; }
         emit_store_param(part_type[p], word, bad);
         emit_advance(10);
         word = plus(word, 1);
+    }
+    if (lp != 0) {
+        // The list header's address goes in its parameter slot; then the remaining arguments become its nodes.
+        emit_li64(SA, listhdr_at);
+        mem("store64", SA, SP, 0 - word * 8);
+        emit_zero_header(listhdr_at);
+        mem("load64", 9, ZR, args_at);
+        li(SA, fixed);
+        op3("sub", 9, 9, SA);
+        i64 in 0..MEM more = new_label();
+        i64 in 0..MEM no_more = new_label();
+        put_label(more);
+        jump_if_not(9, no_more);
+        emit_push_element(part_type[lp], listhdr_at, bad, sym_node[s]);
+        emit_advance(10);
+        li(SA, 1);
+        op3("sub", 9, 9, SA);
+        jump(more);
+        put_label(no_more);
     }
     jump(ok);
     put_label(by_name);
@@ -1837,6 +1968,12 @@ void write_program(i64 in 0..NODES root) {
         result_at = at;
         at = round_up(plus(at, bytes_of(sym_type[main_is])), 8);
     }
+    // The three-word header of the entry's trailing list parameter, whose nodes are built on the heap.
+    listhdr_at = 0;
+    if (entry_list_part(main_is) != 0) {
+        listhdr_at = at;
+        at = round_up(plus(at, 24), 8);
+    }
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
     if (threads_used() or futures_used()) { top = plus(top, THREAD_ROOM); }
     if (main_is == 0) { top = plus(at, 64); }
@@ -1919,6 +2056,14 @@ void write_program(i64 in 0..NODES root) {
     end_undefined(main_is);
     say("    halt r0\n");
     write_functions();
+    // The entry's trailing list parameter builds its nodes in the prologue, which runs after the bodies, so its
+    // routines are forced on here in case no function body already asks for them.
+    i64 in 0..PARTS lp = entry_list_part(main_is);
+    if (lp != 0) {
+        needs[N_ALLOC] = true;
+        needs[N_LINK] = true;
+        if (is_text(ty_elem[part_type[lp]])) { needs[N_COPY] = true; }
+    }
     put('\n');
     exact_routines();
     mode_routines();

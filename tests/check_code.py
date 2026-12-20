@@ -473,6 +473,40 @@ def programs():
         code, out, said = run_code(res_src, argv=argv)
         if (code, out) != want:
             wrong.append(f"the result entry {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A trailing list<str> collects the remaining positional arguments, or every --name by name.
+    lst_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(list<str> files) {\n"
+               "    for (str f in files) { print(f); print(\"\\n\"); }\n    ret 0;\n}\n")
+    for argv, want in ((["a", "b", "c"], (0, b"a\nb\nc\n")),
+                       ([], (0, b"")),
+                       (["--files", "a", "--files", "b"], (0, b"a\nb\n")),
+                       (["--files"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(lst_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the list entry {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A fixed parameter before a trailing list takes the first argument; the list takes the rest.
+    mix_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(str cmd, list<str> rest) {\n"
+               "    print(cmd); print(\":\\n\");\n"
+               "    for (str r in rest) { print(r); print(\"\\n\"); }\n    ret 0;\n}\n")
+    for argv, want in ((["run", "a", "b"], (0, b"run:\na\nb\n")),
+                       (["run"], (0, b"run:\n")),
+                       ([], (2, b"bad arguments\n")),
+                       (["--cmd", "run", "--rest", "a", "--rest", "b"], (0, b"run:\na\nb\n"))):
+        code, out, said = run_code(mix_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the fixed-plus-list entry {argv} gives {code}, {out!r}, not {want}. {said}")
+    # A list of integers: each element is parsed and range-checked like a scalar argument.
+    num_src = ("host void print(read str text) = 1;\n"
+               "ngc panic i64 main(list<panic i64> nums) {\n"
+               "    panic i64 sum = 0;\n"
+               "    for (panic i64 n in nums) { sum = sum + n; }\n"
+               "    print(`${sum}\\n`);\n    ret 0;\n}\n")
+    for argv, want in ((["3", "4", "5"], (0, b"12\n")),
+                       (["3", "x", "5"], (2, b"bad arguments\n"))):
+        code, out, said = run_code(num_src, argv=argv)
+        if (code, out) != want:
+            wrong.append(f"the integer-list entry {argv} gives {code}, {out!r}, not {want}. {said}")
     return wrong
 
 

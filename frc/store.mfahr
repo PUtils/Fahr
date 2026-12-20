@@ -24,6 +24,7 @@
 @MEM (1073741824)   // bytes of memory a program can have, and the numbers of labels in its code
 @NUMBERS (64)       // numbers in one function that could be kept in a register
 @ARGS_ROOM (65536)  // bytes reserved for the command-line arguments the host hands the entry
+@ARG_STR_CAP (472)  // the most bytes a str in an entry's list<str> argument holds (a list node is at most 496 bytes); a longer argument stops the program
 @WEIGHT (1000000000)
 @STR_MOST (16777216)  // bytes a str can be, at most
 @STR_MOST1 (STR_MOST + 1)
@@ -478,6 +479,7 @@ global {
     i64 in 0..MEM seed_at;                  // 16 bytes for the map hash seed, 0 when no map is used
     i64 in 0..MEM args_at;                  // the command-line argument buffer, 0 when the entry takes none
     i64 in 0..MEM result_at;                // where the entry's result lands when it gives back more than a word, else 0
+    i64 in 0..MEM listhdr_at;               // the three-word header of the entry's trailing list parameter, 0 when it has none
     i64 in 0..SYMS[32] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
     i64 in 0..DEEP[32] arena_deep;
     i64 in 0..32 arenas_open;
