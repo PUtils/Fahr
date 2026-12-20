@@ -1,0 +1,43 @@
+host void print(read str text) = 1;
+
+// Lists and maps in structs, arrays and other lists: a copy of the struct copies them, and each lets its nodes go with what holds it.
+struct Team {
+    panic i64 id;
+    list<str> members;
+    map<panic i64, panic i64> scores;
+}
+global { ngc Team best; }
+ngc panic i64 size_of(Team t) {
+    t.members.push("guest");
+    ret t.members.len;
+}
+ngc Team make(panic i64 id) {
+    Team t = 0;
+    t.id = id;
+    t.members.push("ann");
+    t.members.push("ben");
+    t.scores.set(1, 10);
+    ret t;
+}
+ngc panic i64 main() {
+    panic i64 grand = 0;
+    for (panic i64 r = 0; r < 3000; r++) {
+        Team a = make(r);
+        Team b = a;
+        b.members.push("cy");
+        panic i64 s = size_of(a);
+        list<panic i64>[3] rows = 0;
+        rows[1].push(4);
+        rows[1].push(5);
+        list<list<panic i64>> grid = [];
+        grid.push(rows[1]);
+        grid.push(rows[1]);
+        panic i64 cells = 0;
+        for (edit list<panic i64> row in grid) { row.push(6); cells = cells + row.len else { ret 2; }; }
+        best = b;
+        grand = grand + s + a.members.len + b.members.len + rows[1].len + cells + b.scores.len else { ret 1; };
+    }
+    for (str m in best.members) { print(`${m} `); }
+    print(`${grand}\n`);
+    ret 0;
+}

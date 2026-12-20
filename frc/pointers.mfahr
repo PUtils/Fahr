@@ -1118,7 +1118,7 @@ void own_value(i64 in 0..NODES n, i64 in 0..SYMS s) {
 
 // Whether a variable of type t holds memory that it lets go when its block ends.
 bool owns_memory(i64 in 0..TYPES t) {
-    ret ty_form[t] == F_ARENA or ty_form[t] == F_LIST or ty_form[t] == F_MAP;
+    ret ty_form[t] == F_ARENA or holds_nodes(t);
 }
 
 // What variable s holds is let go: an arena is reset, and a list's nodes or a map's entries and table go to those let go.
@@ -1127,7 +1127,7 @@ void drop_one(i64 in 0..SYMS s) {
     if (ty_form[t] == F_ARENA) {
         arena_address(1, s);
         call_routine(N_RESET);
-    } else if (has_nodes(t)) {
+    } else if (holds_nodes(t)) {
         frame_address(1, sym_slot[s]);
         drop_at(t, sym_node[s]);
     }

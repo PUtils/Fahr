@@ -905,7 +905,7 @@ void do_store(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..DEEP from, bool 
         do_address(n, temp);
         move(2, taken(from, SB));
         move(1, taken(temp, SA));
-        if (has_nodes(t)) {
+        if (holds_nodes(t)) {
             // What it had is let go, and it gets the nodes of a call's, or a copy of another's. Given itself, it stays as it is.
             i64 in 0..MEM same = new_label();
             op3("eq", 3, 1, 2);
@@ -1109,7 +1109,7 @@ void do_args(i64 in 0..NODES a, i64 in 0..NODES call, i64 in 0..DEEP temp, i64 i
         } else if (is_big(t)) {
             if (host_call) { not_yet(a, "a struct or an array for a host that is not lent"); }
             // A list or a map is copied by the function it is given to, with nodes of its own.
-            if (node_type[a] != t_number and not is_call(no_parens(a)) and not has_nodes(t)) { do_next(V_COPY, 0, 0, t, temp, 0); }
+            if (node_type[a] != t_number and not is_call(no_parens(a)) and not holds_nodes(t)) { do_next(V_COPY, 0, 0, t, temp, 0); }
             do_next(V_VALUE, a, 0, t, temp, 0);
         } else {
             value_as(a, t, temp);
