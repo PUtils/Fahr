@@ -1336,6 +1336,9 @@ void put_caught(i64 in 0..NODES c, i64 in 0..16 r) {
     } else {
         mem("store64", r, SP, sym_slot[s]);
     }
+    // The arenas of the try's block and those inside it are left, so what they have is freed.
+    i64 in 0..DEEP d = try_deep(c);
+    if (d > 0) { reset_arenas(d); }
     jump(node_label[c]);
 }
 

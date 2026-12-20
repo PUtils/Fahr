@@ -184,6 +184,45 @@ ngc void texts() {
     if (many.len > 2) { print(`text ${word} ${many[2]} ${many[0]}.\n`); }
 }
 
+// goto out of an arena's block resets it, as leaving the block does: 2000 rounds of 80000 bytes fit in memory only so.
+ngc void jumps() {
+    modulo i64 rounds = 0;
+    again:
+    rounds++;
+    if (rounds > 2000) { goto done; }
+    {
+        arena a;
+        panic i64[] * big = alloc<panic i64>(10000, a) else { ret; };
+        if (rounds % 2 == 0) { goto again decreases 2001 - rounds; }
+    }
+    goto again decreases 2001 - rounds;
+    done:
+    print(`jumps ${rounds}\n`);
+}
+
+// What is thrown out of a try resets the arenas inside it, here and in what it calls.
+ngc throws(panic i64) void fill_and_throw(edit arena a) {
+    panic i64[] * big = alloc<panic i64>(10000, a) else { ret; };
+    throw 5;
+}
+
+ngc void caught() {
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < 2000; i++) {
+        try {
+            arena a;
+            panic i64[] * big = alloc<panic i64>(10000, a) else { ret; };
+            if (i % 2 == 0) { throw 1; }
+            fill_and_throw(a);
+        } catch (panic i64 e) {
+            arena b;
+            panic i64[] * more = alloc<panic i64>(10000, b) else { ret; };
+            total = total + e else { ret; };
+        }
+    }
+    print(`caught ${total}\n`);
+}
+
 ngc panic i64 main() {
     globals();
     blocks();
@@ -195,6 +234,8 @@ ngc panic i64 main() {
     small();
     blocks_arenas();
     texts();
+    jumps();
+    caught();
     panic i64[] * huge = alloc<panic i64>(100000000) else { print("too big\n"); ret 0; };
     ret 1;
 }

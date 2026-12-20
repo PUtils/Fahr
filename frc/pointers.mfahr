@@ -1100,13 +1100,6 @@ void arena_address(i64 in 0..16 r, i64 in 0..SYMS s) {
 
 // arena a; in a block: empty, and reset when the code leaves the block.
 void open_arena(i64 in 0..NODES n, i64 in 0..SYMS s) {
-    for (i64 d = 1; d < DEEP; d++) {
-        if (d > deep) { break; }
-        if (open_kind[d] == X_TRY or open_kind[d] == X_CATCH) {
-            not_yet(n, "an arena in a try or a catch");
-            ret;
-        }
-    }
     i64 in 0..16 at = arenas_open;
     if (at >= 15) {
         too_big("too many arenas open at once");
@@ -1344,4 +1337,61 @@ void check_defrag_lends() {
             }
         }
     }
+}
+
+// Whether node m is where arena a is: after it is declared, and in its block.
+bool in_arena_scope(i64 in 0..SYMS a, i64 in 0..NODES m) {
+    ret m > sym_node[a] and m < sym_scope_end[a];
+}
+
+// goto label l at n: the arenas open here whose block the label is not in are reset. One the label is in, and that is not open here, would not have started.
+void goto_arenas(i64 in 0..NODES n, i64 in 0..SYMS l) {
+    i64 in 0..NODES at = sym_node[l];
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= arenas_open) { break; }
+        i64 j = arenas_open - 1 - i;
+        if (j in 0..16 and not in_arena_scope(arena_sym[j], at)) {
+            arena_address(1, arena_sym[j]);
+            call_routine(N_RESET);
+        }
+    }
+}
+
+// No goto goes into an arena's block past where it starts, where the arena would not have started.
+void check_arena_gotos() {
+    for (i64 f = 1; f < SYMS; f++) {
+        if (f > syms or failed) { ret; }
+        if (sym_kind[f] == S_FUNCTION and sym_node[f] != 0) {
+            i64 in 0..NODES end = node_end[sym_node[f]];
+            for (i64 n = sym_node[f]; n < NODES; n++) {
+                if (n >= end or failed) { break; }
+                i64 in 0..NODES g = node_child[n];
+                if (sort_of(g) == K_UNBOUND) { g = node_next[g]; }
+                if (is_rule(n, R_STATEMENT) and sort_of(g) == K_GOTO) {
+                    i64 in 0..SYMS l = node_sym[node_next[g]];
+                    i64 in 0..NODES at = sym_node[l];
+                    for (i64 a = sym_locals[f]; a < SYMS; a++) {
+                        if (a > sym_last[f]) { break; }
+                        if (sym_kind[a] == S_LOCAL and ty_form[sym_type[a]] == F_ARENA and sym_scope_end[a] != 0 and in_arena_scope(a, at) and not in_arena_scope(a, n)) {
+                            complain(n, "this goes to where an arena is, past where it starts");
+                            ret;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// How deep the try is whose catch is c.
+i64 in 0..DEEP try_deep(i64 in 0..NODES c) {
+    for (i64 i = 0; i < DEEP; i++) {
+        i64 d = deep - i;
+        if (d < 1) { ret 0; }
+        if (d in 0..DEEP and open_kind[d] == X_TRY) {
+            i64 in 0..NODES t = open_node_of[d];
+            if (c > t and c < node_end[t]) { ret d; }
+        }
+    }
+    ret 0;
 }

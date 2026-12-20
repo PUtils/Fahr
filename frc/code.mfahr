@@ -398,7 +398,7 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
     if (k == K_GOTO or k == K_UNBOUND) {
         i64 in 0..NODES g = first;
         if (k == K_UNBOUND) { g = node_next[g]; }
-        if (arenas_open > 0) { not_yet(n, "goto where an arena of a block is open"); }
+        goto_arenas(n, node_sym[node_next[g]]);
         jump(sym_slot[node_sym[node_next[g]]]);
         ret after;
     }
