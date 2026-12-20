@@ -1,0 +1,78 @@
+host void print(read str text) = 1;
+
+// merge, radix, count, bucket and a stable quick sort, which take memory: from the frame for an array whose length frc knows, and from alloc for one
+// it does not, which throws Undefined when there is none.
+struct R { modulo i64 k; modulo i64 order; }
+global { ngc modulo u64 seed = 99; }
+ngc modulo i64 next() { seed = seed * 6364136223846793005 + 1442695040888963407; ret (seed >> 33) as modulo i64; }
+ngc void fill(edit modulo i64[] a) { for (edit modulo i64 x in a) { x = next() % 1000 - 500; } }
+ngc bool up(read modulo i64[] a) {
+    modulo i64 last = -100000;
+    for (modulo i64 x in a) { if (x < last) { ret false; } last = x; }
+    ret true;
+}
+ngc bool down(read modulo i64[] a) {
+    modulo i64 last = 100000;
+    for (modulo i64 x in a) { if (x > last) { ret false; } last = x; }
+    ret true;
+}
+ngc throws(Undefined) void open_sorts(edit modulo i64[] a) {
+    sort(a, merge);
+    sort(a, radix, desc);
+    sort(a, bucket);
+    sortStable(a, quick);
+}
+ngc bool stable_ok(read R[] rs) {
+    modulo i64 pk = -1;
+    modulo i64 po = -1;
+    for (R r in rs) {
+        if (r.k < pk or r.k == pk and r.order < po) { ret false; }
+        pk = r.k;
+        po = r.order;
+    }
+    ret true;
+}
+ngc panic i64 main() {
+    modulo i64[200] a = 0;
+    bool all = true;
+    for (panic i64 round = 0; round < 10; round++) {
+        fill(a); sort(a, merge); all = all and up(a);
+        fill(a); sort(a, radix); all = all and up(a);
+        fill(a); sort(a, radix, desc); all = all and down(a);
+        fill(a); sort(a, bucket); all = all and up(a);
+        fill(a); sort(a, bucket, desc); all = all and down(a);
+        fill(a); sortStable(a, quick); all = all and up(a);
+        fill(a); sort(a, merge, desc); all = all and down(a);
+    }
+    print(`fixed ${all}\n`);
+    R[300] rs = 0;
+    bool st = true;
+    for (panic i64 round = 0; round < 4; round++) {
+        modulo i64 i = 0;
+        for (edit R r in rs) { r.k = next() % 7; r.order = i; i = i + 1; }
+        if (round == 0) { sort(rs, by: k, merge); }
+        if (round == 1) { sort(rs, by: k, radix); }
+        if (round == 2) { sort(rs, by: k, bucket); }
+        if (round == 3) { sort(rs, by: k, stable, quick); }
+        st = st and stable_ok(rs);
+    }
+    print(`stable ${st}\n`);
+    i64 in 0..50[9] c = [7, 3, 49, 0, 3, 12, 7, 1, 30];
+    sort(c, count);
+    for (i64 in 0..50 x in c) { print(`${x} `); }
+    sort(c, count, desc);
+    for (i64 in 0..50 x in c) { print(`${x} `); }
+    print("\n");
+    f64[6] f = [2.5, -1.0, 9.75, 0.0, -3.25, 2.5];
+    sort(f, bucket);
+    sort(f, merge, desc);
+    print("floats sorted\n");
+    try {
+        fill(a);
+        open_sorts(a);
+        print(`open ${up(a)}\n`);
+    } catch (Undefined) {
+        print("no memory\n");
+    }
+    ret 0;
+}

@@ -1,0 +1,19 @@
+host void print(read str text) = 1;
+
+// The options: by: a field, desc, stable and a method, in any order.
+struct R { modulo i64 k; modulo i64 order; }
+ngc panic i64 main() {
+    R[6] rs = 0;
+    rs[0].k = 2; rs[1].k = 1; rs[2].k = 2; rs[3].k = 1; rs[4].k = 0; rs[5].k = 2;
+    rs[0].order = 0; rs[1].order = 1; rs[2].order = 2; rs[3].order = 3; rs[4].order = 4; rs[5].order = 5;
+    R[6] a = sorted(rs, by: k, stable, select);
+    R[6] b = sorted(rs, by: k, desc, stable, insert);
+    R[6] c = sortedStable(rs, by: k, desc, bubble);
+    for (R r in a) { print(`${r.order} `); }
+    for (R r in b) { print(`${r.order} `); }
+    for (R r in c) { print(`${r.order} `); }
+    sort(rs, desc, by: order);
+    for (R r in rs) { print(`${r.order} `); }
+    print("\n");
+    ret 0;
+}

@@ -1068,6 +1068,9 @@ It changes how a file writes its indexes, not how an array is stored, so an arra
 - **Options in the call** combine what the short names do: `sort(xs, by: age, desc, stable);`.
 - **Memory for `merge`, `radix`, `count` and a stable sort under `ngc`** comes from an arena the caller gives, or from `alloc`, which can fail, and the sort
   then gives an error.
+- **That error is a throw of `Undefined`** (decided 2026-12-09): a sort that may run out of memory throws, and is caught as `catch (Undefined) { ... }`,
+  or its function says `throws(Undefined)`. Where the compiler proves the memory is there, as for an array whose length it knows, whose room it keeps in
+  the frame, the sort throws nothing.
 - **A sorted copy has the length of what it copies,** and the compiler checks it.
 - **A `list<T>` is sorted by relinking it,** so no value is moved.
 

@@ -108,6 +108,7 @@ i64 main() {
                 root = with_methods(root);
                 if (not failed and sig_len > 0) { read_sigs('i'); }
                 if (not failed) { bind_imports(root); }
+                if (not failed) { mark_sort_words(); }
                 if (not failed) { check_program(root); }
                 if (not failed) { check_defrag_lends(); }
                 if (not failed) { check_arena_gotos(); }

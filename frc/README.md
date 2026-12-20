@@ -334,7 +334,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   `none` or `err` the function gives back its own `none`, or an `err` with the same value, and otherwise `x?` is what is in `some` or `ok`. A function that
   uses `?` gives an `option` for an `option`, and a `result` with the same error type for a `result`. All the str inside cases and structs share one length, so
   a str taken out of one and put back in a longer one is refused.
-- **`throw`, `try` and `catch`.** One word in memory says which type was thrown, or 0, and the value is after it, in room for the largest type thrown.
+- **`throw`, `try` and `catch`.** `throw Undefined;` is caught by `catch (Undefined)`, which names nothing, and said as `throws(Undefined)`. One word in memory says which type was thrown, or 0, and the value is after it, in room for the largest type thrown.
   A `throw`, and a `?` on an `err`, go straight to the nearest `catch` of the type in the same function, if there is one. Otherwise `throw` writes the word and
   the value and leaves the function, and each call to a function that `throws` tests the word after it: to a `catch` here, or on out. Every type that can be
   thrown has to be caught or said in `throws( )`, and `main` throws nothing. A number thrown goes as the first integer type a `catch` or `throws( )` has.
@@ -361,7 +361,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   value, given back, put in another with `=` or started from another, it is a copy with nodes of its own, and a call's list moves instead. A call that gives
   one back is the value of a declaration, of `=` or of `ret`. A `str` in a node is kept as one in a struct is. A list or a map can be in a struct, an array or another list or map, and is copied and let go
   with what holds it: frc writes a routine for each such type that lets its nodes go, and one that copies them. Not yet: reading such an element out as a
-  copy, by `get`, `pop`, `popFront`, `remove` or `for` without `edit`, `sort`, and lists in HOL4's form.
+  copy, by `get`, `pop`, `popFront`, `remove` or `for` without `edit`, and lists in HOL4's form.
 - **`map<K,V>`** is five words: a list's three, its table of buckets, and the log2 of how many there are. An entry is linked in the order it was put in, so
   `for (K k, V v in m)` walks them in that order, and is in its bucket's chain too. A key is hashed with SipHash-1-3: a word as its eight bytes, and a `str`, which is kept in the entry after the value, as its bytes, and then found by its
   bytes too, and the table starts with 8 buckets and
@@ -409,6 +409,16 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   others are in the nodes of lists. An arena of a block is reset when the code leaves the block, by its end, `break`, `continue`, `goto`, `ret` or a
   throw to a `catch` outside it; a `goto` into an arena's block past where it starts is refused. Not yet: an arena in a struct or given back, a pointer
   to a list, a map or a handle, which waits for lists in globals and structs, and pointers in HOL4's form, so a function that uses one is not proved.
+- **Sort.** `sort`, `sortDesc`, `sortStable` and `sortBy` sort an array or a `list<T>` in place, and `sorted`, `sortedStable` and `sortedBy` give a copy as
+  the value of a declaration. After what is sorted come, in any order, a method, `desc`, `stable` and `by:` a field of a struct or a function
+  `bool f(read T a, read T b)`, true when `a` comes before `b`. frc writes a routine for each kind of sort a program has. An array is sorted in place by
+  `bubble`, `insert`, `select` or `quick`, and `sort(xs)` picks `insert` for 16 elements or fewer and `quick` for more, or `insert` when it is to be stable.
+  A stable `select` moves the first of those left down one place at a time. A list is sorted by a merge sort that relinks its nodes, which is stable, whatever
+  method is named. A `str` is ordered by its bytes. A key that does not fit the method, such as `count` without a range type, is refused. `merge`,
+  `radix` (a counting pass for each byte of the key), `count`, `bucket` (a counting pass into a bucket for each element, then `insert`) and a stable
+  `quick` (each part copied out before, the same as and after its pivot, in order) take memory as long as the array, and a table. For an array whose
+  length frc knows it is in the frame, up to 1 MB, so frc's count of the stack says it is there; otherwise it comes from `alloc`, and when there is none
+  the sort throws `Undefined`, caught by `catch (Undefined)`. Not yet: sorting by a function that throws or requires something.
 - **An array written out,** `[a, b, c]`, is the value of a declaration, of `=` or of `ret`, and has as many elements as the array. It is put together in the
   frame before the statement. Not yet: one anywhere else, and one inside another.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
@@ -421,7 +431,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   A float written in the program is its digits as a whole number, times or over a power of ten, both held exactly, so the one operation rounds it once. Up to
   2^53 and 10^22 for `f64`, and 2^24 and 10^10 for `f32`. An integer as `f32` keeps the bits under 2^11 as one, so it is rounded once too, and a
   `panic` integer's `Undefined` is NaN. `round(x, way)` takes the whole part with `ftoi`, the fraction exactly, and adds or takes one by the way; a NaN, or what
-  `i64` cannot hold, is `Undefined`. A float is not refined by what the program tests. Not yet: `%` on floats, `round` to anything but `panic i64`, `f16` and the other widths, and
+  `i64` cannot hold, is `Undefined`. `%` is C's `fmod`, exact, as musl works it out on the bits as whole numbers. A float is not refined by what the program tests. `round` gives what it goes to, when it is the whole value: a float, whole and with the sign of 0 kept, or an integer of 64 bits or fewer in any mode, where NaN is 0 in `clamp` and `modulo`, an infinity is the end it is past in `clamp` and 0 in `modulo`, and a float past 2^63, whole already, is wrapped or clamped exactly. Elsewhere it is `panic i64`. Not yet: `f16` and the other widths, and
   a float written with more digits than these.
 - **`over(x, mode);`** gives a variable, or every integer in an array, another mode in the code written from there to the end of its block, and
   the declared one again after it. Not yet: a field, and a whole `lazy struct`.
@@ -472,7 +482,7 @@ the bytecode level, and with it the source level switches on. The format is [`de
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 300 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 88 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
+mistakes have a message of their own, and each is checked too, as are 305 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 88 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
