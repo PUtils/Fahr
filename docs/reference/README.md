@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 114 |
-| **Pending** | Decided; its page is not yet written | 129 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 120 |
+| **Pending** | Decided; its page is not yet written | 123 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -77,20 +77,20 @@ A new page is written once its feature is designed.
 | [`panic`](panic.md) | Written | Gives `Undefined` on a signed type, and is proved not to wrap on an unsigned one. [Overflow modes](../design.md#overflow-modes) |
 | [`assertive`](assertive.md) | Written | Ends the program with exit code 126, saying nothing. [Overflow modes](../design.md#overflow-modes) |
 | [`wassertive`](wassertive.md) | Written | Wraps, saying nothing. [Overflow modes](../design.md#overflow-modes) |
-| `over` | Pending | A keyword: `over(x, modulo);` changes a variable's or field's mode to the end of its scope, for the code written there only. Needs its page: [over](../design.md#changing-a-mode-over) |
+| [`over`](over.md) | Written | A keyword: `over(x, modulo);` changes a variable's or field's mode to the end of its scope, for the code written there only: [over](../design.md#changing-a-mode-over) |
 
 ## Keywords and statements
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `host` | Pending | Declared in an `.ifahr` and imported like any module. A custom call has a dotted name, `= "acme.db.query"`, native or sandboxed; built-in ones keep their numbers. Only copied values cross. Needs its page: [host calls](../design.md#modules-and-host-calls) |
-| `global` | Pending | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). An initial value is a constant. Its own name is restricted while it is [lent](../design.md#a-lent-global) |
-| Labels, `@` | Pending | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls) |
+| [`host`](host.md) | Written | Declared in an `.ifahr` and imported like any module. A custom call has a dotted name, `= "acme.db.query"`, native or sandboxed; built-in ones keep their numbers. Only copied values cross: [host calls](../design.md#modules-and-host-calls) |
+| [`global`](global.md) | Written | Each global states where it lives, `gc` or `ngc`, as decided in [Memory](../design.md#memory). An initial value is a constant. Its own name is restricted while it is [lent](../design.md#a-lent-global) |
+| [Labels, `@`](label.md) | Written | Local to its file unless its `.ifahr` declares it, then used qualified or brought in by name: [modules](../design.md#modules-and-host-calls) |
 | [`if`, `else`](if.md) | Written |  |
 | [`while`](while.md) | Written | A loop not proved to end is a compile error, unless marked `unbound`: [Language](../design.md#language) |
 | [`for`](for.md) | Written | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
 | [`ret`](ret.md) | Written | `return` is a second spelling, valid wherever `ret` is: [names and returns](../design.md#names-and-returns) |
-| `ret if` | Pending | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
+| [`ret if`](ret-if.md) | Written | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; the `else` is required, and leaving it out, even with `unbound`, is refused: [conditional returns](../design.md#conditional-values-and-returns) |
 | [A call's fallback](fallback.md) | Written | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
 | [`break`](break.md) | Written | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
 | [`continue`](continue.md) | Written | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
@@ -103,7 +103,7 @@ A new page is written once its feature is designed.
 | [`Undefined`](undefined.md) | Written | The reserved value of a signed type or pointer, the value of what has no answer: [memory](../design.md#memory) |
 | [`true`, `false`](true-false.md) | Written |  |
 | [`gc`, `ngc`](gc-ngc.md) | Written | Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
-| `const` | Pending | Not in Fahr, and not reserved: [labels](../design.md#names-and-returns) name constants |
+| [`const`](const.md) | Written | Not in Fahr, and not reserved: [labels](../design.md#names-and-returns) name constants |
 | [`switch`](switch.md) | Written | Chooses by a value that is an integer, a `bool` or a `str`. Cases as `case 0: { ... }` or `case 200 => ...`, a warning if mixed. A bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value: [switch](../design.md#sum-types-match-and-switch) |
 | [`case`](case.md) | Written | One or more values, `case 0, 2, 4:`, or a range, `case 10..19:`: [switch](../design.md#sum-types-match-and-switch) |
 | [`default`, `else` in a switch](default.md) | Written | Optional, and either one: `else { ... }` stands for `default:`, and both in one switch is a compile error: [switch](../design.md#sum-types-match-and-switch) |
