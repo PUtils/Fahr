@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 67 |
-| **Pending** | Decided; its page is not yet written | 173 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 73 |
+| **Pending** | Decided; its page is not yet written | 167 |
 | | Total | 240 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -55,7 +55,7 @@ A new page is written once its feature is designed.
 | `as bits` | Pending | A bit cast between plain-bits types of the same `bitSize`. Needs its page: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
 | `union` | Pending | `enum` with payloads instead. [Sizes and no unions](../design.md#sizes-bit-casts-and-no-unions) |
 | `main` and `entry` | Pending | The program starts at `main` in `main.fahr`, or where `entry("file", name);` in `fahr.config` says. Any signature: the parameters are the arguments, by name or position; the return type picks the exit code. Needs its page: [the entry point](../design.md#the-entry-point) |
-| `enum` | Pending | A sum type: cases with payloads, `circle(f64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`; a plain case can have a number, given back by `as`, and one without gives `Undefined`. Case names are `Shape.circle`, short where the type is known. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
+| [`enum`](enum.md) | Written | A sum type: cases with payloads, `circle(modulo i64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`. Case names are `Shape.circle`, short where the type is known: [sum types](../design.md#sum-types-match-and-switch) |
 | `result` | Pending | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | `option` | Pending | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
 | [`str`](str.md) | Written | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes, [`count()`](count.md) its length in code points |
@@ -103,11 +103,11 @@ A new page is written once its feature is designed.
 | [`true`, `false`](true-false.md) | Written |  |
 | `gc`, `ngc` | Pending | Required on every function in Fahr, and an unmarked function is a compile error: [Memory](../design.md#memory) |
 | `const` | Pending | Not in Fahr, and not reserved: [labels](../design.md#names-and-returns) name constants |
-| `switch` | Pending | Chooses by a value of any standard type that is not a structure, `str` and floats included, with NaN and `-0.0` as cases of their own. Cases as `case 0: { ... }` or `case 200 => ...`, a warning if mixed. A bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `case` | Pending | One or more values, `case 0, 2, 4:`, or a range, `case 10..19:`. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `default`, `else` in a switch | Pending | Optional, and either one: `else { ... }` stands for `default:`, and both in one switch is a compile error. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `fallthrough` | Pending | At the end of a case, runs on into the next case's body, as in Go. Not in a switch used as a value. Needs its page: [switch](../design.md#sum-types-match-and-switch) |
-| `match` | Pending | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Gives a value, with no mixing of block and value arms; nested patterns, `some(circle c)`; guards, `circle c if (c.r > 10.0)`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
+| [`switch`](switch.md) | Written | Chooses by a value that is an integer, a `bool` or a `str`. Cases as `case 0: { ... }` or `case 200 => ...`, a warning if mixed. A bare `break;` leaves the loop around it, `break switch;` only the switch. Also a value: [switch](../design.md#sum-types-match-and-switch) |
+| [`case`](case.md) | Written | One or more values, `case 0, 2, 4:`, or a range, `case 10..19:`: [switch](../design.md#sum-types-match-and-switch) |
+| [`default`, `else` in a switch](default.md) | Written | Optional, and either one: `else { ... }` stands for `default:`, and both in one switch is a compile error: [switch](../design.md#sum-types-match-and-switch) |
+| [`fallthrough`](fallthrough.md) | Written | At the end of a case, runs on into the next case's body, as in Go. Not in a switch used as a value: [switch](../design.md#sum-types-match-and-switch) |
+| [`match`](match.md) | Written | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Gives a value, with no mixing of block and value arms; nested patterns, `wrap(num x)`; guards, `circle c if (c.r > 10)`: [match](../design.md#sum-types-match-and-switch) |
 | `?`, passing an error up | Pending | Postfix: passes an `err` or a `none` up, or to the `catch` inside `try`. Only before `;`, `)`, `,`, `]` or `.`. Needs its page: [errors](../design.md#errors) |
 | `try`, `catch` | Pending | Inside `try`, a `?` goes to the matching `catch`, with the error as a typed value, as in Swift. Needs its page: [errors](../design.md#errors) |
 | `throw` | Pending | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed. Needs its page: [errors](../design.md#errors) |
