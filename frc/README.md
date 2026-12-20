@@ -334,7 +334,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   `none` or `err` the function gives back its own `none`, or an `err` with the same value, and otherwise `x?` is what is in `some` or `ok`. A function that
   uses `?` gives an `option` for an `option`, and a `result` with the same error type for a `result`. All the str inside cases and structs share one length, so
   a str taken out of one and put back in a longer one is refused.
-- **`throw`, `try` and `catch`.** One word in memory says which type was thrown, or 0, and the value is after it, in room for the largest type thrown.
+- **`throw`, `try` and `catch`.** `throw Undefined;` is caught by `catch (Undefined)`, which names nothing, and said as `throws(Undefined)`. One word in memory says which type was thrown, or 0, and the value is after it, in room for the largest type thrown.
   A `throw`, and a `?` on an `err`, go straight to the nearest `catch` of the type in the same function, if there is one. Otherwise `throw` writes the word and
   the value and leaves the function, and each call to a function that `throws` tests the word after it: to a `catch` here, or on out. Every type that can be
   thrown has to be caught or said in `throws( )`, and `main` throws nothing. A number thrown goes as the first integer type a `catch` or `throws( )` has.
@@ -414,8 +414,11 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   `bool f(read T a, read T b)`, true when `a` comes before `b`. frc writes a routine for each kind of sort a program has. An array is sorted in place by
   `bubble`, `insert`, `select` or `quick`, and `sort(xs)` picks `insert` for 16 elements or fewer and `quick` for more, or `insert` when it is to be stable.
   A stable `select` moves the first of those left down one place at a time. A list is sorted by a merge sort that relinks its nodes, which is stable, whatever
-  method is named. A `str` is ordered by its bytes. A key that does not fit the method, such as `count` without a range type, is refused. Not yet: `merge`,
-  `bucket`, `radix` and `count` for an array, and a stable `quick`, which take memory, and sorting by a function that throws or requires something.
+  method is named. A `str` is ordered by its bytes. A key that does not fit the method, such as `count` without a range type, is refused. `merge`,
+  `radix` (a counting pass for each byte of the key), `count`, `bucket` (a counting pass into a bucket for each element, then `insert`) and a stable
+  `quick` (each part copied out before, the same as and after its pivot, in order) take memory as long as the array, and a table. For an array whose
+  length frc knows it is in the frame, up to 1 MB, so frc's count of the stack says it is there; otherwise it comes from `alloc`, and when there is none
+  the sort throws `Undefined`, caught by `catch (Undefined)`. Not yet: sorting by a function that throws or requires something.
 - **An array written out,** `[a, b, c]`, is the value of a declaration, of `=` or of `ret`, and has as many elements as the array. It is put together in the
   frame before the statement. Not yet: one anywhere else, and one inside another.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after

@@ -920,7 +920,8 @@ i64 in 0..MEM low_end() {
 }
 
 // Whether the program has alloc anywhere.
-bool allocs_used() { ret first_alloc() != 0; }
+// A sort can take memory from alloc too.
+bool allocs_used() { ret first_alloc() != 0 or sort_allocs; }
 
 i64 in 0..NODES first_alloc() {
     for (i64 n = 1; n < NODES; n++) {

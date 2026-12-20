@@ -784,14 +784,23 @@ i64 in 0..SYMS declare_method(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..NO
     ret s;
 }
 
+// The variable of catch c, or 0 for catch (Undefined), which has none.
+i64 in 0..NODES catch_var(i64 in 0..NODES c) {
+    if (sort_of(kid(c, 2)) == K_UNDEFINED) { ret 0; }
+    ret kid(c, 3);
+}
+
 // throws(T, U): the types function s can throw, each once.
 void read_throws(i64 in 0..SYMS s, i64 in 0..NODES w) {
     sym_throws_at[s] = throws_used;
     i64 in 0..NODES k = node_next[node_next[node_child[w]]];
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0 or failed or sort_of(k) == K_RPAREN) { break; }
-        i64 in 0..TYPES t = read_type(k, false);
-        if (failed or no_value(k, t)) { ret; }
+        i64 in 0..TYPES t = t_undefined;
+        if (sort_of(k) != K_UNDEFINED) {
+            t = read_type(k, false);
+            if (failed or no_value(k, t)) { ret; }
+        }
         if (throws_type(s, t)) { complain(k, "this type is already said to be thrown"); }
         if (throws_used >= PARTS - 1) {
             too_big("too many types thrown");
@@ -851,7 +860,8 @@ void check_caught(i64 in 0..NODES n, i64 in 0..TYPES t) {
         say_type(t);
         say(", which nothing catches: put it in try, with catch (");
         say_type(t);
-        say(" e), or say throws(");
+        if (t != t_undefined) { say(" e"); }
+        say("), or say throws(");
         say_type(t);
         say(") in front of the function\n");
     }
@@ -887,7 +897,7 @@ void check_throw(i64 in 0..NODES n) {
     }
     check_caught(x, t);
     if (failed) { ret; }
-    send(x, t);
+    if (t == t_undefined) { node_want[x] = t_skip; } else { send(x, t); }
     node_over[n] = t;
 }
 
@@ -1725,8 +1735,11 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         i64 in 0..NODES c = kid(n, 2);
         for (i64 i = 0; i < NODES; i++) {
             if (not is_rule(c, R_CATCH) or failed) { break; }
-            i64 in 0..TYPES t = read_type(kid(c, 2), false);
-            if (failed or no_value(kid(c, 2), t)) { ret 0; }
+            i64 in 0..TYPES t = t_undefined;
+            if (catch_var(c) != 0) {
+                t = read_type(kid(c, 2), false);
+                if (failed or no_value(kid(c, 2), t)) { ret 0; }
+            }
             node_over[c] = t;
             i64 in 0..NODES b = kid(n, 2);
             for (i64 j = 0; j < NODES; j++) {
@@ -1741,9 +1754,9 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         ret node_next[node_child[kid(n, 1)]];
     }
     if (is_rule(n, R_CATCH)) {
-        if (declare_local(kid(n, 3), node_over[n]) == 0) { ret 0; }
+        if (catch_var(n) != 0 and declare_local(kid(n, 3), node_over[n]) == 0) { ret 0; }
         open_up(after, W_SCOPE, mark);
-        ret node_next[node_child[kid(n, 5)]];
+        ret node_next[node_child[last_kid(n)]];
     }
     if (is_rule(n, R_RETURN)) {
         check_return(n);

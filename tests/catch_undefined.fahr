@@ -1,0 +1,19 @@
+// throw Undefined, caught by catch (Undefined), which names nothing, and passed on by a function that says throws(Undefined).
+ngc throws(Undefined) panic i64 g(modulo i64 x) {
+    if (x > 2) { throw Undefined; }
+    ret 0;
+}
+ngc throws(Undefined) panic i64 h(modulo i64 x) {
+    panic i64 y = g(x);
+    ret 5;
+}
+ngc panic i64 main() {
+    try {
+        panic i64 y = h(9);
+    } catch (str e) {
+        ret 1;
+    } catch (Undefined) {
+        ret 7;
+    }
+    ret 0;
+}

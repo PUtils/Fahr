@@ -13,6 +13,7 @@
 @N_HASH (33)        // SipHash-1-3 of the word in r2, in r0
 @N_FIND (34)        // the entry of map r1 with key r2 and hash r3 in r0, or 0
 @N_PLACE (35)       // entry r0, linked last in map r1, goes into its bucket, and the table grows if it has to
+@SORT_FRAME (1048576)  // the most memory a sort takes from the frame; past it, from alloc
 @N_MAP_DROP (52)    // every entry of map r1, of r2 bytes, and its table, are let go
 @N_HASH_STR (54)    // SipHash-1-3 of the bytes of the str at r1, in r0
 @N_FIND_STR (55)    // the entry of map r1 with the str key at r2, kept r0 bytes in, and hash r3, in r0, or 0
@@ -1178,13 +1179,20 @@ void type_sort(i64 in 0..NODES n) {
             not_yet(sorted, "sorting an array of i4 or u4");
             ret;
         }
-        if (m == 3 or m == 6 or m == 7 or m == 8) {
-            not_yet(a, "sorting an array by merge, bucket, radix or count, which takes memory from an arena or alloc");
-            ret;
-        }
-        if (so_stable and m == 2) {
-            not_yet(n, "a stable quick sort of an array, which takes memory: name bubble, insert or select");
-            ret;
+        i64 in 0..11 mm = m;
+        if (so_stable and m == 2) { mm = 10; }
+        if (sort_takes_memory(mm) and (ty_open[c] or sort_scratch(mm, e, key, ty_len[c]) > SORT_FRAME)) {
+            // Memory from alloc, which may have none: the sort throws Undefined.
+            if (by_fn) {
+                i64 in 0..SYMS f = name_sym[name_at_node(by)];
+                if (calls_defrag(f)) {
+                    not_yet(by, "a sort that takes memory from alloc, by a function that calls defrag, which could move it");
+                    ret;
+                }
+            }
+            check_caught(n, t_undefined);
+            if (failed) { ret; }
+            sort_allocs = true;
         }
     }
     if (sort_copy(which)) { node_type[n] = c; } else { node_type[n] = t_void; }
@@ -1242,7 +1250,7 @@ i64 in 0..32 sort_instance(i64 in 0..NODES n) {
             }
         }
     }
-    i64 in 0..10 m = 0;
+    i64 in 0..11 m = 0;
     if (so_method != 0) { m = sort_method_of(so_method); }
     bool list = ty_form[c] == F_LIST;
     if (list) { m = 3; }
@@ -1253,6 +1261,8 @@ i64 in 0..32 sort_instance(i64 in 0..NODES n) {
     }
     // Selection made stable: the first of those left comes down to i past each before it, and none other changes order.
     if (m == 4 and so_stable) { m = 9; }
+    // Quicksort made stable: each part is split into what is before the pivot, the same and after, each in its order, through memory.
+    if (m == 2 and so_stable) { m = 10; }
     bool desc = so_desc;
     for (i64 k = 0; k < 32; k++) {
         if (k >= sorts) { break; }
@@ -1289,6 +1299,10 @@ void code_sort_at(i64 in 0..NODES n, i64 in 0..NODES sorted) {
     work();
     if (ty_form[c] == F_ARRAY and ty_open[c]) { move(2, taken(1, SB)); } else if (ty_form[c] == F_ARRAY) { li(2, ty_len[c]); }
     move(1, taken(0, SA));
+    if (not sort_list[k] and sort_takes_memory(sort_method[k])) {
+        sort_with_memory(k, c);
+        ret;
+    }
     calls_out = true;
     for (i64 i = 0; i < 6; i++) { touched[i] = true; }
     touched[SA] = true;
@@ -1426,10 +1440,17 @@ void sort_routines() {
         sk(k, "@:\n");
         if (sort_list[k]) {
             sort_list_routine(k);
+        } else if (sort_takes_memory(sort_method[k])) {
+            sort_enter(192);
+            say("    store64 r1, r14, 112\n    store64 r2, r14, 120\n    store64 r3, r14, 128\n    mov r6, r1\n    mov r7, r2\n    li r12, 2\n    ltu r0, r2, r12\n");
+            sk(k, "    bnz r0, @z\n");
+            i64 in 0..11 m = sort_method[k];
+            if (m == 3) { sort_merge(k); } else if (m == 10) { sort_stable_quick(k); } else if (m == 7) { sort_radix(k); } else if (m == 8) { sort_count(k); } else { sort_bucket(k); }
+            sort_leave(k, 192);
         } else {
             sort_enter(128);
             say("    mov r6, r1\n    mov r7, r2\n");
-            i64 in 0..10 m = sort_method[k];
+            i64 in 0..11 m = sort_method[k];
             if (m == 1) { sort_bubble(k); } else if (m == 4 or m == 9) { sort_select(k, m == 9); } else if (m == 2) { sort_quick(k); } else { sort_insert(k); }
             sort_leave(k, 128);
         }
@@ -1573,4 +1594,457 @@ void sort_list_routine(i64 in 0..32 k) {
     sk(k, "@mf:\n    load64 r6, r14, 120\n    mov r7, r11\n@mb:\n    bnz r6, @mb1\n    jmp @mb2\n@mb1:\n    store64 r7, r6, 8\n    mov r7, r6\n    load64 r6, r6, 0\n    jmp @mb\n");
     sk(k, "@mb2:\n    load64 r1, r14, 112\n    load64 r0, r14, 120\n    store64 r0, r1, 0\n    store64 r7, r1, 8\n");
     sort_leave(k, 176);
+}
+
+// ---- sorts that take memory ----
+//
+// merge, bucket, radix, count and a stable quick sort of an array take memory as long as the array, and a table. For an array whose length frc knows,
+// and whose memory is no more than SORT_FRAME, it is in the frame, and frc's count of the stack says it is there. Otherwise it comes from alloc, and
+// with none the sort throws Undefined. The routine takes the array in r1, its length in r2 and the memory in r3; in its frame the three are at 112,
+// 120 and 128.
+
+
+bool sort_takes_memory(i64 in 0..11 m) { ret m == 3 or m == 6 or m == 7 or m == 8 or m == 10; }
+
+// How many a count sort's table has: the key's range
+i64 in 0..MEM count_range(i64 in 0..TYPES key) {
+    i64 span = highest(key) - lowest(key) + 1 else { ret MEM - 1; };
+    if (span in 1..MEM / 8) { ret span; }
+    ret MEM / 8 - 1;
+}
+
+// The table after the elements: how many bytes it has for n of them
+i64 in 0..MEM sort_table(i64 in 0..11 m, i64 in 0..TYPES e, i64 in 0..TYPES key, i64 in 0..MEM n) {
+    if (m == 10) { ret round_up(bytes_of(e), 8); }
+    if (m == 7) { ret 2048; }
+    if (m == 8) { ret times(count_range(key), 8); }
+    if (m == 6) { ret plus(times(n, 8), 8); }
+    ret 0;
+}
+
+i64 in 0..MEM sort_scratch(i64 in 0..11 m, i64 in 0..TYPES e, i64 in 0..TYPES key, i64 in 0..MEM n) {
+    ret plus(round_up(times(n, bytes_of(e)), 8), sort_table(m, e, key, n));
+}
+
+// The array is in r1 and its length in r2.
+void sort_with_memory(i64 in 0..32 k, i64 in 0..TYPES c) {
+    i64 in 0..TYPES e = sort_elem[k];
+    i64 in 0..11 m = sort_method[k];
+    calls_out = true;
+    for (i64 i = 0; i < 6; i++) { touched[i] = true; }
+    touched[SA] = true;
+    touched[SB] = true;
+    if (not ty_open[c]) {
+        i64 in 0..MEM bytes = sort_scratch(m, e, sort_key[k], ty_len[c]);
+        if (bytes <= SORT_FRAME) {
+            frame_address(3, room_for(bytes));
+            say("    jal r15, NS");
+            say_value(k);
+            put('\n');
+            ret;
+        }
+    }
+    // From alloc: the array, its length and the block are kept in the frame across the calls.
+    i64 in 0..MEM sort_slots = room_for(24);
+    mem("store64", 1, SP, sort_slots);
+    mem("store64", 2, SP, plus(sort_slots, 8));
+    say_at("    li r12, ", bytes_of(e));
+    say("    mul r1, r2, r12\n    li r12, 7\n    add r1, r1, r12\n    li r12, 3\n    shr r1, r1, r12\n    shl r1, r1, r12\n");
+    if (m == 6) { say("    li r12, 8\n    mul r3, r2, r12\n    add r1, r1, r3\n"); }
+    say_at("    li r12, ", plus(sort_table(m, e, sort_key[k], 0), 8));
+    say("    add r1, r1, r12\n    li r2, 1\n    li r3, 0\n    li r4, 0\n    li r5, 0\n");
+    call_routine(45);  // alloc, N_BALLOC in pointers.mfahr
+    mem("store64", 0, SP, plus(sort_slots, 16));
+    say("    mov r1, r0\n");
+    call_routine(47);  // N_DEAD
+    i64 in 0..MEM fine = new_label();
+    jump_if_not(0, fine);
+    throw_out(t_undefined, ZR);
+    put_label(fine);
+    mem("load64", 3, SP, plus(sort_slots, 16));
+    say("    li r12, 16\n    shl r3, r3, r12\n    shr r3, r3, r12\n");
+    mem("load64", 1, SP, sort_slots);
+    mem("load64", 2, SP, plus(sort_slots, 8));
+    say("    jal r15, NS");
+    say_value(k);
+    put('\n');
+    mem("load64", 1, SP, plus(sort_slots, 16));
+    call_routine(46);  // free, N_BFREE
+}
+
+// reg is the address of element idx of the array at base. r13 changes.
+void el_at(i64 in 0..32 k, i64 in 0..16 reg, i64 in 0..16 idx, i64 in 0..16 base) {
+    say_at("    li r13, ", bytes_of(sort_elem[k]));
+    op3("mul", reg, idx, 13);
+    op3("add", reg, reg, base);
+}
+
+// The element at r2 is copied to r1. r0, r3, r12 and r13 change.
+void copy_el(i64 in 0..32 k, i64 in 0..2000 tag) {
+    i64 in 0..MEM size = bytes_of(sort_elem[k]);
+    bool words = size % 8 == 0;
+    say("    li r3, 0\n");
+    sk(k, "@cA");
+    say_value(tag);
+    say_at(":\n    li r0, ", size);
+    say("    eq r0, r3, r0\n    bnz r0, ");
+    sk(k, "@cB");
+    say_value(tag);
+    if (words) {
+        say("\n    add r12, r2, r3\n    load64 r13, r12, 0\n    add r12, r1, r3\n    store64 r13, r12, 0\n    li r0, 8\n    add r3, r3, r0\n    jmp ");
+    } else {
+        say("\n    add r12, r2, r3\n    load8 r13, r12, 0\n    add r12, r1, r3\n    store8 r13, r12, 0\n    li r0, 1\n    add r3, r3, r0\n    jmp ");
+    }
+    sk(k, "@cA");
+    say_value(tag);
+    put('\n');
+    sk(k, "@cB");
+    say_value(tag);
+    say(":\n");
+}
+
+// Says "load64 reg, r14, at"
+void ld(i64 in 0..16 reg, i64 in 0..MEM at) { mem("load64", reg, SP, at); }
+
+// The table's address, after the elements: r3 + round_up(n * size, 8), in reg. r13 changes.
+void table_at(i64 in 0..32 k, i64 in 0..16 reg) {
+    ld(reg, 120);
+    say_at("    li r13, ", bytes_of(sort_elem[k]));
+    op3("mul", reg, reg, 13);
+    say("    li r13, 7\n");
+    op3("add", reg, reg, 13);
+    say("    li r13, 3\n");
+    op3("shr", reg, reg, 13);
+    op3("shl", reg, reg, 13);
+    ld(13, 128);
+    op3("add", reg, reg, 13);
+}
+
+// The n elements at from are copied to to, both bases in the frame at these places. r1 to r3, r8, r12, r13 and r0 change.
+void copy_all(i64 in 0..32 k, i64 in 0..MEM to, i64 in 0..MEM from, i64 in 0..1000 tag) {
+    say("    li r8, 0\n");
+    sk(k, "@kA");
+    say_value(tag);
+    say(":\n");
+    ld(0, 120);
+    say("    ltu r0, r8, r0\n    bnz r0, ");
+    sk(k, "@kB");
+    say_value(tag);
+    say("\n    jmp ");
+    sk(k, "@kC");
+    say_value(tag);
+    put('\n');
+    sk(k, "@kB");
+    say_value(tag);
+    say(":\n");
+    ld(1, to);
+    ld(2, from);
+    say_at("    li r13, ", bytes_of(sort_elem[k]));
+    say("    mul r13, r8, r13\n    add r1, r1, r13\n    add r2, r2, r13\n");
+    copy_el(k, tag + 500);
+    say("    li r12, 1\n    add r8, r8, r12\n    jmp ");
+    sk(k, "@kA");
+    say_value(tag);
+    put('\n');
+    sk(k, "@kC");
+    say_value(tag);
+    say(":\n");
+}
+
+// Merge sort from the bottom up: runs of width from src are merged into dst, which change places after each pass. r6 is src, r7 dst, r8 a, r9 b, r10
+// where the next goes; the width is at 136, the first of the pair at 144, its middle at 152 and its end at 160.
+void sort_merge(i64 in 0..32 k) {
+    say("    load64 r7, r14, 128\n    li r0, 1\n    store64 r0, r14, 136\n");
+    sk(k, "@Ma:\n    load64 r0, r14, 136\n    load64 r12, r14, 120\n    ltu r0, r0, r12\n    bnz r0, @Mb\n    jmp @Mz\n@Mb:\n    store64 r11, r14, 144\n");
+    sk(k, "@Mc:\n    load64 r0, r14, 144\n    load64 r12, r14, 120\n    ltu r0, r0, r12\n    bnz r0, @Md\n    jmp @Mn\n");
+    sk(k, "@Md:\n    load64 r8, r14, 144\n    mov r10, r8\n    load64 r12, r14, 136\n    add r9, r8, r12\n    load64 r12, r14, 120\n    ltu r0, r12, r9\n    bnz r0, @Me\n    jmp @Mf\n@Me:\n    mov r9, r12\n");
+    sk(k, "@Mf:\n    store64 r9, r14, 152\n    load64 r12, r14, 136\n    add r0, r8, r12\n    add r0, r0, r12\n    load64 r12, r14, 120\n    ltu r13, r12, r0\n    bnz r13, @Mf1\n    jmp @Mf2\n@Mf1:\n    mov r0, r12\n@Mf2:\n    store64 r0, r14, 160\n");
+    sk(k, "@Mg:\n    load64 r0, r14, 160\n    ltu r0, r10, r0\n    bnz r0, @Mh\n    jmp @Mm\n@Mh:\n    load64 r0, r14, 152\n    ltu r0, r8, r0\n    bnz r0, @Mi\n    jmp @Mtb\n");
+    sk(k, "@Mi:\n    load64 r0, r14, 160\n    ltu r0, r9, r0\n    bnz r0, @Mj\n    jmp @Mta\n@Mj:\n");
+    el_at(k, 1, 9, 6);
+    el_at(k, 2, 8, 6);
+    sort_less(k);
+    sk(k, "    bnz r0, @Mtb\n@Mta:\n");
+    el_at(k, 2, 8, 6);
+    sk(k, "    li r12, 1\n    add r8, r8, r12\n    jmp @Mcp\n@Mtb:\n");
+    el_at(k, 2, 9, 6);
+    sk(k, "    li r12, 1\n    add r9, r9, r12\n@Mcp:\n");
+    el_at(k, 1, 10, 7);
+    copy_el(k, 1);
+    sk(k, "    li r12, 1\n    add r10, r10, r12\n    jmp @Mg\n");
+    sk(k, "@Mm:\n    load64 r0, r14, 144\n    load64 r12, r14, 136\n    add r0, r0, r12\n    add r0, r0, r12\n    store64 r0, r14, 144\n    jmp @Mc\n");
+    sk(k, "@Mn:\n    mov r0, r6\n    mov r6, r7\n    mov r7, r0\n    load64 r0, r14, 136\n    add r0, r0, r0\n    store64 r0, r14, 136\n    jmp @Ma\n");
+    // What is sorted is in src: the array, or the memory, which goes back.
+    sk(k, "@Mz:\n    load64 r0, r14, 112\n    eq r0, r0, r6\n    bnz r0, @z\n");
+    copy_all(k, 112, 128, 2);
+}
+
+// Stable quicksort: the parts still to sort are pairs on the stack, as in quick. A part is split by a copy of its middle element, kept after the elements
+// in memory: those before it go to memory first, in their order, then those the same, then those after, and all go back. r7 is where the stack was, r8
+// and r9 the part's first and last, r10 the element looked at; the next place in memory is at r7 + 136, and how many came before the pivot at r7 + 144.
+void sort_stable_quick(i64 in 0..32 k) {
+    // The frame is reached through r7, as the stack below moves.
+    sk(k, "    li r12, 2\n    ltu r0, r2, r12\n    bnz r0, @z\n    li r12, 1\n    sub r9, r2, r12\n    mov r7, r14\n    li r12, 16\n    sub r14, r14, r12\n    store64 r11, r14, 0\n    store64 r9, r14, 8\n");
+    sk(k, "@Qa:\n    eq r0, r14, r7\n    bnz r0, @z\n    load64 r8, r14, 0\n    load64 r9, r14, 8\n    li r12, 16\n    add r14, r14, r12\n    ltu r0, r8, r9\n    bnz r0, @Qb\n    jmp @Qa\n@Qb:\n");
+    // The pivot is copied after the elements.
+    say("    load64 r1, r7, 120\n");
+    say_at("    li r13, ", bytes_of(sort_elem[k]));
+    say("    mul r1, r1, r13\n    li r13, 7\n    add r1, r1, r13\n    li r13, 3\n    shr r1, r1, r13\n    shl r1, r1, r13\n    load64 r13, r7, 128\n    add r1, r1, r13\n    store64 r1, r7, 152\n");
+    say("    add r10, r8, r9\n    li r12, 1\n    shr r10, r10, r12\n");
+    el_at(k, 2, 10, 6);
+    copy_el(k, 1);
+    say("    store64 r8, r7, 136\n");
+    stable_pass(k, 1);
+    say("    load64 r0, r7, 136\n    sub r0, r0, r8\n    store64 r0, r7, 144\n");
+    stable_pass(k, 2);
+    say("    load64 r0, r7, 136\n    store64 r0, r7, 160\n");
+    stable_pass(k, 3);
+    // Back to the array, from first to last
+    say("    mov r10, r8\n");
+    sk(k, "@Qc:\n    ltu r0, r9, r10\n    bnz r0, @Qd\n");
+    el_at(k, 1, 10, 6);
+    say("    load64 r2, r7, 128\n");
+    say_at("    li r13, ", bytes_of(sort_elem[k]));
+    say("    mul r13, r10, r13\n    add r2, r2, r13\n");
+    copy_el(k, 2);
+    sk(k, "    li r12, 1\n    add r10, r10, r12\n    jmp @Qc\n@Qd:\n");
+    // The part before: first to first + before - 1; the part after: the end of the same ones to last.
+    sk(k, "    load64 r0, r7, 144\n    li r12, 2\n    ltu r12, r0, r12\n    bnz r12, @Qe\n    add r0, r8, r0\n    li r12, 1\n    sub r0, r0, r12\n    li r12, 16\n    sub r14, r14, r12\n    store64 r8, r14, 0\n    store64 r0, r14, 8\n");
+    sk(k, "@Qe:\n    load64 r0, r7, 160\n    ltu r12, r0, r9\n    bnz r12, @Qf\n    jmp @Qa\n@Qf:\n    li r12, 16\n    sub r14, r14, r12\n    store64 r0, r14, 0\n    store64 r9, r14, 8\n    jmp @Qa\n");
+}
+
+// One pass over the part, which copies to memory the elements before the pivot (1), the same as it (2) or after it (3). The pivot is at r7 + 152.
+void stable_pass(i64 in 0..32 k, i64 in 1..4 which) {
+    say("    mov r10, r8\n");
+    sk(k, "@Qp");
+    say_value(which);
+    sk(k, ":\n    ltu r0, r9, r10\n    bnz r0, @Qx");
+    say_value(which);
+    put('\n');
+    if (which == 3) {
+        say("    load64 r1, r7, 152\n");
+        el_at(k, 2, 10, 6);
+        sort_less(k);
+    } else {
+        el_at(k, 1, 10, 6);
+        say("    load64 r2, r7, 152\n");
+        sort_less(k);
+        if (which == 2) {
+            sk(k, "    bnz r0, @Qn2\n    mov r12, r1\n    mov r1, r2\n    mov r2, r12\n");
+            sort_less(k);
+            say("    li r12, 1\n    xor r0, r0, r12\n");
+        }
+    }
+    sk(k, "    bnz r0, @Qt");
+    say_value(which);
+    sk(k, "\n    jmp @Qn");
+    say_value(which);
+    sk(k, "\n@Qt");
+    say_value(which);
+    say(":\n    load64 r1, r7, 136\n");
+    say_at("    li r13, ", bytes_of(sort_elem[k]));
+    say("    mul r1, r1, r13\n    load64 r13, r7, 128\n    add r1, r1, r13\n");
+    el_at(k, 2, 10, 6);
+    copy_el(k, 10 + which);
+    say("    load64 r0, r7, 136\n    li r12, 1\n    add r0, r0, r12\n    store64 r0, r7, 136\n");
+    sk(k, "@Qn");
+    say_value(which);
+    sk(k, ":\n    li r12, 1\n    add r10, r10, r12\n    jmp @Qp");
+    say_value(which);
+    sk(k, "\n@Qx");
+    say_value(which);
+    say(":\n");
+}
+
+// The key of the element at reg, as a whole number in r0: r12 and r13 change.
+void key_of(i64 in 0..32 k, i64 in 0..16 reg) {
+    load(sort_key[k], 0, reg, sort_at[k]);
+}
+
+// Where element r1 goes, in r4, by its key: how 0 is a byte of it for radix, 1 its place in the key's range for count, and 2 its bucket. r0, r4, r5,
+// r12 and r13 change; r1 stays.
+void index_of(i64 in 0..32 k, i64 in 0..3 how, i64 in 0..8 byte_at) {
+    i64 in 0..TYPES t = sort_key[k];
+    if (how == 0) {
+        say_at("    li r13, ", plus(sort_at[k], byte_at));
+        say("    add r12, r1, r13\n    load8 r4, r12, 0\n");
+        if (signed_int(ty_int[t]) and byte_at + 1 == bytes_of(t)) { say("    li r13, 128\n    xor r4, r4, r13\n"); }
+        if (sort_desc[k]) { say("    li r13, 255\n    xor r4, r4, r13\n"); }
+        ret;
+    }
+    key_of(k, 1);
+    if (how == 1) {
+        if (sort_desc[k]) {
+            li(13, highest(t));
+            say("    sub r4, r13, r0\n");
+        } else {
+            li(13, lowest(t));
+            say("    sub r4, r0, r13\n");
+        }
+        ret;
+    }
+    if (ty_form[t] == F_FLOAT) {
+        if (ty_int[t] == 2) { say("    stof r0, r0\n"); }
+        say("    load64 r13, r14, 152\n    fsub r4, r0, r13\n    load64 r13, r14, 160\n    fmul r4, r4, r13\n    ftoi r4, r4\n");
+        // r4 at most n - 1: what is past it, or NaN's, is the last bucket
+        i64 in 0..MEM inside = new_label();
+        say("    ltu r12, r4, r7\n");
+        jump_if(12, inside);
+        say("    li r13, 1\n    sub r4, r7, r13\n");
+        put_label(inside);
+    } else {
+        say("    load64 r13, r14, 152\n    sub r4, r0, r13\n    load64 r13, r14, 160\n    divu r4, r4, r13\n");
+    }
+    if (sort_desc[k]) { say("    li r13, 1\n    sub r12, r7, r13\n    sub r4, r12, r4\n"); }
+}
+
+// A counting pass: the table at r14 + 136, of r14 + 144 entries, is cleared and counted by each element's index_of; each entry then says where the first
+// of its own goes, each element is copied to memory there, in order, and all go back. r6 is the array and r7 its length; r8 to r10 change.
+void distribute(i64 in 0..32 k, i64 in 0..3 how, i64 in 0..8 byte_at, i64 in 0..1000 tag) {
+    say("    li r8, 0\n");
+    sk(k, "@Da");
+    say_value(tag);
+    say(":\n    load64 r0, r14, 144\n    ltu r0, r8, r0\n    bnz r0, ");
+    sk(k, "@Db");
+    say_value(tag);
+    say("\n    jmp ");
+    sk(k, "@Dc");
+    say_value(tag);
+    put('\n');
+    sk(k, "@Db");
+    say_value(tag);
+    say(":\n    load64 r9, r14, 136\n    li r13, 8\n    mul r12, r8, r13\n    add r9, r9, r12\n    store64 r11, r9, 0\n    li r12, 1\n    add r8, r8, r12\n    jmp ");
+    sk(k, "@Da");
+    say_value(tag);
+    put('\n');
+    sk(k, "@Dc");
+    say_value(tag);
+    say(":\n    li r8, 0\n");
+    sk(k, "@Dd");
+    say_value(tag);
+    say(":\n    ltu r0, r8, r7\n    bnz r0, ");
+    sk(k, "@De");
+    say_value(tag);
+    say("\n    jmp ");
+    sk(k, "@Df");
+    say_value(tag);
+    put('\n');
+    sk(k, "@De");
+    say_value(tag);
+    say(":\n");
+    el_at(k, 1, 8, 6);
+    index_of(k, how, byte_at);
+    say("    load64 r9, r14, 136\n    li r13, 8\n    mul r12, r4, r13\n    add r9, r9, r12\n    load64 r0, r9, 0\n    li r12, 1\n    add r0, r0, r12\n    store64 r0, r9, 0\n");
+    say("    li r12, 1\n    add r8, r8, r12\n    jmp ");
+    sk(k, "@Dd");
+    say_value(tag);
+    put('\n');
+    sk(k, "@Df");
+    say_value(tag);
+    say(":\n    li r8, 0\n    li r10, 0\n");
+    sk(k, "@Dg");
+    say_value(tag);
+    say(":\n    load64 r0, r14, 144\n    ltu r0, r8, r0\n    bnz r0, ");
+    sk(k, "@Dh");
+    say_value(tag);
+    say("\n    jmp ");
+    sk(k, "@Di");
+    say_value(tag);
+    put('\n');
+    sk(k, "@Dh");
+    say_value(tag);
+    say(":\n    load64 r9, r14, 136\n    li r13, 8\n    mul r12, r8, r13\n    add r9, r9, r12\n    load64 r0, r9, 0\n    store64 r10, r9, 0\n    add r10, r10, r0\n");
+    say("    li r12, 1\n    add r8, r8, r12\n    jmp ");
+    sk(k, "@Dg");
+    say_value(tag);
+    put('\n');
+    sk(k, "@Di");
+    say_value(tag);
+    say(":\n    li r8, 0\n");
+    sk(k, "@Dj");
+    say_value(tag);
+    say(":\n    ltu r0, r8, r7\n    bnz r0, ");
+    sk(k, "@Dk");
+    say_value(tag);
+    say("\n    jmp ");
+    sk(k, "@Dl");
+    say_value(tag);
+    put('\n');
+    sk(k, "@Dk");
+    say_value(tag);
+    say(":\n");
+    el_at(k, 1, 8, 6);
+    index_of(k, how, byte_at);
+    say("    load64 r9, r14, 136\n    li r13, 8\n    mul r12, r4, r13\n    add r9, r9, r12\n    load64 r0, r9, 0\n    li r12, 1\n    add r12, r0, r12\n    store64 r12, r9, 0\n");
+    say("    mov r2, r1\n");
+    say_at("    li r13, ", bytes_of(sort_elem[k]));
+    say("    mul r0, r0, r13\n    load64 r13, r14, 128\n    add r1, r0, r13\n");
+    copy_el(k, tag + 300);
+    say("    li r12, 1\n    add r8, r8, r12\n    jmp ");
+    sk(k, "@Dj");
+    say_value(tag);
+    put('\n');
+    sk(k, "@Dl");
+    say_value(tag);
+    say(":\n");
+    copy_all(k, 112, 128, tag);
+}
+
+// Radix: a counting pass for each byte of the key, from the lowest, each of which keeps the order of the last.
+void sort_radix(i64 in 0..32 k) {
+    table_at(k, 0);
+    say("    store64 r0, r14, 136\n    li r0, 256\n    store64 r0, r14, 144\n");
+    for (i64 d = 0; d < 8; d++) {
+        if (d >= bytes_of(sort_key[k])) { break; }
+        distribute(k, 0, d, 20 + d);
+    }
+}
+
+// Counting: one pass, with an entry for each number in the key's range.
+void sort_count(i64 in 0..32 k) {
+    table_at(k, 0);
+    say("    store64 r0, r14, 136\n");
+    li(0, count_range(sort_key[k]));
+    say("    store64 r0, r14, 144\n");
+    distribute(k, 1, 0, 40);
+}
+
+// Bucket: the lowest and highest keys, and from them a bucket for each element, in the order of the keys; one counting pass puts each in its bucket, and
+// insertion sorts what is in each bucket, which it finds next to each other.
+void sort_bucket(i64 in 0..32 k) {
+    i64 in 0..TYPES t = sort_key[k];
+    bool floats = ty_form[t] == F_FLOAT;
+    say("    mov r1, r6\n");
+    key_of(k, 1);
+    if (floats and ty_int[t] == 2) { say("    stof r0, r0\n"); }
+    say("    mov r9, r0\n    mov r10, r0\n    li r8, 1\n");
+    sk(k, "@Ba:\n    ltu r0, r8, r7\n    bnz r0, @Bb\n    jmp @Bc\n@Bb:\n");
+    el_at(k, 1, 8, 6);
+    key_of(k, 1);
+    if (floats and ty_int[t] == 2) { say("    stof r0, r0\n"); }
+    if (floats) {
+        say("    flt r12, r0, r9\n");
+    } else if (signed_int(ty_int[t])) {
+        say("    slt r12, r0, r9\n");
+    } else {
+        say("    ltu r12, r0, r9\n");
+    }
+    sk(k, "    bnz r12, @Bm\n    jmp @Bn\n@Bm:\n    mov r9, r0\n@Bn:\n");
+    if (floats) {
+        say("    flt r12, r10, r0\n");
+    } else if (signed_int(ty_int[t])) {
+        say("    slt r12, r10, r0\n");
+    } else {
+        say("    ltu r12, r10, r0\n");
+    }
+    sk(k, "    bnz r12, @Bx\n    jmp @By\n@Bx:\n    mov r10, r0\n@By:\n    li r12, 1\n    add r8, r8, r12\n    jmp @Ba\n@Bc:\n    store64 r9, r14, 152\n");
+    if (floats) {
+        say("    fsub r12, r10, r9\n    li r13, 1\n    sub r13, r7, r13\n    itof r13, r13\n    fdiv r12, r13, r12\n    store64 r12, r14, 160\n");
+    } else {
+        say("    sub r12, r10, r9\n    divu r12, r12, r7\n    li r13, 1\n    add r12, r12, r13\n    store64 r12, r14, 160\n");
+    }
+    table_at(k, 0);
+    say("    store64 r0, r14, 136\n    store64 r7, r14, 144\n");
+    distribute(k, 2, 0, 50);
+    sort_insert(k);
 }
