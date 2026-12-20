@@ -983,11 +983,7 @@ void check_goto(i64 in 0..NODES n) {
     if (unbound_word) { g = node_next[g]; }
     i64 in 0..NODES name = node_next[g];
     i64 in 0..SYMS s = name_sym[name_at_node(name)];
-    if (s != 0 and sym_kind[s] == S_LOOP) {
-        not_yet(name, "goto to a loop's name");
-        ret;
-    }
-    if (s == 0 or sym_kind[s] != S_LABEL) {
+    if (s == 0 or (sym_kind[s] != S_LABEL and sym_kind[s] != S_LOOP)) {
         complain(name, "there is no label of this name in the function");
         ret;
     }

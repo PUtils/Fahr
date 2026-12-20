@@ -435,8 +435,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   a float written with more digits than these.
 - **`over(x, mode);`** gives a variable, or every integer in an array, another mode in the code written from there to the end of its block, and
   the declared one again after it. Not yet: a field, and a whole `lazy struct`.
-- **`goto name;`** jumps to `name:` anywhere in the function. One back says `unbound`, or `decreases` and what gets smaller, which frc does not
-  prove yet. frc knows nothing at a label of what the function writes. Not yet: `goto` to a loop's name.
+- **`goto name;`** jumps to `name:` anywhere in the function. A loop's name is a label too, so `goto` to it starts the loop over, a `for` with its
+  first statement. One back says `unbound`, or `decreases` and what gets smaller, which frc does not prove yet. frc knows nothing at a label of what the function writes.
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
   `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 

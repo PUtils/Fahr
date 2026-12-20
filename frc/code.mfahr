@@ -327,6 +327,8 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
             code_each(l, after);
             ret node_next[node_child[last_kid(l)]];
         }
+        // A named loop puts its name's label at the top, so goto to the name starts it over, a for with its first statement.
+        if (node_sym[l] != 0) { put_label(sym_slot[node_sym[l]]); }
         i64 in 0..NODES start = loop_part(l, 0);
         if (start != 0) {
             i64 in 0..NODES ignored = 0;
@@ -912,7 +914,7 @@ void write_body() {
     // Each label goto goes to
     for (i64 l = sym_locals[s]; l < SYMS; l++) {
         if (l > sym_last[s]) { break; }
-        if (sym_kind[l] == S_LABEL) { sym_slot[l] = new_label(); }
+        if (sym_kind[l] == S_LABEL or sym_kind[l] == S_LOOP) { sym_slot[l] = new_label(); }
     }
     i64 in 0..NODES n = node_next[node_child[last_kid(sym_node[s])]];
     while (not failed) {

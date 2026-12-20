@@ -14,4 +14,16 @@ big:
         case 6: { shared: total = total + 1; }
     }
     print(`${total}\n`);
+    // goto to a loop's name starts it over, a for with its first statement.
+    modulo i64 passes = 0;
+    modulo i64 acc = 0;
+round:
+    for (modulo i64 i = 0; i < 3; i++) {
+        acc = acc + i;
+        if (i == 2 and passes < 1) {
+            passes = passes + 1;
+            unbound goto round;
+        }
+    }
+    print(`${acc}\n`);
 }
