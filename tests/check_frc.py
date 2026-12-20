@@ -178,7 +178,7 @@ WRONG = {
     "$ x = 1; }": "1:16: error: this name is not declared: x", "$ panic i64 a = b; }": "not declared: b", "$ g(); }": "1:16: error: this function is not declared: g",
     "$ panic i64 a = 1; panic i64 a = 2; }": "1:43: error: this name is already taken: a", "$ panic i64 f = 1; }": "already taken: f",
     "global { ngc bool g; } $ bool g = true; }": "already taken: g", "$ { panic i64 a = 1; } a = 2; }": "not declared: a", "$ for (panic i64 i = 0; i < 3; i++) { } i = 1; }": "not declared: i",
-    "ngc void g(panic i64 a, bool a) { }": "already taken here", "struct P { bool a; bool a; }": "already taken here", "struct P { P p; }": "this type is not declared above here",
+    "ngc void g(panic i64 a, bool a) { }": "already taken here", "struct P { bool a; bool a; }": "already taken here", "struct P { P p; }": "a struct cannot hold itself",
     "$ P p = 0; } struct P { bool a; }": "", "ngc P g() { P p = 0; ret p; } struct P { bool a; }": "this type is not declared above here",
     "$ panic i64 a = true; }": "this is bool, and goes to panic i64", "$ bool a = 1; }": "this is a number, and goes to bool", "$ panic i64 a = 1; panic i32 b = a; }": "this is panic i64, and goes to panic i32. Cast it with as",
     "$ panic i64 a = 1; panic u8 b = 2; bool c = a < b; }": "these two do not go together: panic i64 and panic u8. Cast one with as", "$ panic i64 a = 1; if (a) { } }": "a condition is a bool, and this is panic i64",
@@ -361,6 +361,17 @@ WRONG = {
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
     "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ future<bool> a = 0; }": "a future starts as a call to an async function", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
+    # Pointers, alloc and arenas
+    "$ panic i64 x = 1; panic i64 * p = &x; }": "only a global, or part of one, has an address", "gc void g() { panic i64[] * p = alloc<panic i64>(2) else { ret; }; free(p); }": "free is for ngc",
+    "global { ngc panic i64 g; } $ panic i64 * p = &g; free(p); }": "free takes what alloc gives", "ngc void g(panic i64 * p) { panic i64 v = *p else { ret; }; }": "could be Undefined, and is followed",
+    "$ panic i64[] * p = alloc<panic i64>(2) else { ret; }; *p = 1; }": "write one of them, like p[i] = v", "global { ngc arena a; } gc void g() { a.reset(); }": "reset is for ngc",
+    "ngc void g() { } $ panic i64[] * p = alloc<panic i64>(2) else { ret; }; g(); p[0] = 1; }": "could be Undefined, and is followed", "ngc void g(panic i64 * p, panic i64 * q) { if (p == q) { } }": "comparing pointers",
+    "$ panic i64[] * p = alloc<str>(2) else { ret; }; }": "alloc of a str", "$ panic i64[] * p = alloc<panic i64>(2) else { ret; }; p[2] = 1; }": "not proved to be inside the array",
+    "$ arena a; }": "an arena that is not a global", "struct B { arena a; }": "an arena that is not a global", "ngc void g(arena a) { }": "an arena that is not a global",
+    "global { ngc arena a; ngc arena b; } $ a = b; }": "an arena is not written", "ngc void g(panic i64 * q) { *q = 1; }": "could be Undefined, and is written through",
+    "ngc panic i64 h() { ret 1; } ngc void g(panic i64 * q) { if (q is Undefined) { ret; } *q = h(); }": "is written through", "ngc void g(panic i64 * q) { if (q is Undefined) { ret; } *q = 2; }": "",
+    "struct P { panic i64 x; } ngc panic i64 h() { ret 1; } ngc void g(P * q) { if (q is Undefined) { ret; } q.x = h(); }": "is followed", "struct P { panic i64 x; ptr<P> next; }": "",
+    "ngc void g(i64 in 0..9 n) { panic i64[] * p = alloc<panic i64>(n) else { ret; }; panic i64 * q = p; }": "could have no elements", "$ panic i64[] * p = alloc<panic i64>(4) else { ret; }; panic i64 * q = p; }": "", "$ panic i64[] * p = alloc<panic i64>(4) else { ret; }; if (p.len > 0) { panic i64 * q = p; } }": "",
 }
 
 

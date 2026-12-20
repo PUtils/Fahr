@@ -1,0 +1,64 @@
+host void print(read str text) = 1;
+
+// Blocks of gc functions are collected when alloc finds no room: what can be reached from the globals, the stacks and other blocks stays.
+struct Node {
+    panic i64 value;
+    Node * next;
+}
+
+gc Node * push(Node * head, panic i64 v) {
+    Node * n = alloc<Node>(1) else { ret head; };
+    n.value = v;
+    n.next = head;
+    ret n;
+}
+
+gc void chain() {
+    Node * keep = alloc<Node>(1) else { ret; };
+    keep.value = 0;
+    for (panic i64 i = 1; i <= 3000; i++) {
+        panic i64[] * junk = alloc<panic i64>(1000) else { print("out of room\n"); ret; };
+        if (junk.len > 0) { junk[0] = i; }
+        if (i % 30 == 0) { keep = push(keep, i); }
+    }
+    panic i64 total = 0;
+    panic i64 count = 0;
+    Node * at = keep;
+    unbound while (true) {
+        if (at is Undefined) { break; }
+        total = total + at.value else { ret; };
+        count++;
+        at = at.next;
+    }
+    print(`count ${count} total ${total}\n`);
+}
+
+// More blocks held by one block than the mark stack has room for.
+gc void wide() {
+    ptr<Node>[] * all = alloc<ptr<Node>>(70000) else { ret; };
+    for (panic i64 i = 0; i < all.len; i++) {
+        Node * n = alloc<Node>(1) else { ret; };
+        n.value = i;
+        all[i] = n;
+    }
+    for (panic i64 i = 0; i < 3000; i++) {
+        panic i64[] * junk = alloc<panic i64>(1000) else { print("out of room\n"); ret; };
+        if (junk.len > 0) { junk[0] = i; }
+    }
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < all.len; i++) {
+        Node * n = all[i];
+        if (n is Undefined) {
+            print("lost\n");
+            ret;
+        }
+        total = total + n.value else { ret; };
+    }
+    print(`wide ${total}\n`);
+}
+
+gc panic i64 main() {
+    chain();
+    wide();
+    ret 0;
+}

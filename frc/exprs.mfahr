@@ -44,6 +44,13 @@ void visit_kids(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         visit_awaited(last_kid(n), waiting);
         ret;
     }
+    if (is_rule(n, R_PRIMARY) and sort_of(k) == K_ALLOC) {
+        // Its type is not a value: only its count, and its arena
+        i64 in 0..NODES arena = kid(n, 7);
+        if (sort_of(arena) == K_NAME) { to_visit(arena, waiting); }
+        to_visit(kid(n, 5), waiting);
+        ret;
+    }
     if (is_rule(n, R_FALLBACK)) {
         // Only its value, after any type or err
         to_visit(fallback_value(n), waiting);
@@ -77,7 +84,7 @@ void put_in_order(i64 in 0..NODES root, bool first_time) {
         if (first_time) {
             node_type[n] = 0;
             node_want[n] = 0;
-            node_over[n] = 0;
+            if (not is_alloc(n)) { node_over[n] = 0; }
             node_sym[n] = 0;
             node_known[n] = false;
             node_value[n] = 0;
@@ -556,8 +563,10 @@ void type_unary(i64 in 0..NODES n) {
         if (is_int(x)) { node_type[n] = without_range(node_type[x]); }
     } else if (k == K_AWAIT) {
         node_type[n] = type_await(n, x, false);
+    } else if (k == K_STAR or k == K_PTR) {
+        node_type[n] = type_follow(n, x);
     } else {
-        not_yet(n, "pointers");
+        node_type[n] = type_address(n, x);
     }
 }
 
@@ -654,6 +663,15 @@ void type_comparison(i64 in 0..NODES n) {
         if (node_over[n] != 0) { node_type[n] = t_bool; }
         ret;
     }
+    if (k == K_IS and is_ptr(t)) {
+        node_over[n] = t;
+        node_type[n] = t_bool;
+        ret;
+    }
+    if (is_ptr(t) or is_ptr(node_type[b])) {
+        not_yet(o, "comparing pointers, but for is Undefined");
+        ret;
+    }
     if (k == K_IS) {
         if (not is_int(a)) { ret; }
     } else if (k == K_IN) {
@@ -705,8 +723,17 @@ void type_place(i64 in 0..NODES n) {
     i64 in 0..TYPES t = node_type[k];
     node_sym[n] = node_sym[k];
     k = node_next[k];
+    // A pointer in a variable is followed by what comes after it.
+    if (is_ptr(t) and k != 0 and is_rule(k, R_SUFFIX)) {
+        if (not followed_from(node_child[n])) { ret; }
+        t = ty_elem[t];
+    }
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0 or t == 0 or failed) { break; }
+        if (is_ptr(t) and is_rule(k, R_SUFFIX)) {
+            not_yet(k, "following a pointer that is not in a variable of its own: put it in one first");
+            ret;
+        }
         if (is_ask(k)) {
             t = type_ask(k, t);
             if (t != 0 and node_next[k] != 0) { not_yet(node_next[k], "anything after ?"); }
@@ -936,6 +963,10 @@ void type_call(i64 in 0..NODES n) {
         not_yet(n, "methods, and calling a value");
         ret;
     }
+    if (s == 0 and is_reset(n)) {
+        type_reset(n);
+        ret;
+    }
     if (tok_method[node_tok[f]]) {
         s = method_for(n, f);
         if (s == 0) { ret; }
@@ -951,6 +982,10 @@ void type_call(i64 in 0..NODES n) {
     }
     if (s == 0 and name == name_of("round", 0, 5)) {
         round_call(n);
+        ret;
+    }
+    if (s == 0 and pointer_call(n) != 0) {
+        type_pointer_call(n);
         ret;
     }
     if (s == 0) {
@@ -1181,9 +1216,13 @@ void type_part(i64 in 0..NODES n) {
                 not_yet(n, "this after a type's name");
             }
             if (c != 0) { made_case(n, name, c, node_next[name]); }
+        } else if (sort_of(first) == K_ALLOC) {
+            type_alloc(n);
         } else {
-            not_yet(n, "lists, maps, alloc and the like");
+            not_yet(n, "lists, maps and the like");
         }
+    } else if (is_free(n)) {
+        type_free(n);
     } else if (is_rule(n, R_CALL)) {
         type_call(n);
     } else if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
@@ -1341,6 +1380,8 @@ void number_fits(i64 in 0..NODES n, i64 in 0..TYPES t) {
 bool goes(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to) {
     if (from == to) { ret true; }
     if (from == 0 or to == 0) { ret false; }
+    // A block's first element
+    if (counted_ptr(from) and is_ptr(to) and ty_elem[to] == ty_elem[ty_elem[from]]) { ret true; }
     if (ty_form[from] == F_INT and ty_form[to] == F_INT and ty_int[from] == ty_int[to]) { ret true; }
     if (wrong(n)) {
         say("this is ");
@@ -1522,6 +1563,28 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
     if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX) or is_rule(n, R_FALLBACK)) { ret; }
     if (is_rule(n, R_UNARY) and sort_of(k) == K_AWAIT) {
         want_awaited(last_kid(n));
+        ret;
+    }
+    if (is_rule(n, R_PRIMARY) and sort_of(k) == K_ALLOC) {
+        node_want[kid(n, 5)] = t_i64;
+        if (sort_of(kid(n, 7)) == K_NAME) { node_want[kid(n, 7)] = node_type[kid(n, 7)]; }
+        ret;
+    }
+    if (pointer_call(n) != 0) {
+        node_want[first_argument(n)] = node_type[first_argument(n)];
+        ret;
+    }
+    if (is_free(n)) {
+        node_want[kid(n, 2)] = node_type[kid(n, 2)];
+        ret;
+    }
+    if (is_reset(n)) {
+        node_want[first_argument(n)] = node_type[first_argument(n)];
+        ret;
+    }
+    if (is_rule(n, R_UNARY) and sort_of(k) != K_LPAREN and sort_of(k) != K_MINUS and sort_of(k) != K_BANG and sort_of(k) != K_TILDE) {
+        // What * follows, or what & takes the address of
+        node_want[last_kid(n)] = node_type[last_kid(n)];
         ret;
     }
     if ((is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and (sort_of(k) == K_NAME or node_case[n] != 0)) {
@@ -1714,12 +1777,14 @@ i64 in 0..TYPES read_plain(i64 in 0..NODES n) {
     if (k == K_BOOL) { ret t_bool; }
     if (k == K_VOID) { ret t_void; }
     if (k == K_STR) { ret t_str; }
+    if (k == K_ARENA) { ret plain_type(F_ARENA); }
     if (k == K_FLOATTYPE) { ret float_type(n); }
     if (k == K_TYPENAME) {
         for (i64 b = named_from; b < BINDS; b++) {
             if (b >= named_to) { break; }
             if (bind_name[b] == name_at_node(n)) { ret bind_type[b]; }
         }
+        if (making_name != 0 and name_at_node(n) == making_name) { ret self_pointee(n); }
         i64 in 0..SYMS s = name_sym[name_at_node(n)];
         if (s != 0 and sym_kind[s] == S_GENERIC) {
             if (wrong(n)) {
@@ -1765,6 +1830,7 @@ i64 in 0..TYPES read_plain(i64 in 0..NODES n) {
         not_yet(n, "only integers, bool, structs and arrays");
         ret 0;
     }
+    if (pointer_base(n)) { ret read_named(n); }
     i64 in 0..NODES m = node_child[n];
     i64 in 0..7 mode = mode_of(sort_of(m));
     if (mode != M_NONE) { m = node_next[m]; }
@@ -1789,22 +1855,28 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
     if (not is_rule(n, R_TYPE)) { ret read_base(n); }
     i64 in 0..NODES b = node_child[n];
     i64 in 0..NODES last = last_kid(n);
-    if (sort_of(last) == K_STAR or sort_of(last) == K_PTR or sort_of(last) == K_RPAREN) {
-        not_yet(n, "pointers and functions as values");
+    if (sort_of(last) == K_RPAREN) {
+        not_yet(n, "functions as values");
         ret 0;
     }
-    i64 in 0..TYPES t = read_base(b);
     i64 in 0..1000 dims = 0;
+    i64 in 0..1000 stars = 0;
     i64 in 0..NODES k = node_next[b];
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0 or failed) { break; }
         if (sort_of(k) == K_LBRACKET) {
             if (dims < 999) { dims = dims + 1; }
-        } else if (sort_of(k) == K_STAR or sort_of(k) == K_PTR or sort_of(k) == K_FN) {
-            not_yet(k, "pointers and functions as values");
+        } else if (sort_of(k) == K_STAR or sort_of(k) == K_PTR) {
+            if (stars < 999) { stars = stars + 1; }
+        } else if (sort_of(k) == K_FN) {
+            not_yet(k, "functions as values");
         }
         k = node_next[k];
     }
+    bool was_behind = behind;
+    if (stars > 0) { behind = true; }
+    i64 in 0..TYPES t = read_base(b);
+    behind = was_behind;
     // The last length is the innermost one.
     for (i64 d = 999; d >= 1; d--) {
         if (d <= dims and not failed) {
@@ -1822,7 +1894,7 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
             if (ty_form[t] == F_LIST) { not_yet(k, "an array of lists"); }
             if (ty_form[t] == F_MAP) { not_yet(k, "an array of maps"); }
             if (sort_of(e) == K_RBRACKET) {
-                if (not open or d != 1) { complain(k, "an array's length can be left out only in a read or edit parameter"); }
+                if (not open and stars == 0 or d != 1) { complain(k, "an array's length can be left out only in a read or edit parameter, and behind a pointer"); }
                 t = array_type(t, 0, true);
             } else {
                 i64 in LOW..HIGH count = constant(e);
@@ -1833,6 +1905,10 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
                 }
             }
         }
+    }
+    for (i64 i = 0; i < 1000; i++) {
+        if (i >= stars or failed) { break; }
+        t = pointer_to_type(n, t);
     }
     ret t;
 }

@@ -121,6 +121,7 @@
 @K_SHL (36)
 @K_ROTL (37)
 @K_ROTR (217)
+@K_AMP (19)
 @K_BITAND (20)
 @K_BITOR (218)
 @K_CARET (52)

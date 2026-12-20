@@ -50,6 +50,10 @@
 @PL_FRAME (0)
 @PL_GLOBAL (1)
 @PL_FAR (2)         // its address is in the frame
+@PL_PTR (3)         // it is what the pointer in its variable points at
+@V_DEREF (44)       // *x, with the pointer x in temp
+@V_ALLOC (45)       // alloc<T>(count) at n, with the count in temp
+@V_FREE (46)        // free(p), with p in temp
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
     i64 in 0..FRAMES top = todo;
@@ -514,6 +518,15 @@ void look_at(i64 in 0..NODES n) {
         pl_slot = off;
         off = 0;
     }
+    if (is_ptr(t) and k != 0) {
+        // From here on, it is what the pointer points at.
+        pl_ptr_kind = pl_kind;
+        pl_kind = PL_PTR;
+        pl_slot = sym_slot[s];
+        pl_word = false;
+        off = 0;
+        t = ty_elem[t];
+    }
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0 or is_bit_suffix(k) or node_meth[k] != 0) { break; }
         i64 in 0..NODES x = node_next[node_child[k]];
@@ -556,7 +569,7 @@ void look_at(i64 in 0..NODES n) {
 // worked out when it is wanted.
 void find_sum(i64 in 0..NODES n) {
     i64 in 0..NODES k = node_next[variable_of(n)];
-    i64 in 0..TYPES t = sym_type[node_sym[variable_of(n)]];
+    i64 in 0..TYPES t = start_type(node_sym[variable_of(n)]);
     no_terms();
     term_strict = true;
     term_code = true;
@@ -577,7 +590,7 @@ void find_sum(i64 in 0..NODES n) {
     term_strict = false;
     term_code = false;
     i64 all = pl_off + term_rest else { ret; };
-    if (terms > 4 or terms < 1 or all < -1000000000 or all >= MEM or pl_length) { term_bad = true; }
+    if (terms > 4 or terms < 1 or all < -1000000000 or all >= MEM or pl_length or pl_kind == PL_PTR) { term_bad = true; }
     pl_sum = not term_bad;
 }
 
@@ -596,7 +609,7 @@ void do_indexes(i64 in 0..NODES n, i64 in 0..DEEP temp) {
         i64 in 0..NODES x = node_next[bracket];
         if (sort_of(bracket) == K_LBRACKET and not known_index(x)) {
             bool one = true;
-            i64 in 0..TYPES t = sym_type[node_sym[first]];
+            i64 in 0..TYPES t = start_type(node_sym[first]);
             i64 in 0..NODES j = node_next[first];
             for (i64 h = 0; h < NODES; h++) {
                 if (j == 0) { break; }
@@ -741,7 +754,17 @@ void reach(i64 in 0..DEEP temp) {
         i64 all = pl_off + rest;
         if (all in LOW..HIGH) { pl_off = all; }
     }
-    if (pl_kind == PL_FAR) {
+    if (pl_kind == PL_PTR) {
+        if (pl_moves) {
+            sum = taken(temp, SB);
+            if (sum == SA) {
+                move(SB, SA);
+                sum = SB;
+            }
+        }
+        pl_base = ptr_base(SA);
+        if (pl_moves) { op3("add", SA, SA, sum); }
+    } else if (pl_kind == PL_FAR) {
         i64 in 0..16 far = far_address(SA);
         pl_base = far;
         if (pl_moves) {
@@ -779,6 +802,7 @@ void packed_reach(i64 in 0..DEEP temp) {
     i64 in 0..16 base = SP;
     if (pl_kind == PL_GLOBAL) { base = ZR; }
     if (pl_kind == PL_FAR) { base = far_address(SA); }
+    if (pl_kind == PL_PTR) { base = ptr_base(SA); }
     li(3, 1);
     op3("shr", 4, SB, 3);
     op3("add", SA, base, 4);
@@ -803,6 +827,18 @@ void do_length(i64 in 0..NODES n, i64 in 0..DEEP temp, bool in_bytes) {
     i64 in 0..TYPES t = pl_type;
     if (heaped(t)) {
         list_length(temp);
+        ret;
+    }
+    if (pl_kind == PL_PTR and ty_form[t] == F_ARRAY and ty_open[t]) {
+        // In the header of the pointer's block
+        i64 in 0..16 b = ptr_base(SA);
+        i64 in 0..16 r = into(temp, SA);
+        mem("load64", r, b, 0 - 24);
+        if (in_bytes) {
+            li(3, bytes_of(ty_elem[t]));
+            op3("mul", r, r, 3);
+        }
+        hold(temp, r);
         ret;
     }
     i64 in 0..16 r = into(temp, SA);
@@ -1647,6 +1683,8 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
             for (i64 m = 0; m <= j; m++) { at = above(at); }
             if (is_big(part_type[p]) and not is_wide(part_type[p])) { do_next(V_VALUE, a, 0, part_type[p], at, 0); } else { value_as(a, part_type[p], at); }
         }
+    } else if (pointer_value(n, temp)) {
+        ret;
     } else if (k == K_NAME or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
         do_next(V_LOAD, n, 0, 0, temp, 0);
         do_indexes(n, temp);
@@ -1817,6 +1855,10 @@ bool as_sum(i64 in 0..NODES n, i64 in 0..DEEP temp) {
 }
 
 void do_is(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    if (is_ptr(t)) {
+        dead_test(temp);
+        ret;
+    }
     i64 in 0..16 from = taken(temp, SA);
     i64 in 0..16 r = into(temp, SA);
     if (can_be_undefined(t) and is_wide(t)) {
@@ -1929,6 +1971,9 @@ void work() {
         if (what == V_ARGS) { do_args(n, of, temp, number); }
         if (what == V_CALL) { write_call(n, temp); }
         if (what == V_AWAIT) { code_await(n, of, temp); }
+        if (what == V_DEREF) { code_deref(t, temp); }
+        if (what == V_ALLOC) { code_alloc(n, temp); }
+        if (what == V_FREE) { code_free(temp); }
         if (what == V_TELL) { tell_apart(n, of, temp); }
         if (what == V_SMETHOD) { do_str_method(n, t, temp); }
         if (what == V_SJOIN) { str_join(n, temp, number == 1); }
