@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 107 |
-| **Pending** | Decided; its page is not yet written | 136 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 109 |
+| **Pending** | Decided; its page is not yet written | 134 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -215,8 +215,8 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `requires`, `ensures` | Pending | A function's contract, part of the grammar. Needs its page: [loops and contracts](../design.md#loops-and-contracts) |
-| `invariant`, `decreases` | Pending | What a loop keeps, and what makes a loop or a recursive function end. Part of the grammar. Needs its page: [loops and contracts](../design.md#loops-and-contracts) |
+| [`requires`, `ensures`](requires-ensures.md) | Written | A function's contract, part of the grammar. [Loops and contracts](../design.md#loops-and-contracts) |
+| [`invariant`, `decreases`](invariant-decreases.md) | Written | What a loop keeps, and what makes a loop or a recursive function end. Part of the grammar. [Loops and contracts](../design.md#loops-and-contracts) |
 | `spec` | Pending | A definition, a pure function that runs. [Proofs](../design.md#proofs-in-the-program) |
 | `theorem` | Pending | A claim and its proof. [Proofs](../design.md#proofs-in-the-program) |
 | `example` | Pending | A checked example. [Proofs](../design.md#proofs-in-the-program) |
