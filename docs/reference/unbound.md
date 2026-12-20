@@ -37,6 +37,29 @@ Result:
 exit 0
 ```
 
+An `unbound recursive` function, with recursion enabled in the config: its call back is the last thing it does, a jump that takes no stack, so it needs no proof that it ends.
+
+```fahr-config
+recursion enable all function;
+```
+
+```fahr
+unbound recursive ngc void down(modulo i64 n) {
+    if (n == 0) { ret; }
+    down(n - 1);
+}
+ngc panic i64 main() {
+    down(3);
+    ret 0;
+}
+```
+
+Result:
+
+```text
+exit 0
+```
+
 `unbound` on a function that is not `recursive` is refused.
 
 ```fahr-refused
