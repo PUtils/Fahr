@@ -331,10 +331,6 @@ void bit_cast(i64 in 0..NODES n) {
         complain(x, "a bit cast is from a type whose every bit pattern is a value, as an integer with no range is");
         ret;
     }
-    if (is_wide(s) or is_wide(t)) {
-        not_yet(x, "a bit cast of i128 to u256");
-        ret;
-    }
     if (bits_of(ty_int[s]) != bits_of(width)) {
         if (wrong(n)) {
             say("a bit cast keeps every bit, so both types have the same bitSize, and ");
