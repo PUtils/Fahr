@@ -290,6 +290,71 @@ void code_list_start(i64 in 0..SYMS s, i64 in 0..NODES value) {
     }
 }
 
+// args() builds a fresh list<str> from the command-line buffer at run time. The loop keeps its cursor, its
+// remaining count and the node under construction in the frame, so it needs only the scratch registers that a
+// routine call clobbers anyway (r0-r5, SA, SB); the held values below this temp, which live in r6-r10, are left
+// untouched. Each argument is a str value [length][bytes]; one over the list's inner cap stops the run with code 2.
+void do_arg_list(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..TYPES t = node_type[n];
+    i64 in 0..MEM area = room_for(24);
+    i64 in 0..MEM cur = room_for(8);
+    i64 in 0..MEM left = room_for(8);
+    i64 in 0..MEM nd = room_for(8);
+    i64 in 0..MEM size = node_bytes(t, n);
+    mem("store64", ZR, SP, area);
+    mem("store64", ZR, SP, plus(area, 8));
+    mem("store64", ZR, SP, plus(area, 16));
+    li(1, plus(args_at, 8));
+    mem("store64", 1, SP, cur);
+    mem("load64", 1, ZR, args_at);
+    mem("store64", 1, SP, left);
+    i64 in 0..MEM loop = new_label();
+    i64 in 0..MEM done = new_label();
+    i64 in 0..MEM fit = new_label();
+    put_label(loop);
+    mem("load64", 1, SP, left);
+    jump_if_not(1, done);
+    mem("load64", 2, SP, cur);
+    mem("load64", SB, 2, 0);
+    li(SA, inner_cap);
+    op3("slt", SA, SA, SB);
+    jump_if_not(SA, fit);
+    li(0, 2);
+    say("    halt r0\n");
+    put_label(fit);
+    li(2, size);
+    call_routine(N_ALLOC);
+    mem("store64", 0, SP, nd);
+    mem("load64", 2, SP, cur);
+    mem("load64", 1, SP, nd);
+    li(SA, 16);
+    op3("add", 1, 1, SA);
+    copy_str();
+    frame_address(1, area);
+    mem("load64", 0, SP, nd);
+    move(3, ZR);
+    call_routine(N_LINK);
+    mem("load64", 2, SP, cur);
+    mem("load64", SB, 2, 0);
+    li(SA, 7);
+    op3("add", SB, SB, SA);
+    li(SA, 0 - 8);
+    op3("and", SB, SB, SA);
+    li(SA, 8);
+    op3("add", SB, SB, SA);
+    op3("add", 2, 2, SB);
+    mem("store64", 2, SP, cur);
+    mem("load64", 1, SP, left);
+    li(SA, 1);
+    op3("sub", 1, 1, SA);
+    mem("store64", 1, SP, left);
+    jump(loop);
+    put_label(done);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
 // A method of a list, called at call, whose arguments are in temp and above it.
 void list_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     i64 in 0..SYMS s = node_sym[call];

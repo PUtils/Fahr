@@ -497,6 +497,16 @@ void float_cast(i64 in 0..NODES n) {
 }
 
 // round(x, way): float x made whole, as panic i64, which is Undefined for a NaN
+// args() gives the command-line arguments as a list<str>, in order. It takes nothing.
+void type_args_call(i64 in 0..NODES n) {
+    if (first_argument(n) != 0) {
+        complain(n, "args() takes no arguments");
+        ret;
+    }
+    node_type[n] = make_type(F_LIST, 0, M_NONE, false, 0, 0, t_str, 0, false, 0);
+    args_used = true;
+}
+
 void round_call(i64 in 0..NODES n) {
     i64 in 0..NODES x = first_argument(n);
     i64 in 0..NODES w = 0;
@@ -1027,6 +1037,10 @@ void type_call(i64 in 0..NODES n) {
     }
     if (s == 0 and name == name_of("round", 0, 5)) {
         round_call(n);
+        ret;
+    }
+    if (s == 0 and name == name_of("args", 0, 4)) {
+        type_args_call(n);
         ret;
     }
     if (s == 0 and pointer_call(n) != 0) {

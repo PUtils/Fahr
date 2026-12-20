@@ -1764,16 +1764,11 @@ void write_entry_by_name(i64 in 0..SYMS s, i64 in 0..MEM bad, i64 in 0..MEM base
     put_label(walk_done);
 }
 
-// Read the command line (capability 9) and fill the entry's parameters before it runs. A missing, extra or
-// ill-typed argument prints a short message and stops with code 2. Each argument in the buffer is a str value.
-void write_entry_args(i64 in 0..SYMS s) {
-    if (sym_count[s] == 0) { ret; }
-    // A result-giving entry is passed the address of its result first, so its parameters start one word further down.
-    i64 in 0..MEM base = 1;
-    if (is_big(sym_type[s])) { base = 2; }
-    i64 in 0..MEM bad = new_label();
-    i64 in 0..MEM ok = new_label();
-    // A first call with no room reports the total length in r0.
+// Read the command line (capability 9) into the buffer before the entry runs. A first call with no room reports
+// the total length in r0; a line longer than the buffer stops the run with code 2. Each argument is a str value.
+void fill_args_buffer() {
+    i64 in 0..MEM over = new_label();
+    i64 in 0..MEM done = new_label();
     li(1, 0);
     li(2, 0);
     li(3, args_at);
@@ -1782,14 +1777,29 @@ void write_entry_args(i64 in 0..SYMS s) {
     say("    hostio 9\n");
     li(1, ARGS_ROOM);
     op3("slt", SB, 1, 0);
-    jump_if(SB, bad);
-    // Fill the buffer: r3 its address, r4 the total.
+    jump_if(SB, over);
     move(4, 0);
     li(3, args_at);
     li(1, 0);
     li(2, 0);
     li(5, 0);
     say("    hostio 9\n");
+    jump(done);
+    put_label(over);
+    li(0, 2);
+    say("    halt r0\n");
+    put_label(done);
+}
+
+// Fill the entry's parameters from the already-filled command-line buffer before it runs. A missing, extra or
+// ill-typed argument prints a short message and stops with code 2. Each argument in the buffer is a str value.
+void write_entry_args(i64 in 0..SYMS s) {
+    if (sym_count[s] == 0) { ret; }
+    // A result-giving entry is passed the address of its result first, so its parameters start one word further down.
+    i64 in 0..MEM base = 1;
+    if (is_big(sym_type[s])) { base = 2; }
+    i64 in 0..MEM bad = new_label();
+    i64 in 0..MEM ok = new_label();
     // Arguments are read by name when the first one begins with --, and by position otherwise.
     i64 in 0..MEM by_name = new_label();
     i64 in 0..MEM by_position = new_label();
@@ -1900,6 +1910,8 @@ void write_entry_result(i64 in 0..SYMS s) {
 
 void write_program(i64 in 0..NODES root) {
     i64 in 0..SYMS main_is = find_entry(root);
+    // args() gives a list<str>, whose nodes hold their bytes inline, so its inner cap is raised like a list parameter's.
+    if (args_used) { raise_inner(ARG_STR_CAP); }
     lay_out_structs();
     if (failed) { ret; }
     mute = true;
@@ -1958,7 +1970,7 @@ void write_program(i64 in 0..NODES root) {
     }
     // The command-line arguments the host fills in before the entry runs, when the entry takes any.
     args_at = 0;
-    if (main_is != 0 and sym_count[main_is] != 0) {
+    if (main_is != 0 and (sym_count[main_is] != 0 or args_used)) {
         args_at = at;
         at = round_up(plus(at, ARGS_ROOM), 8);
     }
@@ -2046,6 +2058,7 @@ void write_program(i64 in 0..NODES root) {
             emit_li64(3, result_at);
             mem("store64", 3, SP, -8);
         }
+        if (args_at != 0) { fill_args_buffer(); }
         write_entry_args(main_is);
         say("    jal r15, F");
         say_value(main_is);
@@ -2063,6 +2076,12 @@ void write_program(i64 in 0..NODES root) {
         needs[N_ALLOC] = true;
         needs[N_LINK] = true;
         if (is_text(ty_elem[part_type[lp]])) { needs[N_COPY] = true; }
+    }
+    // args() builds its list<str> in a body, but the prologue may be the only caller, so its routines are forced on here too.
+    if (args_used) {
+        needs[N_ALLOC] = true;
+        needs[N_LINK] = true;
+        needs[N_COPY] = true;
     }
     put('\n');
     exact_routines();

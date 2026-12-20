@@ -936,6 +936,10 @@ void check_given_lists() {
             complain(n, "a list or a map given back is put in a variable, as in list<T> xs = f(), which lets it go");
             ret;
         }
+        if (is_args(n) and not kept_where(n)) {
+            complain(n, "a list or a map given back is put in a variable, as in list<T> xs = f(), which lets it go");
+            ret;
+        }
         if (sort_copy(sort_call(n)) and not declared_where(n)) {
             not_yet(n, "a sorted copy that is not the value of a declaration, as in i64[4] b = sorted(a)");
             ret;
