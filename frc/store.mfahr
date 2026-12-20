@@ -89,6 +89,10 @@
 @S_LOCAL (5)
 @S_LOOP (6)
 @S_LABEL (8)        // a label that goto goes to, in sym_slot its label in the code
+@S_TRAIT (9)        // a trait, whose headers are the symbols after it, each an S_SIGNATURE with sym_owner the trait's own type
+@S_SIGNATURE (10)
+@S_GENERIC (11)     // a generic function or struct: a copy of it is made for each list of types it is used with, and is what is compiled
+@BINDS (4096)       // the types the copies of generics are made for
 @S_ENUM (7)         // an enum, whose cases are the symbols after it: each a struct of its payload, with sym_enum set
 
 // How a parameter is passed
@@ -534,4 +538,32 @@ global {
     i64 in 0..SYMS imports;             // the modules bound so far
     i64 in 0..NAMES[256] import_name;   // each bound module's name as written in the import
     i64 in 0..NAMES[256] import_lib;    // and its library identity (the canonical .ifahr path, interned)
+    i64 in 0..TYPES[SYMS] sym_owner;    // the type a method is of, from impl
+    i64 in 0..SYMS[SYMS] sym_trait;     // an impl's trait, kept on each of its methods
+    i64 in 0..TYPES impl_type;          // the type of the impl being read, or 0
+    i64 in 0..SYMS impl_trait;
+    bool[NAMES] name_method;            // a name some impl gives a function
+    bool[TOKENS] tok_method;            // a function's name that was after a dot: its function is found by the type of the first argument
+    i64 in 0..NODES[SYMS] sym_tparams;  // a generic's type parameters
+    i64 in 0..SYMS[SYMS] sym_template;  // the generic a copy is made of
+    i64 in 0..BINDS[SYMS] sym_binds;    // where a copy's types start in bind_type
+    i64 in 0..NAMES[BINDS] bind_name;   // a type parameter
+    i64 in 0..TYPES[BINDS] bind_type;   // and the type it is in one copy
+    i64 in 0..BINDS binds;
+    i64 in 0..BINDS named_from;         // the type parameters that have their types now
+    i64 in 0..BINDS named_to;
+    i64 in 0..SYMS making;              // the generic whose copy is being declared, or 0
+    i64 in 0..SYMS made_copy;           // a generic struct's copy that make_named has just declared, whose fields are still to be read
+    i64 in 0..NODES[64] work_node;      // what make_types_in has still to finish: a declaration, then copies it needs
+    i64 in 0..SYMS[64] work_sym;
+    i64 in 0..BINDS[64] work_from;
+    i64 in 0..BINDS[64] work_to;
+    i64 in 0..65 work_top;
+    i64 in 0..SYMS copy_wanted;              // a generic function whose copy a body calls, and is not made yet
+    i64 in 0..TYPES[16] wanted_types;
+    i64 in 0..17 wanted_count;
+    i64 in 0..TYPES[NODES] node_given;  // a type written in a call, as f<T>(...)
+    i64 in 0..TYPES[SYMS] impl_for_type; // each impl of a trait: its type
+    i64 in 0..SYMS[SYMS] impl_for_trait;
+    i64 in 0..SYMS impls;
 }

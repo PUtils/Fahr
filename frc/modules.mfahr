@@ -155,7 +155,7 @@ void register_interface(i64 in 0..NODES root) {
         } else if (is_rule(n, R_HOST)) {
             read_host(n);
         } else if (is_rule(n, R_HEADER)) {
-            read_header_body(n, n);
+            i64 in 0..SYMS hs = read_header_body(n, n);
         } else {
             not_yet(n, "only structs, hosts and functions in an .ifahr so far");
         }

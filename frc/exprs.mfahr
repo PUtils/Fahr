@@ -20,7 +20,7 @@ bool starts_value(i64 in 0..NODES n) {
 
 // The expressions right inside n.
 void visit_kids(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
-    if (node_rule[n] == 0) { ret; }
+    if (node_rule[n] == 0 or is_rule(n, R_TYPE_ARGS)) { ret; }
     i64 in 0..NODES k = node_child[n];
     if (is_rule(n, R_CAST) or is_rule(n, R_COMPARISON) and sort_of(node_next[k]) == K_IS) {
         to_visit(k, waiting);
@@ -793,6 +793,14 @@ void type_place(i64 in 0..NODES n) {
             node_over[k] = over;
             bits_of_node[k] = t;
             t = t_bool;
+        } else if (ty_form[t] == F_STRUCT and is_rule(k, R_SUFFIX) and sort_of(node_child[k]) == K_DOT and is_rule(node_next[second], R_CALL_ARGS)) {
+            if (wrong(second)) {
+                say_type(t);
+                say(" has no method ");
+                say_name(name_at_node(second));
+                put('\n');
+            }
+            ret;
         } else {
             not_yet(k, "methods");
             ret;
@@ -869,6 +877,7 @@ i64 in 0..NODES first_argument(i64 in 0..NODES call) {
     if (sort_of(node_child[call]) == K_TYPENAME) { args = kid(call, 3); }
     if (args == 0) { ret 0; }
     i64 in 0..NODES a = node_next[node_child[args]];
+    if (is_rule(node_child[args], R_TYPE_ARGS)) { a = node_next[a]; }
     if (sort_of(a) == K_RPAREN) { ret 0; }
     ret a;
 }
@@ -919,6 +928,10 @@ void type_call(i64 in 0..NODES n) {
         not_yet(n, "methods, and calling a value");
         ret;
     }
+    if (tok_method[node_tok[f]]) {
+        s = method_for(n, f);
+        if (s == 0) { ret; }
+    }
     if (s == 0 and size_call(n, name, args)) { ret; }
     if (s == 0 and name == name_of("round", 0, 5)) {
         round_call(n);
@@ -942,12 +955,15 @@ void type_call(i64 in 0..NODES n) {
         }
         ret;
     }
-    if (sym_kind[s] != S_FUNCTION and sym_kind[s] != S_HOST) {
-        complain(f, "this is not a function");
+    if (sym_kind[s] == S_GENERIC and is_rule(sym_node[s], R_FUNCTION)) {
+        s = call_copy(n, s, args);
+        if (s == 0) { ret; }
+    } else if (is_rule(node_child[args], R_TYPE_ARGS)) {
+        complain(node_child[args], "this function is not generic, so it takes no types");
         ret;
     }
-    if (sort_of(node_child[args]) != K_LPAREN) {
-        not_yet(args, "a call's types");
+    if (sym_kind[s] != S_FUNCTION and sym_kind[s] != S_HOST) {
+        complain(f, "this is not a function");
         ret;
     }
     for (i64 i = 0; i < PARTS; i++) {
@@ -1180,7 +1196,7 @@ void type_part(i64 in 0..NODES n) {
         }
     } else if (is_with(n)) {
         type_with(n);
-    } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX) or is_rule(n, R_VALUE_CASE) or is_rule(n, R_FALLBACK)) {
+    } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX) or is_rule(n, R_VALUE_CASE) or is_rule(n, R_FALLBACK) or is_rule(n, R_TYPE_ARGS)) {
         ret;
     } else {
         not_yet(n, "this kind of expression");
@@ -1675,7 +1691,20 @@ i64 in 0..TYPES read_plain(i64 in 0..NODES n) {
     if (k == K_STR) { ret t_str; }
     if (k == K_FLOATTYPE) { ret float_type(n); }
     if (k == K_TYPENAME) {
+        for (i64 b = named_from; b < BINDS; b++) {
+            if (b >= named_to) { break; }
+            if (bind_name[b] == name_at_node(n)) { ret bind_type[b]; }
+        }
         i64 in 0..SYMS s = name_sym[name_at_node(n)];
+        if (s != 0 and sym_kind[s] == S_GENERIC) {
+            if (wrong(n)) {
+                say_name(name_at_node(n));
+                say(" takes types: write them after it, as in ");
+                say_name(name_at_node(n));
+                say("<T>\n");
+            }
+            ret 0;
+        }
         if (s != 0) {
             if (sym_kind[s] == S_STRUCT or sym_kind[s] == S_ENUM) { ret make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, s); }
         }

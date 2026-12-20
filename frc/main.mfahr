@@ -105,7 +105,8 @@ i64 main() {
         if ((command == 'c' or command == 'h' or command == 'a' or command == 'p') and not failed) {
             make_types();
             if (is_rule(root, R_PROGRAM)) {
-                if (sig_len > 0) { read_sigs('i'); }
+                root = with_methods(root);
+                if (not failed and sig_len > 0) { read_sigs('i'); }
                 if (not failed) { bind_imports(root); }
                 if (not failed) { check_program(root); }
                 if (not failed and sig_len > 0) { read_sigs('e'); }
