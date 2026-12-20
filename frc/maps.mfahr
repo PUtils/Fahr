@@ -63,6 +63,10 @@ bool heaped(i64 in 0..TYPES t) { ret ty_form[t] == F_LIST or ty_form[t] == F_MAP
 // map<K, V> m = { k: v, ... }; or = 0 for none.
 void check_map_start(i64 in 0..NODES name, i64 in 0..NODES value, i64 in 0..TYPES t) {
     if (word_is(value, "0")) { ret; }
+    if (value != 0 and (is_name(no_parens(value)) or written_call(no_parens(value)))) {
+        check_given(value, t);
+        ret;
+    }
     if (value == 0 or not is_rule(value, R_PRIMARY) or sort_of(node_child[value]) != K_LBRACE) {
         complain(name, "a map starts with its entries, as in = { 1: 2 }, or = 0 for none");
         ret;
@@ -296,6 +300,10 @@ void code_map_start(i64 in 0..SYMS s, i64 in 0..NODES value) {
     i64 in 0..TYPES t = sym_type[s];
     sym_slot[s] = room_for(40);
     for (i64 i = 0; i < 5; i++) { mem("store64", ZR, SP, plus(sym_slot[s], i * 8)); }
+    if (value != 0 and not word_is(value, "0") and not (is_rule(value, R_PRIMARY) and sort_of(node_child[value]) == K_LBRACE)) {
+        start_as(s, value);
+        ret;
+    }
     i64 in 0..NODES a = first_entry(value);
     for (i64 i = 0; i < NODES; i++) {
         if (a == 0 or failed) { ret; }
@@ -520,4 +528,129 @@ void map_routines() {
         say("    mov r4, r5\nN36a:\n    load64 r5, r4, 0\n    eq r12, r5, r0\n    bnz r12, N36b\n    li r12, 16\n    add r4, r5, r12\n    jmp N36a\n");
         say("N36b:\n    load64 r5, r0, 16\n    store64 r5, r4, 0\n    jr r15\n");
     }
+}
+
+// ---- Copies of lists and maps ----
+
+// Whether a value of type t is a list or a map, which has nodes of its own.
+bool has_nodes(i64 in 0..TYPES t) { ret ty_form[t] == F_LIST or ty_form[t] == F_MAP; }
+
+// The list or map of type t at r2 is copied into the one at r1, each node a node of its own: the elements of a list, or a map's entries with their hashes, keys
+// and values, each linked in the same order, and an entry put in its bucket.
+void copy_owned(i64 in 0..TYPES t, i64 in 0..NODES at) {
+    bool is_map = ty_form[t] == F_MAP;
+    i64 in 0..MEM size = node_bytes(t, at);
+    i64 in 0..MEM first = 16;
+    i64 in 0..MEM words = 3;
+    if (is_map) {
+        size = entry_bytes(t, at);
+        first = 24;
+        words = 5;
+    }
+    i64 in 0..MEM dest = round_up(room_for(8), 8);
+    i64 in 0..MEM cur = round_up(room_for(8), 8);
+    for (i64 i = 0; i < 5; i++) {
+        if (i < words) { mem("store64", ZR, 1, i * 8); }
+    }
+    mem("store64", 1, SP, dest);
+    mem("load64", 2, 2, 0);
+    mem("store64", 2, SP, cur);
+    i64 in 0..MEM again = new_label();
+    i64 in 0..MEM done = new_label();
+    put_label(again);
+    mem("load64", 2, SP, cur);
+    jump_if_not(2, done);
+    li(2, size);
+    call_routine(N_ALLOC);
+    mem("load64", 2, SP, cur);
+    for (i64 w = 0; w < 128; w++) {
+        i64 in 0..1024 off = w * 8;
+        if (off >= size) { break; }
+        if (off >= first) {
+            mem("load64", 3, 2, off);
+            mem("store64", 3, 0, off);
+        }
+    }
+    mem("load64", 1, SP, dest);
+    move(3, ZR);
+    call_routine(N_LINK);
+    if (is_map) {
+        mem("load64", 1, SP, dest);
+        call_routine(N_PLACE);
+    }
+    mem("load64", 2, SP, cur);
+    mem("load64", 2, 2, 0);
+    mem("store64", 2, SP, cur);
+    jump(again);
+    put_label(done);
+}
+
+// The list or map at r1 lets its nodes go, and is empty. r1 stays.
+void drop_at(i64 in 0..TYPES t, i64 in 0..NODES at) {
+    if (ty_form[t] == F_MAP) {
+        li(2, entry_bytes(t, at));
+        call_routine(N_MAP_DROP);
+    } else {
+        li(2, node_bytes(t, at));
+        call_routine(N_EMPTY);
+    }
+}
+
+// List or map s starts as value: the nodes of a call's, which move, or a copy of another's.
+void start_as(i64 in 0..SYMS s, i64 in 0..NODES value) {
+    i64 in 0..TYPES t = sym_type[s];
+    evaluate_given(value, t, 0);
+    move(2, taken(0, SA));
+    frame_address(1, sym_slot[s]);
+    if (is_call(no_parens(value))) { copy_bytes(bytes_of(t)); } else { copy_owned(t, value); }
+}
+
+// Whether call n, which gives a list or a map, is where its nodes are kept: the value of a declaration, of x = v, or of ret.
+bool kept_where(i64 in 0..NODES n) {
+    for (i64 k = 1; k < NODES; k++) {
+        if (k >= n) { ret false; }
+        if (node_end[k] > n) {
+            i64 in 0..NODES first = node_child[k];
+            if (is_rule(k, R_DECLARATION)) {
+                i64 in 0..NODES name = node_next[first];
+                if (no_parens(node_next[node_next[name]]) == n) { ret true; }
+            }
+            if (is_rule(k, R_SIMPLE) and sort_of(node_next[first]) == K_EQUALS and no_parens(node_next[node_next[first]]) == n) { ret true; }
+            if (is_rule(k, R_RETURN)) {
+                i64 in 0..NODES v = node_next[first];
+                if (sort_of(first) == K_UNBOUND) { v = node_next[v]; }
+                if (no_parens(v) == n) { ret true; }
+            }
+        }
+    }
+    ret false;
+}
+
+// A list or a map a function gives back is put in a variable, which lets its nodes go.
+void check_given_lists() {
+    for (i64 n = 1; n < NODES; n++) {
+        if (n >= nodes or failed) { ret; }
+        i64 in 0..SYMS s = node_sym[n];
+        if (is_call(n) and s != 0 and sym_kind[s] == S_FUNCTION and has_nodes(sym_type[s]) and not kept_where(n)) {
+            complain(n, "a list or a map given back is put in a variable, as in list<T> xs = f(), which lets it go");
+            ret;
+        }
+    }
+}
+
+// Whether n is only a name, inside whatever rules have it alone.
+bool is_name(i64 in 0..NODES n) {
+    i64 in 0..NODES k = n;
+    for (i64 i = 0; i < 16; i++) {
+        if (k == 0) { ret false; }
+        if (sort_of(k) == K_NAME) { ret node_next[k] == 0 or k == n; }
+        if (node_child[k] == 0 or node_next[node_child[k]] != 0) { ret false; }
+        k = node_child[k];
+    }
+    ret false;
+}
+
+// Whether n is written as a call, f(...), before it is typed.
+bool written_call(i64 in 0..NODES n) {
+    ret (is_rule(n, R_CALL) or is_rule(n, R_PRIMARY)) and sort_of(node_child[n]) == K_NAME and is_rule(node_next[node_child[n]], R_CALL_ARGS);
 }

@@ -1,0 +1,39 @@
+host void print(read str text) = 1;
+
+// Lists and maps are values: given by value, given back, and put in another with =, each is a copy with nodes of its own, and a call's moves.
+ngc list<panic i64> range(i64 in 0..1000 n) {
+    list<panic i64> xs = [];
+    for (panic i64 i = 0; i < n; i++) { xs.push(i); }
+    ret xs;
+}
+ngc panic i64 total(list<panic i64> xs) {
+    xs.push(1000);
+    panic i64 t = 0;
+    for (panic i64 x in xs) { t = t + x else { ret -1; }; }
+    ret t;
+}
+ngc map<panic i64, panic i64> squares(i64 in 0..1000 n) {
+    map<panic i64, panic i64> m = 0;
+    for (panic i64 i = 0; i < n; i++) { m.set(i, i * i); }
+    ret m;
+}
+global { ngc list<panic i64> keep; }
+ngc panic i64 main() {
+    panic i64 grand = 0;
+    for (panic i64 r = 0; r < 3000; r++) {
+        list<panic i64> a = range(100);
+        list<panic i64> b = a;
+        b.push(5);
+        panic i64 t = total(a);
+        a = b;
+        keep = a;
+        map<panic i64, panic i64> m = squares(10);
+        map<panic i64, panic i64> m2 = m;
+        m2.set(3, 0);
+        panic i64 s9 = match (m.get(9)) { some v => v.value, none => -1, };
+        panic i64 s3 = match (m2.get(3)) { some v => v.value, none => -1, };
+        grand = grand + t + a.len + b.len + s9 + s3 + m2.len else { ret 1; };
+    }
+    print(`${grand} ${keep.len}\n`);
+    ret 0;
+}

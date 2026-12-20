@@ -39,7 +39,10 @@ void give_back(i64 in 0..DEEP temp) {
     if (is_big(t)) {
         move(2, taken(temp, SA));
         if (sym_size[fn] >= 8) { mem("load64", 1, SP, sym_size[fn] - 8); } else { mem("load64", 1, SP, 0); }
-        if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+        if (has_nodes(t) and not owned_moves) {
+            // A copy goes back, and what is in the function's variables is let go as it leaves.
+            copy_owned(t, sym_node[fn]);
+        } else if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
     } else {
         keep_in(0, taken(temp, SA));
     }
@@ -158,7 +161,9 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
             ret 0;
         }
         evaluate_given(value, t, temp);
+        owned_moves = is_call(no_parens(value));
         do_store(place, 0, temp, fit_put[value] == 1);
+        owned_moves = false;
         ret code_handler(node_next[value], after, temp, t);
     }
     bool up = sort_of(a) == K_UP or sort_of(b) == K_UP;
@@ -231,7 +236,9 @@ void code_return(i64 in 0..NODES n) {
         k = node_next[node_next[k]];
     }
     evaluate_given(k, t, 0);
+    owned_moves = is_call(no_parens(k));
     give_back(0);
+    owned_moves = false;
 }
 
 // break and continue, with the name of a loop or without
@@ -843,6 +850,17 @@ void write_body() {
             copy_str();
             sym_slot[v] = area;
             sym_far[v] = false;
+        }
+        if (has_nodes(t) and part_pass[p] == P_COPY) {
+            // A list or a map given by value: a copy of its own, which it lets go as it leaves
+            i64 in 0..MEM area = round_up(room_for(bytes_of(t)), 8);
+            mem("load64", 2, SP, sym_slot[v]);
+            frame_address(1, area);
+            copy_owned(t, sym_node[s]);
+            sym_slot[v] = area;
+            sym_far[v] = false;
+            sym_scope_end[v] = node_end[sym_node[s]];
+            own_value(sym_node[v], v);
         }
         if (not sym_far[v] and sym_lent[v]) {
             mem("load64", 1, SP, sym_slot[v]);
