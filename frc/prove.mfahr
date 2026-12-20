@@ -845,7 +845,9 @@ void do_place(i64 in 0..NODES n) {
             // .len
             of_type(n, t_i64);
             part_known[n] = true;
-            if (ty_open[t]) {
+            if (heaped(t)) {
+                part_from[n] = 0;
+            } else if (ty_open[t]) {
                 part_from[n] = 0;
                 if (whole) {
                     part_len[n] = s;

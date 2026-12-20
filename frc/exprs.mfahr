@@ -760,7 +760,7 @@ void type_place(i64 in 0..NODES n) {
         } else if (sort_of(first) == K_DOT and node_next[second] == 0) {
             i64 in 0..NAMES name = name_at_node(second);
             i64 in 0..TYPES found = 0;
-            if (ty_form[t] == F_ARRAY and name == name_of("len", 0, 3)) {
+            if ((ty_form[t] == F_ARRAY or heaped(t)) and name == name_of("len", 0, 3)) {
                 found = t_i64;
                 node_over[k] = t;
             }
@@ -962,7 +962,7 @@ void type_call(i64 in 0..NODES n) {
         complain(node_child[args], "this function is not generic, so it takes no types");
         ret;
     }
-    if (sym_kind[s] != S_FUNCTION and sym_kind[s] != S_HOST) {
+    if (sym_kind[s] != S_FUNCTION and sym_kind[s] != S_HOST and sym_kind[s] != S_BUILTIN) {
         complain(f, "this is not a function");
         ret;
     }
@@ -1794,6 +1794,8 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
                 k = node_next[k];
             }
             i64 in 0..NODES e = node_next[k];
+            if (ty_form[t] == F_LIST) { not_yet(k, "an array of lists"); }
+            if (ty_form[t] == F_MAP) { not_yet(k, "an array of maps"); }
             if (sort_of(e) == K_RBRACKET) {
                 if (not open or d != 1) { complain(k, "an array's length can be left out only in a read or edit parameter"); }
                 t = array_type(t, 0, true);

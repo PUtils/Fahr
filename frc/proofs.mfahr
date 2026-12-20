@@ -41,6 +41,14 @@ bool can_prove(i64 in 0..SYMS s) {
                 leave_out(s, "it uses a global");
                 ret false;
             }
+            if (sym_kind[v] == S_LOCAL and ty_form[sym_type[v]] == F_LIST) {
+                leave_out(s, "it uses a list");
+                ret false;
+            }
+            if (sym_kind[v] == S_LOCAL and ty_form[sym_type[v]] == F_MAP) {
+                leave_out(s, "it uses a map");
+                ret false;
+            }
             if (sym_kind[v] == S_LOCAL and not is_scalar(sym_type[v])) {
                 leave_out(s, "it uses a struct or an array");
                 ret false;

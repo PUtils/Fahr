@@ -1,0 +1,470 @@
+// list<T>: its type, its methods, a loop over it, and the code for them, with the nodes in memory after the globals.
+//
+// A list is three words where its variable is: its first node, its last, and how many there are. A node is the next node, the one before, and the element. The nodes
+// are taken from memory after the globals, and one that is let go is kept for the next of its size. A method of a list is a function that frc makes for each list type,
+// so its arguments are checked and proved as any call's are, and its code is written where it is called.
+
+@LM_PUSH (1)
+@LM_PUSH_FRONT (2)
+@LM_POP (3)
+@LM_POP_FRONT (4)
+@LM_INSERT (5)
+@LM_REMOVE (6)
+@LM_GET (7)
+@LM_CLEAR (8)
+
+@N_ALLOC (27)       // a node of r2 bytes in r0
+@N_FREE (28)        // the node in r1, of r2 bytes, is let go
+@N_LINK (29)        // node r0 goes into list r1 before node r3, or last if r3 is 0
+@N_UNLINK (30)      // node r0 comes out of list r1
+@N_NODE_AT (31)     // the node of list r1 at index r2 in r0, or 0
+@N_EMPTY (32)       // every node of list r1, of r2 bytes, is let go
+
+@HEAP_TABLE (784)   // how much is used, the first node let go of each size, from 8 bytes to 512, and the first table of a map let go of each size
+@HEAP_SIZE (16777216)
+@NODE_MOST (512)
+
+// ---- The type and where a list can be ----
+
+// list<T>, at m
+i64 in 0..TYPES make_list(i64 in 0..NODES m, i64 in 0..NODES args) {
+    i64 in 0..NODES a = node_next[node_child[args]];
+    if (sort_of(node_next[a]) != K_MORE) {
+        complain(m, "list has one type: list<T>");
+        ret 0;
+    }
+    i64 in 0..TYPES t = type_arg(a);
+    if (failed) { ret 0; }
+    if (holds_text(t)) {
+        not_yet(a, "a list of str, or of what holds one");
+        ret 0;
+    }
+    if (packed(t)) {
+        not_yet(a, "a list of i4 or u4");
+        ret 0;
+    }
+    ret make_type(F_LIST, 0, M_NONE, false, 0, 0, t, 0, false, 0);
+}
+
+// Whether a str is in a value of the type, as a struct's or a case's field.
+bool holds_text(i64 in 0..TYPES type) {
+    i64 in 0..MEM count = 0;
+    i64 in 0..TYPES t = innermost(type, count);
+    if (is_text(t)) { ret true; }
+    if (ty_form[t] != F_STRUCT) { ret false; }
+    for (i64 i = 1; i < SYMS; i++) {
+        if (i > syms) { break; }
+        sym_texty[i] = false;
+        if (sym_kind[i] == S_STRUCT) {
+            for (i64 p = sym_first[i]; p < PARTS; p++) {
+                if (p - sym_first[i] >= sym_count[i]) { break; }
+                i64 in 0..TYPES f = innermost(part_type[p], count);
+                if (is_text(f)) { sym_texty[i] = true; }
+                if (ty_form[f] == F_STRUCT and sym_texty[ty_struct[f]]) { sym_texty[i] = true; }
+            }
+            // An enum comes before its cases.
+            if (sym_enum[i] != 0 and sym_texty[i]) { sym_texty[sym_enum[i]] = true; }
+        }
+    }
+    ret sym_texty[ty_struct[t]];
+}
+
+// list<T> xs = [a, b, c];
+void check_list_start(i64 in 0..NODES name, i64 in 0..NODES value, i64 in 0..TYPES t) {
+    if (value == 0 or not is_rule(value, R_PRIMARY) or sort_of(node_child[value]) != K_LBRACKET) {
+        complain(name, "a list starts with its elements, as in = [1, 2], or = [] for none");
+        ret;
+    }
+    if (node_next[value] != 0) {
+        complain(node_next[value], "a list's first elements need no else");
+        ret;
+    }
+    i64 in 0..NODES a = node_next[node_child[value]];
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or sort_of(a) == K_RBRACKET or failed) { ret; }
+        check_given(a, ty_elem[t]);
+        a = node_next[a];
+        if (sort_of(a) == K_COMMA) { a = node_next[a]; }
+    }
+}
+
+// The elements a list starts with, the first of them, and the one after a.
+i64 in 0..NODES first_element(i64 in 0..NODES value) {
+    i64 in 0..NODES a = node_next[node_child[value]];
+    if (sort_of(a) == K_RBRACKET) { ret 0; }
+    ret a;
+}
+
+i64 in 0..NODES next_element(i64 in 0..NODES a) {
+    i64 in 0..NODES c = node_next[a];
+    if (sort_of(c) == K_COMMA) { ret node_next[c]; }
+    ret 0;
+}
+
+// ---- Methods ----
+
+u8 list_op(i64 in 0..NAMES name) {
+    if (name_is(name, "push")) { ret LM_PUSH; }
+    if (name_is(name, "pushFront")) { ret LM_PUSH_FRONT; }
+    if (name_is(name, "pop")) { ret LM_POP; }
+    if (name_is(name, "popFront")) { ret LM_POP_FRONT; }
+    if (name_is(name, "insert")) { ret LM_INSERT; }
+    if (name_is(name, "remove")) { ret LM_REMOVE; }
+    if (name_is(name, "get")) { ret LM_GET; }
+    if (name_is(name, "clear")) { ret LM_CLEAR; }
+    ret 0;
+}
+
+// The names of the methods of a list are those of methods, so that xs.push(4) is made push(xs, 4) before anything is checked. Gives whether one is called as a method.
+bool list_methods() {
+    name_method[name_of("push", 0, 4)] = true;
+    name_method[name_of("pushFront", 0, 9)] = true;
+    name_method[name_of("pop", 0, 3)] = true;
+    name_method[name_of("popFront", 0, 8)] = true;
+    name_method[name_of("insert", 0, 6)] = true;
+    name_method[name_of("remove", 0, 6)] = true;
+    name_method[name_of("get", 0, 3)] = true;
+    name_method[name_of("clear", 0, 5)] = true;
+    for (i64 t = 2; t < TOKENS; t++) {
+        if (t > tokens) { break; }
+        if (tok_kind[t] == K_NAME and tok_kind[t - 1] == K_DOT and name_method[tok_name[t]]) { ret true; }
+    }
+    ret false;
+}
+
+// The method f of list type t, made the first time it is used.
+i64 in 0..SYMS list_method(i64 in 0..NODES f, i64 in 0..TYPES t) {
+    i64 in 0..NAMES name = name_at_node(f);
+    u8 which = list_op(name);
+    if (which == 0) {
+        if (wrong(f)) {
+            say_type(t);
+            say(" has no method ");
+            say_name(name);
+            put('\n');
+        }
+        ret 0;
+    }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sym_kind[s] == S_BUILTIN and sym_owner[s] == t and sym_op[s] == which) { ret s; }
+    }
+    i64 in 0..TYPES e = ty_elem[t];
+    i64 in 0..TYPES gives = t_void;
+    if (which == LM_POP or which == LM_POP_FRONT or which == LM_REMOVE or which == LM_GET) { gives = built_enum(f, 1, e, 0); }
+    if (which == LM_INSERT) { gives = t_bool; }
+    if (failed) { ret 0; }
+    if (syms >= SYMS - 1 or parts >= PARTS - 4) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS s = syms;
+    sym_kind[s] = S_BUILTIN;
+    sym_name[s] = name;
+    sym_node[s] = f;
+    sym_type[s] = gives;
+    sym_owner[s] = t;
+    sym_op[s] = which;
+    sym_throws[s] = 0;
+    sym_first[s] = parts;
+    sym_count[s] = 0;
+    u8 pass = P_EDIT;
+    if (which == LM_GET) { pass = P_READ; }
+    list_part(s, t, pass);
+    if (which == LM_INSERT or which == LM_REMOVE or which == LM_GET) { list_part(s, int_type(3, M_PANIC), P_COPY); }
+    if (which == LM_PUSH or which == LM_PUSH_FRONT or which == LM_INSERT) { list_part(s, e, P_COPY); }
+    ret s;
+}
+
+void list_part(i64 in 0..SYMS s, i64 in 0..TYPES t, u8 pass) {
+    if (parts >= PARTS - 1) { ret; }
+    part_name[parts] = 0;
+    part_type[parts] = t;
+    part_pass[parts] = pass;
+    parts = parts + 1;
+    i64 more = sym_count[s] + 1;
+    if (more in 0..16384) { sym_count[s] = more; }
+}
+
+// for (T x in xs) l, over list e: nothing in the loop may change how many elements xs has, so that the loop ends. A call that is given xs to edit could.
+void list_walked(i64 in 0..NODES l, i64 in 0..NODES e) {
+    if (sort_of(e) != K_NAME) { ret; }
+    i64 in 0..NAMES walked = name_at_node(e);
+    i64 in 0..NODES body = last_kid(l);
+    for (i64 k = body; k < NODES; k++) {
+        if (k >= node_end[body] or failed) { ret; }
+        if ((is_rule(k, R_CALL) or is_rule(k, R_PRIMARY)) and sort_of(node_child[k]) == K_NAME and is_rule(node_next[node_child[k]], R_CALL_ARGS)) {
+            i64 in 0..NODES f = node_child[k];
+            i64 in 0..NODES a = first_argument(k);
+            i64 in 0..PARTS at = 0;
+            for (i64 i = 0; i < PARTS; i++) {
+                if (a == 0) { break; }
+                if (sort_of(a) == K_NAME and name_at_node(a) == walked and changes_size(f, at)) {
+                    if (wrong(a)) {
+                        say("a loop over ");
+                        say_name(walked);
+                        say(" walks it as it is, so nothing in it can change how many elements it has\n");
+                    }
+                    ret;
+                }
+                if (at < PARTS - 1) { at = at + 1; }
+                a = next_argument(a);
+            }
+        }
+    }
+}
+
+// Whether the call of f could change the size of a list given as its argument at.
+bool changes_size(i64 in 0..NODES f, i64 in 0..PARTS at) {
+    i64 in 0..NAMES name = name_at_node(f);
+    if (tok_method[node_tok[f]] and at == 0 and (list_op(name) != 0 or map_op(name) != 0)) { ret not name_is(name, "get") and not name_is(name, "has"); }
+    i64 in 0..SYMS g = name_sym[name];
+    if (g == 0 or sym_kind[g] != S_FUNCTION or tok_method[node_tok[f]]) { ret true; }
+    i64 p = sym_first[g] + at else { ret true; };
+    if (p in 0..PARTS and at < sym_count[g]) { ret part_pass[p] == P_EDIT; }
+    ret true;
+}
+
+// ---- The code ----
+
+// The bytes of a node: where the next and the one before are, and then the element.
+i64 in 0..MEM node_bytes(i64 in 0..TYPES t, i64 in 0..NODES at) {
+    i64 in 0..MEM size = plus(16, round_up(bytes_of(ty_elem[t]), 8));
+    if (size > NODE_MOST) {
+        not_yet(at, "a list whose elements are over 496 bytes");
+        ret 16;
+    }
+    ret size;
+}
+
+// The element in temp goes into the node in r0, as t.
+void into_node(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    if (is_big(t)) {
+        move(2, taken(temp, SB));
+        li(1, 16);
+        op3("add", 1, 0, 1);
+        copy_bytes(bytes_of(t));
+    } else {
+        store(t, taken(temp, SA), 0, 16, false);
+    }
+}
+
+// A new node with the element in temp goes into the list whose address is in list, last or first.
+void push_node(i64 in 0..TYPES t, i64 in 0..NODES at, i64 in 0..DEEP list, i64 in 0..DEEP temp, bool front) {
+    li(2, node_bytes(t, at));
+    call_routine(N_ALLOC);
+    into_node(ty_elem[t], temp);
+    move(1, taken(list, SA));
+    if (front) { mem("load64", 3, 1, 0); } else { move(3, ZR); }
+    call_routine(N_LINK);
+}
+
+// list<T> xs = [a, b, c];
+void code_list_start(i64 in 0..SYMS s, i64 in 0..NODES value) {
+    i64 in 0..TYPES t = sym_type[s];
+    sym_slot[s] = room_for(24);
+    mem("store64", ZR, SP, sym_slot[s]);
+    mem("store64", ZR, SP, plus(sym_slot[s], 8));
+    mem("store64", ZR, SP, plus(sym_slot[s], 16));
+    i64 in 0..NODES a = first_element(value);
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or failed) { ret; }
+        evaluate_given(a, ty_elem[t], 1);
+        i64 in 0..16 r = into(0, SA);
+        frame_address(r, sym_slot[s]);
+        hold(0, r);
+        push_node(t, a, 0, 1, false);
+        a = next_element(a);
+    }
+}
+
+// A method of a list, called at call, whose arguments are in temp and above it.
+void list_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS s = node_sym[call];
+    i64 in 0..TYPES t = sym_owner[s];
+    i64 in 0..TYPES e = ty_elem[t];
+    u8 which = sym_op[s];
+    i64 in 0..DEEP second = above(temp);
+    i64 in 0..DEEP third = above(second);
+    i64 in 0..MEM size = node_bytes(t, call);
+    if (which == LM_PUSH or which == LM_PUSH_FRONT) {
+        push_node(t, call, temp, second, which == LM_PUSH_FRONT);
+        ret;
+    }
+    if (which == LM_CLEAR) {
+        move(1, taken(temp, SA));
+        li(2, size);
+        call_routine(N_EMPTY);
+        ret;
+    }
+    if (which == LM_INSERT) {
+        // At the end, or before the node at the index
+        i64 in 0..MEM where = room_for(8);
+        i64 in 0..MEM last = new_label();
+        i64 in 0..MEM found = new_label();
+        i64 in 0..MEM end = new_label();
+        move(1, taken(temp, SA));
+        move(2, taken(second, SB));
+        mem("load64", 3, 1, 16);
+        op3("eq", 4, 2, 3);
+        jump_if(4, last);
+        call_routine(N_NODE_AT);
+        move(3, 0);
+        jump_if(3, found);
+        li(0, 0);
+        jump(end);
+        put_label(last);
+        move(3, ZR);
+        put_label(found);
+        mem("store64", 3, SP, where);
+        li(2, size);
+        call_routine(N_ALLOC);
+        into_node(e, third);
+        move(1, taken(temp, SA));
+        mem("load64", 3, SP, where);
+        call_routine(N_LINK);
+        li(0, 1);
+        put_label(end);
+        i64 in 0..16 r = into(temp, SA);
+        move(r, 0);
+        hold(temp, r);
+        ret;
+    }
+    // pop, popFront, remove and get give an option: none, or some with the element, whose node is let go unless it is get.
+    i64 in 0..SYMS o = ty_struct[sym_type[s]];
+    i64 in 0..SYMS some = case_in(o, name_of("some", 0, 4));
+    i64 in 0..SYMS none = case_in(o, name_of("none", 0, 4));
+    i64 in 0..MEM area = room_for(sym_size[o]);
+    i64 in 0..MEM off = plus(plus(area, sym_payload[o]), part_at[sym_first[some]]);
+    i64 in 0..MEM got = new_label();
+    i64 in 0..MEM end = new_label();
+    move(1, taken(temp, SA));
+    if (which == LM_POP) { mem("load64", 0, 1, 8); }
+    if (which == LM_POP_FRONT) { mem("load64", 0, 1, 0); }
+    if (which == LM_REMOVE or which == LM_GET) {
+        move(2, taken(second, SB));
+        call_routine(N_NODE_AT);
+    }
+    jump_if(0, got);
+    li(SA, sym_tag[none]);
+    store(sym_tag_type[o], SA, SP, area, true);
+    jump(end);
+    put_label(got);
+    li(SA, sym_tag[some]);
+    store(sym_tag_type[o], SA, SP, area, true);
+    if (is_big(e)) {
+        li(2, 16);
+        op3("add", 2, 0, 2);
+        frame_address(1, off);
+        copy_bytes(bytes_of(e));
+    } else {
+        load(e, 2, 0, 16);
+        store(e, 2, SP, off, true);
+    }
+    if (which != LM_GET) {
+        move(1, taken(temp, SA));
+        call_routine(N_UNLINK);
+        move(1, 0);
+        li(2, size);
+        call_routine(N_FREE);
+    }
+    put_label(end);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// for (T x in xs): the node the loop is at is kept in the word at base. Each turn starts by checking that there is one, and then puts x where it is.
+void code_list_each(i64 in 0..SYMS s, i64 in 0..MEM base, i64 in 0..MEM end) {
+    i64 in 0..TYPES t = sym_type[s];
+    i64 in 0..16 a = into(1, SA);
+    mem("load64", a, SP, base);
+    jump_if_not(a, end);
+    if (sym_each_edit[s]) {
+        li(SB, 16);
+        op3("add", SB, a, SB);
+        mem("store64", SB, SP, sym_slot[s]);
+    } else if (is_big(t)) {
+        li(2, 16);
+        op3("add", 2, a, 2);
+        frame_address(1, sym_slot[s]);
+        copy_bytes(bytes_of(t));
+    } else {
+        i64 in 0..16 v = into(2, SA);
+        load(t, v, a, 16);
+        mem("store64", v, SP, sym_slot[s]);
+    }
+}
+
+// On to the next node.
+void list_each_next(i64 in 0..MEM base) {
+    i64 in 0..16 a = into(1, SA);
+    mem("load64", a, SP, base);
+    mem("load64", a, a, 0);
+    mem("store64", a, SP, base);
+}
+
+// .len of the list n, whose place look_at has found.
+void list_length(i64 in 0..DEEP temp) {
+    reach(temp);
+    i64 in 0..16 b = pl_base;
+    i64 in 0..16 r = into(temp, SA);
+    i64 off = pl_off + 16 else { ret; };
+    if (off in LOW..HIGH) { mem("load64", r, b, off); }
+    hold(temp, r);
+}
+
+// ---- The routines ----
+
+// Whether the program has a list, and so needs memory for nodes.
+bool lists_used() {
+    for (i64 t = 1; t < TYPES; t++) {
+        if (t > types) { ret false; }
+        if (heaped(t)) { ret true; }
+    }
+    ret false;
+}
+
+void say_at(read u8[] before, i64 in 0..MEM v) {
+    say(before);
+    say_value(v);
+    put('\n');
+}
+
+// Running out of memory for nodes ends the program with 125.
+void list_routines() {
+    if (needs[N_ALLOC]) {
+        say_at("N27:\n    li r12, ", heap_at);
+        say("    add r13, r12, r2\n    load64 r0, r13, 8\n    bnz r0, N27a\n    load64 r0, r12, 0\n    add r3, r0, r2\n");
+        say_at("    li r4, ", HEAP_SIZE);
+        say("    ltu r5, r4, r3\n    bnz r5, N27b\n    store64 r3, r12, 0\n");
+        say_at("    li r4, ", HEAP_TABLE);
+        say("    add r0, r0, r4\n    add r0, r0, r12\n    jr r15\nN27a:\n    load64 r3, r0, 0\n    store64 r3, r13, 8\n    jr r15\nN27b:\n    li r1, 125\n    halt r1\n");
+    }
+    if (needs[N_FREE]) {
+        say_at("N28:\n    li r12, ", heap_at);
+        say("    add r13, r12, r2\n    load64 r3, r13, 8\n    store64 r3, r1, 0\n    store64 r1, r13, 8\n    jr r15\n");
+    }
+    if (needs[N_LINK]) {
+        say("N29:\n    load64 r5, r1, 16\n    li r4, 1\n    add r5, r5, r4\n    store64 r5, r1, 16\n    bnz r3, N29a\n");
+        say("    load64 r4, r1, 8\n    store64 r11, r0, 0\n    store64 r4, r0, 8\n    store64 r0, r1, 8\n    bnz r4, N29b\n    store64 r0, r1, 0\n    jr r15\n");
+        say("N29b:\n    store64 r0, r4, 0\n    jr r15\n");
+        say("N29a:\n    load64 r4, r3, 8\n    store64 r3, r0, 0\n    store64 r4, r0, 8\n    store64 r0, r3, 8\n    bnz r4, N29b\n    store64 r0, r1, 0\n    jr r15\n");
+    }
+    if (needs[N_UNLINK]) {
+        say("N30:\n    load64 r5, r1, 16\n    li r4, 1\n    sub r5, r5, r4\n    store64 r5, r1, 16\n    load64 r3, r0, 0\n    load64 r4, r0, 8\n");
+        say("    bnz r4, N30a\n    store64 r3, r1, 0\n    jmp N30b\nN30a:\n    store64 r3, r4, 0\nN30b:\n    bnz r3, N30c\n    store64 r4, r1, 8\n    jr r15\n");
+        say("N30c:\n    store64 r4, r3, 8\n    jr r15\n");
+    }
+    if (needs[N_NODE_AT]) {
+        // An index below 0 is a large number unsigned, and so past the end.
+        say("N31:\n    load64 r3, r1, 16\n    ltu r4, r2, r3\n    mov r0, r11\n    bnz r4, N31a\n    jr r15\nN31a:\n    load64 r0, r1, 0\n    li r4, 1\n");
+        say("N31b:\n    bnz r2, N31c\n    jr r15\nN31c:\n    load64 r0, r0, 0\n    sub r2, r2, r4\n    jmp N31b\n");
+    }
+    if (needs[N_EMPTY]) {
+        say_at("N32:\n    li r12, ", heap_at);
+        say("    add r13, r12, r2\n    load64 r0, r1, 0\nN32a:\n    bnz r0, N32b\n    store64 r11, r1, 0\n    store64 r11, r1, 8\n    store64 r11, r1, 16\n    jr r15\n");
+        say("N32b:\n    load64 r3, r0, 0\n    load64 r4, r13, 8\n    store64 r4, r0, 0\n    store64 r0, r13, 8\n    mov r0, r3\n    jmp N32a\n");
+    }
+}
