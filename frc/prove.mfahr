@@ -1090,7 +1090,7 @@ void do_part(i64 in 0..NODES n) {
         // Any bits, but a value only if x has one
         take(first);
         put_value(first, node_type[first], false);
-        bool known = v_known or ty_form[node_type[first]] == F_FLOAT;
+        bool known = v_known or ty_form[node_type[first]] == F_FLOAT or not can_be_undefined(node_over[n]);
         of_type(n, node_over[n]);
         if (not known) { part_known[n] = false; }
     } else if (is_rule(n, R_CAST) and enum_of(node_type[first]) != 0) {
