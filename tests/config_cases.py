@@ -17,6 +17,14 @@ OPTIONS = [
     ("report long; report short;", "a.fahr", "this option is already stated above"), ('report short "logs";', "a.fahr", "expected"),
     ("web worker;", "a.fahr", ""), ("web jspi;", "a.fahr", "J"), ("web c; pedantic all;", "a.fahr", "Cp"), ("web jspi; web c;", "a.fahr", "already stated"),
     ("web wasm;", "a.fahr", "error"),
+    # The sandbox policy, after the compiler codes and the report line. Each line begins with access and a tab; when there is no report, its
+    # line is left empty so an access line is never taken for it. Rights come out in the order r w c x, however the config writes them.
+    ('fileerror reveal; access { files "./data" read; files "./out" write create remove; net "api.example.com:443"; net listen 8080; limit files 64; limit net 8; }', "a.fahr",
+     "\n\naccess\terror\treveal\naccess\tfiles\tr\t./data\naccess\tfiles\twcx\t./out\naccess\tnet\tapi.example.com:443\naccess\tlisten\t8080\naccess\tlimit\tfiles\t64\naccess\tlimit\tnet\t8"),
+    ('report short "logs" "frc.log"; access { files "./data" read; }', "a.fahr", "\nshort\tlogs\tfrc.log\naccess\tfiles\tr\t./data"),
+    ('pedantic all; access { files "./x" read write; }', "a.fahr", "p\n\naccess\tfiles\trw\t./x"),
+    ("fileerror both;", "a.fahr", "\n\naccess\terror\tboth"),
+    ("access { }", "a.fahr", ""),
 ]
 
 FACT = "{} ngc panic i64 fact(i64 in 0..21 n) {} {{ ret if (n == 0) 1 else n * fact(n - 1); }}"
