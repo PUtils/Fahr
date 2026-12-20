@@ -2344,6 +2344,12 @@ void float_op(i64 in 0..NODES o, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
         op3("fmul", to, a, b);
     } else if (k == K_SLASH) {
         op3("fdiv", to, a, b);
+    } else if (k == K_PERCENT) {
+        move(0, b);
+        move(1, a);
+        move(2, 0);
+        call_routine(N_FMOD);
+        move(to, 0);
     } else {
         not_yet(o, "this on floats");
     }

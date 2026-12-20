@@ -19,6 +19,7 @@
 @N_MUL_U (5)
 @N_DIV_S (6)
 @N_WRAP (7)
+@N_FMOD (56)        // x % y of the f64 bits in r1 and r2, as C's fmod, in r0
 @N_CLAMP (8)
 @N_PANIC (9)
 @N_ASSERT (10)
@@ -641,6 +642,27 @@ void above_lowest() {
 }
 
 void mode_routines() {
+    if (needs[N_FMOD]) {
+        // C's fmod, as musl writes it: the two numbers' bits as whole numbers, x's shifted down past y one bit at a time, which is exact.
+        say("N56:\n    li r12, 63\n    shr r5, r1, r12\n    li r12, 52\n    shr r3, r1, r12\n    li r13, 2047\n    and r3, r3, r13\n    shr r4, r2, r12\n");
+        say("    and r4, r4, r13\n    li r12, 1\n    shl r0, r2, r12\n    eq r12, r0, r11\n    bnz r12, N56n\n    eq r12, r3, r13\n    bnz r12, N56n\n");
+        say("    eq r12, r4, r13\n    bnz r12, N56y\n    jmp N56c\nN56y:\n    li r12, 12\n    shl r12, r2, r12\n    bnz r12, N56n\nN56c:\n    li r12, 1\n");
+        say("    shl r12, r1, r12\n    ltu r13, r0, r12\n    bnz r13, N56g\n    eq r13, r0, r12\n    bnz r13, N56z\n    mov r0, r1\n    jr r15\n");
+        say("N56z:\n    li r12, 63\n    shl r0, r5, r12\n    jr r15\nN56n:\n    li r0, 4095\n    li r12, 51\n    shl r0, r0, r12\n    jr r15\nN56g:\n");
+        say("    bnz r3, N56xn\n    li r12, 12\n    shl r0, r1, r12\nN56xa:\n    li r12, 63\n    shr r13, r0, r12\n    bnz r13, N56xb\n    li r12, 1\n");
+        say("    sub r3, r3, r12\n    shl r0, r0, r12\n    jmp N56xa\nN56xb:\n    li r12, 1\n    sub r13, r12, r3\n    shl r1, r1, r13\n    jmp N56ys\n");
+        say("N56xn:\n    li r12, 12\n    shl r1, r1, r12\n    shr r1, r1, r12\n    li r12, 1\n    li r13, 52\n    shl r12, r12, r13\n    or r1, r1, r12\n");
+        say("N56ys:\n    bnz r4, N56yn\n    li r12, 12\n    shl r0, r2, r12\nN56ya:\n    li r12, 63\n    shr r13, r0, r12\n    bnz r13, N56yb\n    li r12, 1\n");
+        say("    sub r4, r4, r12\n    shl r0, r0, r12\n    jmp N56ya\nN56yb:\n    li r12, 1\n    sub r13, r12, r4\n    shl r2, r2, r13\n    jmp N56la\n");
+        say("N56yn:\n    li r12, 12\n    shl r2, r2, r12\n    shr r2, r2, r12\n    li r12, 1\n    li r13, 52\n    shl r12, r12, r13\n    or r2, r2, r12\n");
+        say("N56la:\n    slt r12, r4, r3\n    bnz r12, N56lb\n    jmp N56le\nN56lb:\n    sub r0, r1, r2\n    li r12, 63\n    shr r13, r0, r12\n    bnz r13, N56lc\n");
+        say("    eq r13, r0, r11\n    bnz r13, N56z\n    mov r1, r0\nN56lc:\n    li r12, 1\n    shl r1, r1, r12\n    sub r3, r3, r12\n    jmp N56la\n");
+        say("N56le:\n    sub r0, r1, r2\n    li r12, 63\n    shr r13, r0, r12\n    bnz r13, N56lf\n    eq r13, r0, r11\n    bnz r13, N56z\n    mov r1, r0\n");
+        say("N56lf:\n    li r12, 52\n    shr r13, r1, r12\n    bnz r13, N56lg\n    li r12, 1\n    shl r1, r1, r12\n    sub r3, r3, r12\n    jmp N56lf\n");
+        say("N56lg:\n    slt r12, r11, r3\n    bnz r12, N56lh\n    li r12, 1\n    sub r13, r12, r3\n    shr r1, r1, r13\n    jmp N56li\nN56lh:\n");
+        say("    li r12, 1\n    li r13, 52\n    shl r12, r12, r13\n    sub r1, r1, r12\n    shl r13, r3, r13\n    or r1, r1, r13\nN56li:\n    li r12, 63\n");
+        say("    shl r13, r5, r12\n    or r0, r1, r13\n    jr r15\n");
+    }
     if (needs[N_WRAP]) {
         // What is left of the distance after dividing by how many numbers there are. If it is below 0, the same is done with the distance turned over.
         say("N7:\n");

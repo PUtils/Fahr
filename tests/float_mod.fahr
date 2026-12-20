@@ -1,0 +1,25 @@
+host void print(read str text) = 1;
+
+// % on floats is C's fmod: exact, with the sign of what is divided, and NaN for a divisor of 0. The bits are printed.
+ngc void show(f64 x) {
+    modulo u64 b = x as bits modulo u64;
+    print(`${b}\n`);
+}
+
+ngc panic i64 main() {
+    f64 a = 7.5;
+    f64 b = 2.0;
+    show(a % b);
+    show(-7.5 % 2.0);
+    show(5.0 % 0.0);
+    show(-6.0 % 3.0);
+    show(10.0 % 0.1);
+    modulo u64 five = 5;
+    modulo u64 three = 3;
+    show((five as bits f64) % (three as bits f64));
+    f32 c = 7.25;
+    f32 d = 2.0;
+    f32 e = c % d;
+    show(e as f64);
+    ret 0;
+}
