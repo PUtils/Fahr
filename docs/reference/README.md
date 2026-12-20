@@ -5,9 +5,9 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 105 |
-| **Pending** | Decided; its page is not yet written | 137 |
-| | Total | 242 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 107 |
+| **Pending** | Decided; its page is not yet written | 136 |
+| | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes. Every example is checked by a test: an example compiles and does what
@@ -232,7 +232,8 @@ A new page is written once its feature is designed.
 | `default` in `fahr.config` | Pending | `default channel(1) all;` sets the capacity of `channel()`. Needs its page: [threads](../design.md#threads-and-async) |
 | `express` | Pending | The statement in `fahr.config` that says whether an overflow mode applies after each operation, the default, or once at the end. Needs its page: [overflow modes](../design.md#overflow-modes) |
 | The order of a function's words | Pending | `order (recursive unbound gc) all;`. [The words in front of a function](../design.md#the-words-in-front-of-a-function) |
-| `access` | Pending | The block in `fahr.config` stating the paths and addresses a project needs; the host then grants those or fewer. Needs its page: [access](../design.md#files-networking-and-access) |
+| [`access`](access.md) | Written | The block in `fahr.config` stating the paths and addresses a project needs; the host then grants those or fewer |
+| [`fileerror`](fileerror.md) | Written | The statement in `fahr.config` that picks how much a refused file access tells the program: `obstruct`, the default, `reveal` or `both` |
 | `cbit` | Pending | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
 | Memory and library options | Pending | `memory ngc strict all;` and [`libs { }`](../design.md#packages). [Memory](../design.md#memory) |
 | `libs` | Pending | The block in `fahr.config` that lists dependencies, from a folder or git first, with a lock file. Needs its page: [packages](../design.md#packages) |
