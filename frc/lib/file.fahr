@@ -1,0 +1,96 @@
+// file: byte-level filesystem access, checked on its own against file.ifahr. Everything rides ONE host
+// capability, fs (CAP_FS = 10), multiplexed by an operation word; the host does the syscall and parses
+// nothing structured it receives. The public names are those file.ifahr declares; fs and mapErr are the
+// library's own.
+//
+// The operation word packs op + flags*256 + handle*65536:
+//   op     1 open, 2 close, 3 read, 4 write, 7 mkdir, 8 exists, 9 remove (stat/seek/listDir deferred).
+//   flags  for open, the mode bits: 1 read, 2 write, 4 append, 8 create, 16 truncate, 32 new.
+//   handle an open file's handle, for the handle operations.
+// A call that reaches the host but the mechanism fails (a bad capability, a fault) takes the `else` block;
+// an operation the host ran but that failed gives a negative return, which mapErr turns into a FileError.
+
+host panic i64 fs(panic i64 arg, read modulo u8[] inp, edit modulo u8[] out) = 10;   // CAP_FS = 10 — the one pin-point for the fs capability number
+
+enum FileError { notFound, denied, permission, alreadyExists, isDir, notDir, closed, eof, tooMany, tooLarge, badText, other(panic i64 code) }
+
+ngc FileError mapErr(panic i64 raw) {
+    panic i64 code = raw else { ret FileError.other(-128); };
+    if (code == -1) { ret FileError.notFound; }
+    if (code == -2) { ret FileError.denied; }
+    if (code == -3) { ret FileError.permission; }
+    if (code == -4) { ret FileError.alreadyExists; }
+    if (code == -5) { ret FileError.isDir; }
+    if (code == -6) { ret FileError.notDir; }
+    if (code == -7) { ret FileError.closed; }
+    if (code == -8) { ret FileError.eof; }
+    if (code == -9) { ret FileError.tooMany; }
+    if (code == -10) { ret FileError.tooLarge; }
+    if (code == -11) { ret FileError.badText; }
+    ret FileError.other(code);
+}
+
+ngc result<i64 in 0..256, FileError> open(read modulo u8[] path, i64 in 0..64 mode) {
+    modulo u8[1] none = 0;
+    panic i64 r = fs(1 + mode * 256, path, none) else { ret err(FileError.other(-128)); };
+    if (r < 0) { ret err(mapErr(r)); }
+    if (r in 0..256) { ret ok(r); }
+    ret err(FileError.tooMany);
+}
+
+ngc result<panic u64, FileError> readH(i64 in 0..256 h, edit modulo u8[] buf) {
+    modulo u8[1] none = 0;
+    panic i64 r = fs(3 + h * 65536, none, buf) else { ret err(FileError.other(-128)); };
+    if (r < 0) { ret err(mapErr(r)); }
+    ret ok(r as u64);
+}
+
+ngc result<panic u64, FileError> writeH(i64 in 0..256 h, read modulo u8[] b) {
+    modulo u8[1] none = 0;
+    panic i64 r = fs(4 + h * 65536, b, none) else { ret err(FileError.other(-128)); };
+    if (r < 0) { ret err(mapErr(r)); }
+    ret ok(r as u64);
+}
+
+ngc result<panic u64, FileError> closeH(i64 in 0..256 h) {
+    modulo u8[1] ni = 0;
+    modulo u8[1] no = 0;
+    panic i64 r = fs(2 + h * 65536, ni, no) else { ret err(FileError.other(-128)); };
+    if (r < 0) { ret err(mapErr(r)); }
+    ret ok(0);
+}
+
+ngc result<panic u64, FileError> mkdir(read modulo u8[] path) {
+    modulo u8[1] none = 0;
+    panic i64 r = fs(7, path, none) else { ret err(FileError.other(-128)); };
+    if (r < 0) { ret err(mapErr(r)); }
+    ret ok(0);
+}
+
+ngc bool present(read modulo u8[] path) {
+    modulo u8[1] none = 0;
+    panic i64 r = fs(8, path, none) else { ret false; };
+    if (r == 1) { ret true; }
+    ret false;
+}
+
+ngc result<panic u64, FileError> remove(read modulo u8[] path) {
+    modulo u8[1] none = 0;
+    panic i64 r = fs(9, path, none) else { ret err(FileError.other(-128)); };
+    if (r < 0) { ret err(mapErr(r)); }
+    ret ok(0);
+}
+
+// write|create|truncate = 2 + 8 + 16
+ngc result<panic u64, FileError> writeFileBytes(read modulo u8[] path, read modulo u8[] data) {
+    i64 in 0..256 h = open(path, 26)?;
+    panic u64 n = writeH(h, data)?;
+    ret match (closeH(h)) { ok => ok(n), err e => err(e.value) };
+}
+
+// write|append|create = 2 + 4 + 8
+ngc result<panic u64, FileError> appendFile(read modulo u8[] path, read modulo u8[] data) {
+    i64 in 0..256 h = open(path, 14)?;
+    panic u64 n = writeH(h, data)?;
+    ret match (closeH(h)) { ok => ok(n), err e => err(e.value) };
+}

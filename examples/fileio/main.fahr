@@ -1,0 +1,15 @@
+// A program that uses the file library through its interface: it writes bytes to a path, checks the path
+// is there, then opens it and reads some back. Every call rides the one fs capability the library wraps.
+import file { open, readH, closeH, writeFileBytes, present, FileError };
+
+ngc result<panic u64, FileError> save(read modulo u8[] path, read modulo u8[] data) {
+    panic u64 n = writeFileBytes(path, data)?;
+    if (present(path)) { ret ok(n); }
+    ret err(FileError.notFound);
+}
+
+ngc result<panic u64, FileError> load(read modulo u8[] path, edit modulo u8[] buf) {
+    i64 in 0..256 h = open(path, 1)?;
+    panic u64 n = readH(h, buf)?;
+    ret match (closeH(h)) { ok => ok(n), err e => err(e.value) };
+}
