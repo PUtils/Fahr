@@ -73,6 +73,8 @@ LIB = "ngc panic i64 twice(panic i64 x);\n"
 ENUMLIB = "enum Color { red, green, blue }\nngc Color pick();\n"
 RESLIB = "ngc result<panic i64 in 0..100, panic i64 in 0..100> checked(panic i64 in 0..100 a);\nngc option<panic i64 in 0..100> maybe(panic i64 in 0..100 a);\n"
 FSLIB = "enum FileError { notFound, denied, busy }\nngc result<panic i64 in 0..100, FileError> openf(panic i64 in 0..100 a);\n"
+# An error enum reused by the file-ABI cases below, which carry str, byte buffers, unsigned counts and ranged handles over the boundary.
+FE = "enum FileError { notFound, denied, busy }\n"
 
 # (name, main source, sections, part of the message, or "" when it should check clean)
 MODULES = [
@@ -121,6 +123,30 @@ MODULES = [
     ("a library returning a result of an enum matches its interface",
      "enum FileError { notFound, denied, busy }\nngc result<panic i64 in 0..100, FileError> openf(panic i64 in 0..100 a) { if (a > 50) { ret err(FileError.denied); } ret ok(a); }\n",
      [("expect", "fs", "fs", FSLIB)], ""),
+    ("str as a parameter and a return",
+     "ngc str greet(read str name) { ret name; }\n",
+     [("expect", "s", "s", "ngc str greet(read str name);\n")], ""),
+    ("str imported and used",
+     "import s { greet };\nngc str f(read str n) {\n    ret greet(n);\n}\n",
+     [("import", "s", "s", "ngc str greet(read str name);\n")], ""),
+    ("a byte buffer edited and an unsigned count returned",
+     FE + "ngc result<panic u64, FileError> readH(i64 in 0..256 h, edit modulo u8[] buf) { ret ok(0); }\n",
+     [("expect", "fsh", "fsh", FE + "ngc result<panic u64, FileError> readH(i64 in 0..256 h, edit modulo u8[] buf);\n")], ""),
+    ("a ranged handle returned over a string path",
+     FE + "ngc result<i64 in 0..256, FileError> openf(read str path, i64 in 0..64 mode) { ret ok(0); }\n",
+     [("expect", "fso", "fso", FE + "ngc result<i64 in 0..256, FileError> openf(read str path, i64 in 0..64 mode);\n")], ""),
+    ("a struct of unsigned fields across an interface",
+     "struct fileInfo { panic u64 size; bool isDir; panic u64 mtime; }\nngc result<fileInfo, bool> stat(read str p) { ret err(false); }\n",
+     [("expect", "fsi", "fsi", "struct fileInfo { panic u64 size; bool isDir; panic u64 mtime; }\nngc result<fileInfo, bool> stat(read str p);\n")], ""),
+    ("a handle whose range differs from its interface",
+     FE + "ngc result<i64 in 0..256, FileError> openf(read str path, i64 in 0..3 mode) { ret ok(0); }\n",
+     [("expect", "fso", "fso", FE + "ngc result<i64 in 0..256, FileError> openf(read str path, i64 in 0..64 mode);\n")], "a parameter differs"),
+    ("a return of str where the interface asks for a number",
+     "ngc panic i64 in 0..100 greet(read str name) { ret 0; }\n",
+     [("expect", "s", "s", "ngc str greet(read str name);\n")], "what it gives differs"),
+    ("a byte buffer read where the interface edits it",
+     FE + "ngc result<panic u64, FileError> readH(i64 in 0..256 h, read modulo u8[] buf) { ret ok(0); }\n",
+     [("expect", "fsh", "fsh", FE + "ngc result<panic u64, FileError> readH(i64 in 0..256 h, edit modulo u8[] buf);\n")], "a parameter differs"),
 ]
 
 
