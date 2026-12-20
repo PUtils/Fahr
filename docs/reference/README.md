@@ -5,9 +5,9 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 97 |
-| **Pending** | Decided; its page is not yet written | 144 |
-| | Total | 241 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 105 |
+| **Pending** | Decided; its page is not yet written | 137 |
+| | Total | 242 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes. Every example is checked by a test: an example compiles and does what
@@ -57,8 +57,8 @@ A new page is written once its feature is designed.
 | `union` | Pending | `enum` with payloads instead. [Sizes and no unions](../design.md#sizes-bit-casts-and-no-unions) |
 | `main` and `entry` | Pending | The program starts at `main` in `main.fahr`, or where `entry("file", name);` in `fahr.config` says. Any signature: the parameters are the arguments, by name or position; the return type picks the exit code. Needs its page: [the entry point](../design.md#the-entry-point) |
 | [`enum`](enum.md) | Written | A sum type: cases with payloads, `circle(modulo i64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`. Case names are `Shape.circle`, short where the type is known: [sum types](../design.md#sum-types-match-and-switch) |
-| `result` | Pending | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
-| `option` | Pending | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent. Needs its page: [sum types](../design.md#sum-types-match-and-switch) |
+| [`result`](result.md) | Written | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`: [sum types](../design.md#sum-types-match-and-switch) |
+| [`option`](option.md) | Written | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent: [sum types](../design.md#sum-types-match-and-switch) |
 | [`str`](str.md) | Written | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes, [`count()`](count.md) its length in code points |
 | C strings | Pending | An array of `i8` ending in 0, written `c"hello"`, as `panic i8[6] c = c"hello";`: [strings](../design.md#strings) |
 | `list<T>` | Pending | A built-in linked list, which `sort` and loops take as they take arrays. Needs its page: [lists and maps](../design.md#lists-and-maps) |
@@ -91,7 +91,7 @@ A new page is written once its feature is designed.
 | [`for`](for.md) | Written | The same rule as `while`. A recognised C-style `for` is a reason the loop ends: [Language](../design.md#language) |
 | [`ret`](ret.md) | Written | `return` is a second spelling, valid wherever `ret` is: [names and returns](../design.md#names-and-returns) |
 | `ret if` | Pending | `ret if (c) a else b;` returns one of two values; chains with `else if` are allowed with a warning; with `unbound`, the `else` may be left out and the function returns `Undefined`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns) |
-| A call's fallback | Pending | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`. Needs its page: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
+| [A call's fallback](fallback.md) | Written | `foo(){i64 -1}`: the value a call gives if the function returns `Undefined`, `err` or `none`: [conditional returns](../design.md#conditional-values-and-returns), [errors](../design.md#errors) |
 | [`break`](break.md) | Written | Also `break outer;`, leaving a [named loop](../design.md#named-loops). A reachable `break` alone does not prove a loop ends |
 | [`continue`](continue.md) | Written | Also `continue outer;`, going on with a [named loop](../design.md#named-loops) |
 | [`goto`](goto.md) | Written | `goto name;` to a label `name:`, forward or backward within one function. A backward `goto` is a loop and must end. Leaving a scope closes and frees as `break` does; jumping into a block is a compile error: [goto](../design.md#goto) |
@@ -109,10 +109,10 @@ A new page is written once its feature is designed.
 | [`default`, `else` in a switch](default.md) | Written | Optional, and either one: `else { ... }` stands for `default:`, and both in one switch is a compile error: [switch](../design.md#sum-types-match-and-switch) |
 | [`fallthrough`](fallthrough.md) | Written | At the end of a case, runs on into the next case's body, as in Go. Not in a switch used as a value: [switch](../design.md#sum-types-match-and-switch) |
 | [`match`](match.md) | Written | Takes an enum apart, `circle c => { ... }`, naming every case, with no catch-all and no fall-through. Gives a value, with no mixing of block and value arms; nested patterns, `wrap(num x)`; guards, `circle c if (c.r > 10)`: [match](../design.md#sum-types-match-and-switch) |
-| `?`, passing an error up | Pending | Postfix: passes an `err` or a `none` up, or to the `catch` inside `try`. Only before `;`, `)`, `,`, `]` or `.`. Needs its page: [errors](../design.md#errors) |
-| `try`, `catch` | Pending | Inside `try`, a `?` goes to the matching `catch`, with the error as a typed value, as in Swift. Needs its page: [errors](../design.md#errors) |
-| `throw` | Pending | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed. Needs its page: [errors](../design.md#errors) |
-| `throws` | Pending | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`. Needs its page: [errors](../design.md#errors) |
+| [`?`, passing an error up](question.md) | Written | Postfix: passes an `err` or a `none` up, or to the `catch` inside `try`. Before `;`, `)`, `,`, `]`, or an operator that cannot start a value: [errors](../design.md#errors) |
+| [`try`, `catch`](try-catch.md) | Written | Inside `try`, a `?` goes to the matching `catch`, with the error as a typed value, as in Swift: [errors](../design.md#errors) |
+| [`throw`](throw.md) | Written | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed: [errors](../design.md#errors) |
+| [`throws`](throws.md) | Written | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`: [errors](../design.md#errors) |
 | `many` | Pending | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
 | [`for (T x in xs)`](for-each.md) | Written | A loop over the elements of an array, or the code points of a `str`; `edit` writes elements in place. Lists and maps still to come: [lists and maps](../design.md#lists-and-maps) |
 | [`unbound`](unbound.md) | Written | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
@@ -219,7 +219,8 @@ A new page is written once its feature is designed.
 | `invariant`, `decreases` | Pending | What a loop keeps, and what makes a loop or a recursive function end. Part of the grammar. Needs its page: [loops and contracts](../design.md#loops-and-contracts) |
 | `spec` | Pending | A definition, a pure function that runs. [Proofs](../design.md#proofs-in-the-program) |
 | `theorem` | Pending | A claim and its proof. [Proofs](../design.md#proofs-in-the-program) |
-| `example`, `assert` | Pending | A checked example, and a claim in ordinary code. [Proofs](../design.md#proofs-in-the-program) |
+| `example` | Pending | A checked example. [Proofs](../design.md#proofs-in-the-program) |
+| [`assert`](assert.md) | Written | A claim in ordinary code, checked at run time; on failure the run stops with exit code 126. [Proofs](../design.md#proofs-in-the-program) |
 | `have`, `by` | Pending | One proof step and what it uses. [Proofs](../design.md#proofs-in-the-program) |
 
 ## Project config
