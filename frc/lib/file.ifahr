@@ -1,0 +1,14 @@
+// file: the public interface of the byte-level filesystem library. A program that imports file sees
+// exactly these names. Every call rides the one fs capability (see file.fahr); paths and data are bytes,
+// a handle is a small number, and an operation that can fail gives a result carrying a FileError.
+enum FileError { notFound, denied, permission, alreadyExists, isDir, notDir, closed, eof, tooMany, tooLarge, badText, other(panic i64 code) }
+
+ngc result<i64 in 0..256, FileError> open(read modulo u8[] path, i64 in 0..64 mode);
+ngc result<panic u64, FileError>     readH(i64 in 0..256 h, edit modulo u8[] buf);
+ngc result<panic u64, FileError>     writeH(i64 in 0..256 h, read modulo u8[] b);
+ngc result<panic u64, FileError>     closeH(i64 in 0..256 h);
+ngc result<panic u64, FileError>     mkdir(read modulo u8[] path);
+ngc bool                             present(read modulo u8[] path);
+ngc result<panic u64, FileError>     remove(read modulo u8[] path);
+ngc result<panic u64, FileError>     writeFileBytes(read modulo u8[] path, read modulo u8[] data);
+ngc result<panic u64, FileError>     appendFile(read modulo u8[] path, read modulo u8[] data);

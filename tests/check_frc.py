@@ -501,6 +501,24 @@ def main():
     proj_out = r.stdout.decode(errors="replace")
     if r.returncode != 0 or errors_in(proj_out):
         bad.append(f"the examples/modules project: should check clean, and gives {r.returncode} and {proj_out!r}")
+    # The file library in the standard library home (frc/lib): it must match its own interface, every one of its host
+    # calls must lower to the fs capability, and a program that imports it must resolve the interface from frc/lib and
+    # check clean. The names paths and data carry are bytes; str paths and void returns wait on encode/decode and
+    # result<void, E> (a later change).
+    lib = os.path.join(ROOT, "frc", "lib", "file.fahr")
+    r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "check", lib], capture_output=True, timeout=300)
+    lib_out = r.stdout.decode(errors="replace")
+    if r.returncode != 0 or errors_in(lib_out):
+        bad.append(f"the file library: should match its interface, and gives {r.returncode} and {lib_out!r}")
+    r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "asm", lib], capture_output=True, timeout=300)
+    calls = r.stdout.decode(errors="replace").count("hostio 10")
+    if r.returncode != 0 or calls != 7:
+        bad.append(f"the file library: should lower 7 fs calls to hostio 10, and gives {r.returncode} and {calls}")
+    proj = os.path.join(ROOT, "examples", "fileio")
+    r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "check", proj], capture_output=True, timeout=300)
+    proj_out = r.stdout.decode(errors="replace")
+    if r.returncode != 0 or errors_in(proj_out):
+        bad.append(f"the examples/fileio project: should check clean, and gives {r.returncode} and {proj_out!r}")
     for k, (name, kind, code) in enumerate(cases):
         marked = kind.endswith("-refused")
         kind = kind.removesuffix("-refused")
