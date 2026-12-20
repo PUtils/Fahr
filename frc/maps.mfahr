@@ -13,6 +13,9 @@
 @N_HASH (33)        // SipHash-1-3 of the word in r2, in r0
 @N_FIND (34)        // the entry of map r1 with key r2 and hash r3 in r0, or 0
 @N_PLACE (35)       // entry r0, linked last in map r1, goes into its bucket, and the table grows if it has to
+@N_MAP_DROP (52)    // every entry of map r1, of r2 bytes, and its table, are let go
+@N_HASH_STR (54)    // SipHash-1-3 of the bytes of the str at r1, in r0
+@N_FIND_STR (55)    // the entry of map r1 with the str key at r2, kept r0 bytes in, and hash r3, in r0, or 0
 @N_UNCHAIN (36)     // entry r0 comes out of its bucket in map r1
 
 @BLOCK_LISTS (528)  // where the first table let go of each size is, after the nodes'
@@ -40,13 +43,9 @@ i64 in 0..TYPES make_map(i64 in 0..NODES m, i64 in 0..NODES args) {
     if (failed) { ret 0; }
     i64 in 0..TYPES v = type_arg(b);
     if (failed) { ret 0; }
-    bool plain = ty_form[k] == F_BOOL or ty_form[k] == F_INT and not packed(k) and not is_wide(k);
+    bool plain = ty_form[k] == F_BOOL or ty_form[k] == F_INT and not packed(k) and not is_wide(k) or is_text(k);
     if (not plain) {
-        not_yet(a, "a map whose keys are not integers of 64 bits or less, or bool");
-        ret 0;
-    }
-    if (holds_text(v)) {
-        not_yet(b, "a map of str, or of what holds one");
+        not_yet(a, "a map whose keys are not integers of 64 bits or less, bool or str");
         ret 0;
     }
     if (packed(v)) {
@@ -62,6 +61,10 @@ bool heaped(i64 in 0..TYPES t) { ret ty_form[t] == F_LIST or ty_form[t] == F_MAP
 // map<K, V> m = { k: v, ... }; or = 0 for none.
 void check_map_start(i64 in 0..NODES name, i64 in 0..NODES value, i64 in 0..TYPES t) {
     if (word_is(value, "0")) { ret; }
+    if (value != 0 and (is_name(no_parens(value)) or written_call(no_parens(value)))) {
+        check_given(value, t);
+        ret;
+    }
     if (value == 0 or not is_rule(value, R_PRIMARY) or sort_of(node_child[value]) != K_LBRACE) {
         complain(name, "a map starts with its entries, as in = { 1: 2 }, or = 0 for none");
         ret;
@@ -162,10 +165,6 @@ void check_map_each(i64 in 0..NODES l, i64 in 0..NODES p, i64 in 0..NODES name, 
     i64 in 0..NODES q = node_next[node_next[name]];
     i64 in 0..NODES second = node_next[q];
     i64 in 0..NODES e = each_walks(l);
-    if (edits) {
-        not_yet(p, "for (edit ...) over a map");
-        ret;
-    }
     i64 in 0..TYPES tk = read_type(p, false);
     if (failed) { ret; }
     i64 in 0..TYPES tv = read_type(q, false);
@@ -196,11 +195,25 @@ void check_map_each(i64 in 0..NODES l, i64 in 0..NODES p, i64 in 0..NODES name, 
         }
         ret;
     }
+    if (edits) {
+        // The values are changed where they are, and the keys, which say where an entry is, are copies.
+        i64 in 0..SYMS v = node_sym[e];
+        bool place = sort_of(e) == K_NAME or is_rule(e, R_POSTFIX) or is_rule(e, R_PLACE);
+        if (not place or v == 0) {
+            complain(e, "edit walks the entries of a variable, and this is not one");
+            ret;
+        } else if (sym_pass[v] == P_READ) {
+            complain(e, "this was lent to read, so it cannot be written");
+            ret;
+        }
+        written[variable_of(e)] = true;
+    }
     node_over[l] = c;
     i64 in 0..SYMS s = declare_local(name, tk);
     if (s != 0) { sym_each[s] = true; }
     i64 in 0..SYMS s2 = declare_local(second, tv);
     if (s2 != 0) { sym_each[s2] = true; }
+    if (s2 != 0 and edits) { sym_each_edit[s2] = true; }
 }
 
 // What a for ... in walks, after in.
@@ -226,8 +239,12 @@ i64 in 0..NODES each_second(i64 in 0..NODES l) {
 // ---- The code ----
 
 // The bytes of an entry.
+// Where a str key is in an entry: after the value. Other keys are the word at 32.
+i64 in 0..MEM key_at(i64 in 0..TYPES t) { ret plus(VALUE_AT, round_up(bytes_of(ty_elem[t]), 8)); }
+
 i64 in 0..MEM entry_bytes(i64 in 0..TYPES t, i64 in 0..NODES at) {
     i64 in 0..MEM size = plus(VALUE_AT, round_up(bytes_of(ty_elem[t]), 8));
+    if (is_text(key_type(t))) { size = plus(key_at(t), round_up(bytes_of(key_type(t)), 8)); }
     if (size > NODE_MOST) {
         not_yet(at, "a map whose values are over 472 bytes");
         ret VALUE_AT;
@@ -241,7 +258,12 @@ void into_entry(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
         move(2, taken(temp, SB));
         li(1, VALUE_AT);
         op3("add", 1, 0, 1);
-        copy_bytes(bytes_of(t));
+        if (holds_nodes(t)) {
+            i64 in 0..MEM spot = round_up(room_for(8), 8);
+            mem("store64", 0, SP, spot);
+            copy_owned(t, 0);
+            mem("load64", 0, SP, spot);
+        } else if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
     } else {
         store(t, taken(temp, SA), 0, VALUE_AT, false);
     }
@@ -250,6 +272,19 @@ void into_entry(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
 // The map whose address is in temp is kept at place, and the key in key at kslot as a whole word. Its hash goes to hslot, and its entry, or 0, to r0.
 void look_up_key(i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..DEEP key, i64 in 0..MEM place, i64 in 0..MEM kslot, i64 in 0..MEM hslot) {
     mem("store64", taken(temp, SA), SP, place);
+    if (is_text(key_type(t))) {
+        // A str key: where it is in kslot, the hash of its bytes, and the entry whose bytes are the same
+        mem("store64", taken(key, SB), SP, kslot);
+        mem("load64", 1, SP, kslot);
+        call_routine(N_HASH_STR);
+        mem("store64", 0, SP, hslot);
+        move(3, 0);
+        mem("load64", 1, SP, place);
+        mem("load64", 2, SP, kslot);
+        li(0, key_at(t));
+        call_routine(N_FIND_STR);
+        ret;
+    }
     store(key_type(t), taken(key, SB), SP, kslot, false);
     load(key_type(t), 2, SP, kslot);
     mem("store64", 2, SP, kslot);
@@ -270,6 +305,14 @@ void put_entry(i64 in 0..TYPES t, i64 in 0..NODES at, i64 in 0..DEEP temp, i64 i
     i64 in 0..MEM end = new_label();
     look_up_key(t, temp, key, place, kslot, hslot);
     jump_if_not(0, fresh);
+    if (holds_nodes(ty_elem[t])) {
+        // The value it had lets its nodes go.
+        mem("store64", 0, SP, hslot);
+        li(1, VALUE_AT);
+        op3("add", 1, 0, 1);
+        drop_at(ty_elem[t], at);
+        mem("load64", 0, SP, hslot);
+    }
     into_entry(ty_elem[t], value);
     jump(end);
     put_label(fresh);
@@ -277,8 +320,18 @@ void put_entry(i64 in 0..TYPES t, i64 in 0..NODES at, i64 in 0..DEEP temp, i64 i
     call_routine(N_ALLOC);
     mem("load64", 3, SP, hslot);
     mem("store64", 3, 0, 24);
-    mem("load64", 3, SP, kslot);
-    mem("store64", 3, 0, 32);
+    if (is_text(key_type(t))) {
+        mem("store64", 3, 0, 32);
+        mem("store64", 0, SP, hslot);
+        li(1, key_at(t));
+        op3("add", 1, 0, 1);
+        mem("load64", 2, SP, kslot);
+        copy_str();
+        mem("load64", 0, SP, hslot);
+    } else {
+        mem("load64", 3, SP, kslot);
+        mem("store64", 3, 0, 32);
+    }
     mem("store64", 0, SP, hslot);
     into_entry(ty_elem[t], value);
     mem("load64", 0, SP, hslot);
@@ -295,6 +348,10 @@ void code_map_start(i64 in 0..SYMS s, i64 in 0..NODES value) {
     i64 in 0..TYPES t = sym_type[s];
     sym_slot[s] = room_for(40);
     for (i64 i = 0; i < 5; i++) { mem("store64", ZR, SP, plus(sym_slot[s], i * 8)); }
+    if (value != 0 and not word_is(value, "0") and not (is_rule(value, R_PRIMARY) and sort_of(node_child[value]) == K_LBRACE)) {
+        start_as(s, value);
+        ret;
+    }
     i64 in 0..NODES a = first_entry(value);
     for (i64 i = 0; i < NODES; i++) {
         if (a == 0 or failed) { ret; }
@@ -371,15 +428,30 @@ void map_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
 }
 
 // for (K k, V v in m): the entry the loop is at is kept in the word at base. Each turn starts by checking that there is one, and then puts k and v where they are.
-void code_map_each(i64 in 0..SYMS s, i64 in 0..SYMS s2, i64 in 0..MEM base, i64 in 0..MEM end) {
+void code_map_each(i64 in 0..TYPES c, i64 in 0..SYMS s, i64 in 0..SYMS s2, i64 in 0..MEM base, i64 in 0..MEM end) {
     i64 in 0..TYPES t = sym_type[s2];
     i64 in 0..16 a = into(1, SA);
     mem("load64", a, SP, base);
     jump_if_not(a, end);
-    i64 in 0..16 k = into(2, SA);
-    mem("load64", k, a, 32);
-    mem("store64", k, SP, sym_slot[s]);
-    if (is_big(t)) {
+    if (is_text(sym_type[s])) {
+        // A copy of the key, which is kept after the value
+        li(2, key_at(c));
+        op3("add", 2, a, 2);
+        frame_address(1, sym_slot[s]);
+        copy_str();
+        a = into(1, SA);
+        mem("load64", a, SP, base);
+    } else {
+        i64 in 0..16 k = into(2, SA);
+        mem("load64", k, a, 32);
+        mem("store64", k, SP, sym_slot[s]);
+    }
+    if (sym_each_edit[s2]) {
+        // Where the value is
+        li(SB, VALUE_AT);
+        op3("add", SB, a, SB);
+        mem("store64", SB, SP, sym_slot[s2]);
+    } else if (is_big(t)) {
         li(2, VALUE_AT);
         op3("add", 2, a, 2);
         frame_address(1, sym_slot[s2]);
@@ -503,10 +575,398 @@ void map_routines() {
         say("N35n:\n    bnz r2, N35o\n    jr r15\nN35o:\n    load64 r12, r2, 24\n    and r12, r12, r5\n    li r13, 3\n    shl r12, r12, r13\n    add r12, r12, r0\n");
         say("    load64 r13, r12, 0\n    store64 r13, r2, 16\n    store64 r2, r12, 0\n    load64 r2, r2, 0\n    jmp N35n\nN35z:\n    li r1, 125\n    halt r1\n");
     }
+    if (needs[N_MAP_DROP]) {
+        // The entries as a list's nodes, and then the table, to those let go of its size
+        say_at("N52:\n    li r12, ", heap_at);
+        say("    add r13, r12, r2\n    load64 r0, r1, 0\nN52a:\n    bnz r0, N52b\n    jmp N52c\n");
+        say("N52b:\n    load64 r3, r0, 0\n    load64 r4, r13, 8\n    store64 r4, r0, 0\n    store64 r0, r13, 8\n    mov r0, r3\n    jmp N52a\n");
+        say("N52c:\n    load64 r3, r1, 24\n    bnz r3, N52d\n    jmp N52e\nN52d:\n    load64 r4, r1, 32\n    li r5, 3\n    shl r4, r4, r5\n");
+        say_at("    li r12, ", plus(heap_at, BLOCK_LISTS));
+        say("    add r12, r12, r4\n    load64 r13, r12, 0\n    store64 r13, r3, 0\n    store64 r3, r12, 0\n");
+        say("N52e:\n    store64 r11, r1, 0\n    store64 r11, r1, 8\n    store64 r11, r1, 16\n    store64 r11, r1, 24\n    store64 r11, r1, 32\n    jr r15\n");
+    }
+    if (needs[N_HASH_STR]) {
+        // SipHash-1-3 of the bytes: each whole word, then the last bytes with the length in the top byte. The length and how many words are left are kept
+        // 112 and 104 below the stack.
+        say("N54:\n");
+        sip_constant("r0", 1936682341, 1886610805);
+        sip_constant("r3", 1685025377, 1852075885);
+        sip_constant("r4", 1819895653, 1852142177);
+        sip_constant("r5", 1952801890, 2037671283);
+        say("    load64 r2, r1, 0\n    store64 r2, r14, -112\n    li r12, 3\n    shr r2, r2, r12\n    store64 r2, r14, -104\n    li r12, 8\n    add r1, r1, r12\n");
+        say("N54a:\n    load64 r2, r14, -104\n    bnz r2, N54b\n    jmp N54c\nN54b:\n    li r12, 1\n    sub r2, r2, r12\n    store64 r2, r14, -104\n    load64 r2, r1, 0\n");
+        say("    li r12, 8\n    add r1, r1, r12\n    xor r5, r5, r2\n");
+        sip_round();
+        say("    xor r0, r0, r2\n    jmp N54a\n");
+        // The bytes left, at most 7, and the length's low byte at the top
+        say("N54c:\n    load64 r2, r14, -112\n    li r12, 56\n    shl r2, r2, r12\n    store64 r2, r14, -104\n    load64 r2, r14, -112\n    li r12, 7\n    and r2, r2, r12\n");
+        say("    li r12, 0\n    store64 r2, r14, -112\nN54d:\n    load64 r2, r14, -112\n    eq r13, r12, r2\n    bnz r13, N54e\n    add r13, r1, r12\n    load8 r13, r13, 0\n");
+        say("    store64 r12, r14, -120\n    li r2, 3\n    shl r2, r12, r2\n    shl r13, r13, r2\n    load64 r2, r14, -104\n    or r2, r2, r13\n    store64 r2, r14, -104\n");
+        say("    load64 r12, r14, -120\n    li r13, 1\n    add r12, r12, r13\n    jmp N54d\nN54e:\n    load64 r2, r14, -104\n    xor r5, r5, r2\n");
+        sip_round();
+        say("    xor r0, r0, r2\n    li r12, 255\n    xor r4, r4, r12\n");
+        sip_round();
+        sip_round();
+        sip_round();
+        say("    xor r0, r0, r3\n    xor r0, r0, r4\n    xor r0, r0, r5\n    jr r15\n");
+    }
+    if (needs[N_FIND_STR]) {
+        // Down the bucket's chain, an entry whose hash is the same and whose key has the same bytes. Where the key is in an entry is kept 8 below the stack.
+        say("N55:\n    store64 r0, r14, -8\n    load64 r4, r1, 24\n    mov r0, r11\n    bnz r4, N55a\n    jr r15\nN55a:\n");
+        bucket_of("r3");
+        say("    load64 r0, r5, 0\nN55b:\n    bnz r0, N55c\n    jr r15\nN55c:\n    load64 r12, r0, 24\n    eq r12, r12, r3\n    bnz r12, N55d\n");
+        say("N55n:\n    load64 r0, r0, 16\n    jmp N55b\n");
+        say("N55d:\n    load64 r13, r14, -8\n    add r1, r0, r13\n    load64 r4, r1, 0\n    load64 r5, r2, 0\n    eq r12, r4, r5\n    bnz r12, N55e\n    jmp N55n\n");
+        say("N55e:\n    li r5, 0\nN55f:\n    eq r12, r5, r4\n    bnz r12, N55g\n    add r12, r1, r5\n    load8 r12, r12, 8\n    add r13, r2, r5\n    load8 r13, r13, 8\n");
+        say("    eq r12, r12, r13\n    bnz r12, N55h\n    jmp N55n\nN55h:\n    li r12, 1\n    add r5, r5, r12\n    jmp N55f\nN55g:\n    jr r15\n");
+    }
     if (needs[N_UNCHAIN]) {
         say("N36:\n    load64 r4, r1, 24\n    load64 r3, r0, 24\n");
         bucket_of("r3");
         say("    mov r4, r5\nN36a:\n    load64 r5, r4, 0\n    eq r12, r5, r0\n    bnz r12, N36b\n    li r12, 16\n    add r4, r5, r12\n    jmp N36a\n");
         say("N36b:\n    load64 r5, r0, 16\n    store64 r5, r4, 0\n    jr r15\n");
+    }
+}
+
+// ---- Copies of lists and maps ----
+
+// Whether a value of type t is a list or a map, which has nodes of its own.
+bool has_nodes(i64 in 0..TYPES t) { ret ty_form[t] == F_LIST or ty_form[t] == F_MAP; }
+
+// The value of type t at r2 is copied into the place at r1: its bytes, and then every list and map in it gets nodes of its own.
+void copy_owned(i64 in 0..TYPES t, i64 in 0..NODES at) {
+    i64 in 0..MEM spot = round_up(room_for(16), 8);
+    mem("store64", 1, SP, spot);
+    mem("store64", 2, SP, plus(spot, 8));
+    copy_bytes(bytes_of(t));
+    mem("load64", 1, SP, spot);
+    mem("load64", 2, SP, plus(spot, 8));
+    call_glue(t, at, 'c');
+}
+
+// The value of type t at r1 lets every node in it go, and its lists and maps are empty. r1 stays.
+void drop_at(i64 in 0..TYPES t, i64 in 0..NODES at) {
+    i64 in 0..MEM spot = round_up(room_for(8), 8);
+    mem("store64", 1, SP, spot);
+    call_glue(t, at, 'd');
+    mem("load64", 1, SP, spot);
+}
+
+// Whether a value of type t has nodes of its own: a list or a map, or a struct or an array with one in it.
+bool holds_nodes(i64 in 0..TYPES t) {
+    i64 in 0..64 top = 1;
+    node_walk[0] = t;
+    for (i64 step = 0; step < 10000; step++) {
+        if (top < 1) { ret false; }
+        top = top - 1;
+        i64 in 0..TYPES u = node_walk[top];
+        for (i64 i = 0; i < TYPES; i++) {
+            if (ty_form[u] != F_ARRAY) { break; }
+            u = ty_elem[u];
+        }
+        if (has_nodes(u)) { ret true; }
+        if (ty_form[u] == F_STRUCT) {
+            i64 in 0..SYMS s = ty_struct[u];
+            for (i64 p = sym_first[s]; p < PARTS; p++) {
+                if (p - sym_first[s] >= sym_count[s]) { break; }
+                if (top < 63) {
+                    node_walk[top] = part_type[p];
+                    top = top + 1;
+                }
+            }
+        }
+    }
+    ret false;
+}
+
+// The number of type t's routines, which are written with the others.
+i64 in 0..64 glue_of(i64 in 0..TYPES t, i64 in 0..NODES at) {
+    for (i64 i = 0; i < 64; i++) {
+        if (i >= glue_types) { break; }
+        if (glue_type[i] == t) { ret i; }
+    }
+    i64 in 0..64 k = glue_types;
+    if (k >= 63) {
+        too_big("too many types with lists and maps in them");
+        ret 0;
+    }
+    glue_type[k] = t;
+    glue_types = k + 1;
+    ret k;
+}
+
+void call_glue(i64 in 0..TYPES t, i64 in 0..NODES at, u8 which) {
+    calls_out = true;
+    for (i64 i = 0; i < 6; i++) { touched[i] = true; }
+    touched[SA] = true;
+    touched[SB] = true;
+    say("    jal r15, NG");
+    say_value(glue_of(t, at));
+    put(which);
+    put('\n');
+}
+
+void say_glue(i64 in 0..TYPES t, u8 which) {
+    say("    jal r15, NG");
+    say_value(glue_of(t, 0));
+    put(which);
+    put('\n');
+}
+
+// Each routine keeps r15 and what it walks in 32 bytes, 64 below the stack, so that what is kept just below it stays.
+void glue_enter() { say("    li r12, 96\n    sub r14, r14, r12\n    store64 r15, r14, 64\n    store64 r1, r14, 72\n    store64 r2, r14, 80\n"); }
+void glue_leave() { say("    load64 r15, r14, 64\n    li r12, 96\n    add r14, r14, r12\n    jr r15\n"); }
+
+// A label of routine k's: NG k which, and more after it.
+void glue_label(i64 in 0..64 k, u8 which, i64 in 0..1000 more) {
+    say("NG");
+    say_value(k);
+    put(which);
+    if (more > 0) {
+        put('_');
+        say_value(more);
+    }
+}
+
+// Routines NGkd, which lets the value of type k at r1 go, and NGkc, which gives the value at r1, a copy of the bytes of the one at r2, nodes of its own.
+// Only r0 to r5, r12 and r13 change.
+void glue_routines() {
+    for (i64 k = 0; k < 64; k++) {
+        if (k >= glue_types or failed) { ret; }
+        i64 in 0..TYPES t = glue_type[k];
+        glue_drop(k, t);
+        glue_copy(k, t);
+    }
+}
+
+void glue_drop(i64 in 0..64 k, i64 in 0..TYPES t) {
+    glue_label(k, 'd', 0);
+    say(":\n");
+    glue_enter();
+    if (has_nodes(t)) {
+        bool is_map = ty_form[t] == F_MAP;
+        i64 in 0..TYPES e = ty_elem[t];
+        if (holds_nodes(e)) {
+            // Each element lets its nodes go first.
+            say("    load64 r0, r1, 0\n    store64 r0, r14, 88\n");
+            glue_label(k, 'd', 1);
+            say(":\n    load64 r0, r14, 88\n    bnz r0, ");
+            glue_label(k, 'd', 2);
+            say("\n    jmp ");
+            glue_label(k, 'd', 3);
+            put('\n');
+            glue_label(k, 'd', 2);
+            if (is_map) { say_at(":\n    li r1, ", VALUE_AT); } else { say(":\n    li r1, 16\n"); }
+            say("    add r1, r0, r1\n");
+            say_glue(e, 'd');
+            say("    load64 r0, r14, 88\n    load64 r0, r0, 0\n    store64 r0, r14, 88\n    jmp ");
+            glue_label(k, 'd', 1);
+            put('\n');
+            glue_label(k, 'd', 3);
+            say(":\n    load64 r1, r14, 72\n");
+        }
+        if (is_map) {
+            needs[N_MAP_DROP] = true;
+            say_at("    li r2, ", entry_bytes(t, 0));
+            say("    jal r15, N52\n");
+        } else {
+            needs[N_EMPTY] = true;
+            say_at("    li r2, ", node_bytes(t, 0));
+            say("    jal r15, N32\n");
+        }
+    } else if (ty_form[t] == F_STRUCT) {
+        i64 in 0..SYMS s = ty_struct[t];
+        for (i64 p = sym_first[s]; p < PARTS; p++) {
+            if (p - sym_first[s] >= sym_count[s]) { break; }
+            if (holds_nodes(part_type[p])) {
+                say_at("    load64 r1, r14, 72\n    li r2, ", part_at[p]);
+                say("    add r1, r1, r2\n");
+                say_glue(part_type[p], 'd');
+            }
+        }
+    } else if (ty_form[t] == F_ARRAY) {
+        glue_array(k, t, 'd');
+    }
+    glue_leave();
+}
+
+// Each element of array t in turn: what is left in 88, and where the next is in 72, and 80 for a copy.
+void glue_array(i64 in 0..64 k, i64 in 0..TYPES t, u8 which) {
+    i64 in 0..TYPES e = ty_elem[t];
+    say_at("    li r0, ", ty_len[t]);
+    say("    store64 r0, r14, 88\n");
+    glue_label(k, which, 1);
+    say(":\n    load64 r0, r14, 88\n    bnz r0, ");
+    glue_label(k, which, 2);
+    say("\n    jmp ");
+    glue_label(k, which, 3);
+    say("\n");
+    glue_label(k, which, 2);
+    say(":\n    load64 r1, r14, 72\n    load64 r2, r14, 80\n");
+    say_glue(e, which);
+    say_at("    li r0, ", bytes_of(e));
+    say("    load64 r1, r14, 72\n    add r1, r1, r0\n    store64 r1, r14, 72\n    load64 r2, r14, 80\n    add r2, r2, r0\n    store64 r2, r14, 80\n");
+    say("    load64 r0, r14, 88\n    li r1, 1\n    sub r0, r0, r1\n    store64 r0, r14, 88\n    jmp ");
+    glue_label(k, which, 1);
+    say("\n");
+    glue_label(k, which, 3);
+    say(":\n");
+}
+
+void glue_copy(i64 in 0..64 k, i64 in 0..TYPES t) {
+    glue_label(k, 'c', 0);
+    say(":\n");
+    glue_enter();
+    if (has_nodes(t)) {
+        // The nodes of the one at r2, each copied in turn and linked into the one at r1, which starts empty
+        bool is_map = ty_form[t] == F_MAP;
+        i64 in 0..TYPES e = ty_elem[t];
+        i64 in 0..MEM size = node_bytes(t, 0);
+        i64 in 0..MEM first = 16;
+        i64 in 0..MEM words = 3;
+        if (is_map) {
+            size = entry_bytes(t, 0);
+            first = 24;
+            words = 5;
+        }
+        for (i64 i = 0; i < 5; i++) {
+            if (i < words) { say_at("    store64 r11, r1, ", i * 8); }
+        }
+        needs[N_ALLOC] = true;
+        needs[N_LINK] = true;
+        say("    load64 r2, r2, 0\n    store64 r2, r14, 88\n");
+        glue_label(k, 'c', 1);
+        say(":\n    load64 r2, r14, 88\n    bnz r2, ");
+        glue_label(k, 'c', 2);
+        say("\n    jmp ");
+        glue_label(k, 'c', 3);
+        say("\n");
+        glue_label(k, 'c', 2);
+        say_at(":\n    li r2, ", size);
+        say("    jal r15, N27\n    store64 r0, r14, 80\n    load64 r2, r14, 88\n");
+        for (i64 w = 0; w < 128; w++) {
+            i64 in 0..1024 off = w * 8;
+            if (off >= size) { break; }
+            if (off >= first) {
+                say_at("    load64 r3, r2, ", off);
+                say_at("    store64 r3, r0, ", off);
+            }
+        }
+        if (holds_nodes(e)) {
+            i64 in 0..MEM at = 16;
+            if (is_map) { at = VALUE_AT; }
+            say_at("    li r3, ", at);
+            say("    add r1, r0, r3\n    add r2, r2, r3\n");
+            say_glue(e, 'c');
+            say("    load64 r0, r14, 80\n");
+        }
+        say("    load64 r1, r14, 72\n    mov r3, r11\n    jal r15, N29\n");
+        if (is_map) {
+            needs[N_PLACE] = true;
+            say("    load64 r0, r14, 80\n    load64 r1, r14, 72\n    jal r15, N35\n");
+        }
+        say("    load64 r2, r14, 88\n    load64 r2, r2, 0\n    store64 r2, r14, 88\n    jmp ");
+        glue_label(k, 'c', 1);
+        say("\n");
+        glue_label(k, 'c', 3);
+        say(":\n");
+    } else if (ty_form[t] == F_STRUCT) {
+        i64 in 0..SYMS s = ty_struct[t];
+        for (i64 p = sym_first[s]; p < PARTS; p++) {
+            if (p - sym_first[s] >= sym_count[s]) { break; }
+            if (holds_nodes(part_type[p])) {
+                say_at("    li r0, ", part_at[p]);
+                say("    load64 r1, r14, 72\n    add r1, r1, r0\n    load64 r2, r14, 80\n    add r2, r2, r0\n");
+                say_glue(part_type[p], 'c');
+            }
+        }
+    } else if (ty_form[t] == F_ARRAY) {
+        glue_array(k, t, 'c');
+    }
+    glue_leave();
+}
+
+// List or map s starts as value: the nodes of a call's, which move, or a copy of another's.
+void start_as(i64 in 0..SYMS s, i64 in 0..NODES value) {
+    i64 in 0..TYPES t = sym_type[s];
+    evaluate_given(value, t, 0);
+    move(2, taken(0, SA));
+    frame_address(1, sym_slot[s]);
+    if (is_call(no_parens(value))) { copy_bytes(bytes_of(t)); } else { copy_owned(t, value); }
+}
+
+// Whether call n, which gives a list or a map, is where its nodes are kept: the value of a declaration, of x = v, or of ret.
+bool kept_where(i64 in 0..NODES n) {
+    for (i64 k = 1; k < NODES; k++) {
+        if (k >= n) { ret false; }
+        if (node_end[k] > n) {
+            i64 in 0..NODES first = node_child[k];
+            if (is_rule(k, R_DECLARATION)) {
+                i64 in 0..NODES name = node_next[first];
+                if (no_parens(node_next[node_next[name]]) == n) { ret true; }
+            }
+            if (is_rule(k, R_SIMPLE) and sort_of(node_next[first]) == K_EQUALS and no_parens(node_next[node_next[first]]) == n) { ret true; }
+            if (is_rule(k, R_RETURN)) {
+                i64 in 0..NODES v = node_next[first];
+                if (sort_of(first) == K_UNBOUND) { v = node_next[v]; }
+                if (no_parens(v) == n) { ret true; }
+            }
+        }
+    }
+    ret false;
+}
+
+// A list or a map a function gives back is put in a variable, which lets its nodes go.
+void check_given_lists() {
+    for (i64 n = 1; n < NODES; n++) {
+        if (n >= nodes or failed) { ret; }
+        i64 in 0..SYMS s = node_sym[n];
+        if (is_call(n) and s != 0 and sym_kind[s] == S_FUNCTION and holds_nodes(sym_type[s]) and not kept_where(n)) {
+            complain(n, "a list or a map given back is put in a variable, as in list<T> xs = f(), which lets it go");
+            ret;
+        }
+        if (is_array_literal(n) and not kept_where(n)) {
+            not_yet(n, "an array written out that is not the value of a declaration, of = or of ret");
+            ret;
+        }
+    }
+}
+
+// Whether n is only a name, inside whatever rules have it alone.
+bool is_name(i64 in 0..NODES n) {
+    i64 in 0..NODES k = n;
+    for (i64 i = 0; i < 16; i++) {
+        if (k == 0) { ret false; }
+        if (sort_of(k) == K_NAME) { ret node_next[k] == 0 or k == n; }
+        if (node_child[k] == 0 or node_next[node_child[k]] != 0) { ret false; }
+        k = node_child[k];
+    }
+    ret false;
+}
+
+// Whether n is written as a call, f(...), before it is typed.
+bool written_call(i64 in 0..NODES n) {
+    ret (is_rule(n, R_CALL) or is_rule(n, R_PRIMARY)) and sort_of(node_child[n]) == K_NAME and is_rule(node_next[node_child[n]], R_CALL_ARGS);
+}
+
+// An element with nodes of its own is not yet read out of a list or a map as a copy: by get, pop, popFront or remove, or by for without edit.
+void check_nested_reads() {
+    for (i64 n = 1; n < NODES; n++) {
+        if (n >= nodes or failed) { ret; }
+        i64 in 0..SYMS s = node_sym[n];
+        if (is_call(n) and s != 0 and sym_kind[s] == S_BUILTIN and has_nodes(sym_owner[s]) and holds_nodes(ty_elem[sym_owner[s]])) {
+            u8 w = sym_op[s];
+            bool reads = false;
+            if (ty_form[sym_owner[s]] == F_LIST) { reads = w == LM_POP or w == LM_POP_FRONT or w == LM_REMOVE or w == LM_GET; }
+            if (ty_form[sym_owner[s]] == F_MAP) { reads = w == MM_GET or w == MM_REMOVE; }
+            if (reads) {
+                not_yet(n, "reading out of a list or a map an element with lists or maps in it: walk them with for (edit ...)");
+                ret;
+            }
+        }
+        if (is_rule(n, R_FOR_EACH) and has_nodes(node_over[n]) and holds_nodes(ty_elem[node_over[n]]) and sort_of(kid(n, 2)) != K_EDIT) {
+            not_yet(n, "a copy of each element with lists or maps in it: walk them with for (edit ...)");
+            ret;
+        }
     }
 }

@@ -469,10 +469,15 @@ global {
     bool heap_used;                     // whether a list is used, and so memory after the globals has its nodes
     i64 in 0..MEM heap_at;
     i64 in 0..MEM alloc_at;
-    i64 in 0..SYMS[16] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
-    i64 in 0..DEEP[16] arena_deep;
-    i64 in 0..16 arenas_open;
+    i64 in 0..SYMS[32] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
+    i64 in 0..DEEP[32] arena_deep;
+    i64 in 0..32 arenas_open;
     bool[SYMS] sym_holds;
+    bool owned_moves;
+    i64 in 0..MEM[NODES] lit_area;          // where an array written out as [a, b, c] is put together, in the frame
+    i64 in 0..TYPES[64] glue_type;          // the types whose values have nodes of their own, each with a routine that lets them go and one that copies them
+    i64 in 0..64 glue_types;
+    i64 in 0..TYPES[64] node_walk;           // the types holds_nodes has still to look at                       // the list or map being stored is a call's, so it moves instead of being copied
     i64 in 0..NODES[SYMS] sym_scope_end;    // an arena of a block: the node after its block, or the end of its function
     bool[SYMS] sym_defrags;                 // a function calls defrag, or calls one that could                   // a struct has a pointer in it, or an enum in one of its cases
     i64 in 0..TYPES[32] map_type;           // the types of blocks whose pointers defrag finds by a map: their type id is 2 and up

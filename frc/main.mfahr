@@ -111,6 +111,8 @@ i64 main() {
                 if (not failed) { check_program(root); }
                 if (not failed) { check_defrag_lends(); }
                 if (not failed) { check_arena_gotos(); }
+                if (not failed) { check_given_lists(); }
+                if (not failed) { check_nested_reads(); }
                 if (not failed and sig_len > 0) { read_sigs('e'); }
                 if (not failed) { prove_program(); }
                 if (not failed) { size_strings(); }
