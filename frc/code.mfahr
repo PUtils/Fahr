@@ -1129,6 +1129,7 @@ void write_program(i64 in 0..NODES root) {
     }
     // The blocks of alloc, after them
     alloc_at = 0;
+    make_maps();
     if (allocs_used()) {
         alloc_at = round_up(at, 64);
         at = plus(blocks_at(), ALLOC_SIZE);
@@ -1234,6 +1235,14 @@ void evaluate_call(i64 in 0..NODES n) {
     if (is_reset(n)) {
         arena_address(1, node_sym[first_argument(n)]);
         call_routine(N_RESET);
+        ret;
+    }
+    if (pointer_call(n) == 4) {
+        // What is in registers is put away, where defrag sees it and keeps what it points at where it is.
+        put_away(0, false);
+        if (first_argument(n) != 0) { arena_address(1, node_sym[first_argument(n)]); } else { li(1, 0); }
+        call_routine(N_DEFRAG);
+        put_away(0, true);
         ret;
     }
     if (pointer_call(n) == 2 or pointer_call(n) == 3) {

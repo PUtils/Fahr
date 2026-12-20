@@ -1,0 +1,160 @@
+host void print(read str text) = 1;
+
+// defrag() slides blocks down over the free ones, and changes every pointer in a block to where they went. What a word outside the blocks points at,
+// or what is pinned, stays where it is.
+struct Node {
+    panic i64 value;
+    Node * next;
+}
+
+struct Item {
+    panic i64 value;
+}
+
+struct Big {
+    ptr<Item>[70] ps;
+}
+
+global {
+    ngc Node * head;
+    ngc arena gaps;
+    ngc ptr<Item[]>[] * table;
+    ngc arena level;
+    ngc Big * big;
+}
+
+// A list with a hole after each node
+ngc void build_list() {
+    Node * first = alloc<Node>(1) else { ret; };
+    first.value = 0;
+    head = first;
+    Node * tail = first;
+    for (panic i64 i = 1; i <= 200; i++) {
+        panic i64[] * gap = alloc<panic i64>(100, gaps) else { ret; };
+        Node * n = alloc<Node>(1) else { ret; };
+        n.value = i;
+        if (tail is Undefined) { ret; }
+        tail.next = n;
+        tail = n;
+    }
+    gaps.reset();
+}
+
+ngc panic i64 list_total() {
+    panic i64 t = 0;
+    Node * at = head;
+    unbound while (true) {
+        if (at is Undefined) { break; }
+        t = t + at.value else { ret -1; };
+        at = at.next;
+    }
+    ret t;
+}
+
+ngc void lists() {
+    build_list();
+    f64 before = scatter();
+    panic i64 t1 = list_total();
+    defrag();
+    f64 after = scatter();
+    panic i64 t2 = list_total();
+    print(`list ${t1} ${t2} ${round(before * 1000000.0, floor)} ${round(after * 1000000.0, floor)}\n`);
+}
+
+// A table of blocks in an arena, a third of them freed: their pointers stay dead.
+ngc void build_table() {
+    ptr<Item[]>[] * t = alloc<ptr<Item[]>>(100) else { ret; };
+    table = t;
+    for (panic i64 i = 0; i < t.len; i++) {
+        Item[] * n = alloc<Item>(1, level) else { ret; };
+        if (n.len > 0) { n[0].value = i; }
+        if (i < t.len) { t[i] = n; }
+    }
+    for (panic i64 i = 0; i < t.len; i++) {
+        Item[] * p = t[i];
+        if (i % 3 == 0 and not (p is Undefined)) { free(p); }
+    }
+}
+
+ngc panic i64 count(edit panic i64 dead) {
+    ptr<Item[]>[] * t = table;
+    if (t is Undefined) { ret -1; }
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < t.len; i++) {
+        Item[] * n = t[i];
+        if (n is Undefined) {
+            dead++;
+        } else if (n.len > 0) {
+            total = total + n[0].value else { ret -2; };
+        }
+    }
+    ret total;
+}
+
+ngc void tables() {
+    build_table();
+    panic i64 d1 = 0;
+    panic i64 t1 = count(d1);
+    defrag(level);
+    panic i64 d2 = 0;
+    panic i64 t2 = count(d2);
+    defrag();
+    panic i64 d3 = 0;
+    panic i64 t3 = count(d3);
+    level.reset();
+    panic i64 d4 = 0;
+    panic i64 t4 = count(d4);
+    print(`table ${t1} ${d1} ${t2} ${d2} ${t3} ${d3} ${t4} ${d4}\n`);
+}
+
+// More pointers in a block than a map has room for: what they point at stays where it is.
+gc void build_big() {
+    Big * b = alloc<Big>(1) else { ret; };
+    big = b;
+    for (panic i64 i = 0; i < 70; i++) {
+        panic i64[] * gap = alloc<panic i64>(50, gaps) else { ret; };
+        Item * n = alloc<Item>(1) else { ret; };
+        n.value = i;
+        if (b is Undefined) { ret; }
+        if (i in 0..70) { b.ps[i] = n; }
+    }
+}
+
+ngc void clear() { gaps.reset(); }
+
+gc panic i64 big_total() {
+    Big * b = big;
+    if (b is Undefined) { ret -1; }
+    panic i64 t = 0;
+    for (panic i64 i = 0; i < 70; i++) {
+        if (i in 0..70) {
+            Item * n = b.ps[i];
+            if (n is Undefined) { ret -2; }
+            t = t + n.value else { ret -3; };
+        }
+    }
+    ret t;
+}
+
+gc void bigs() {
+    build_big();
+    clear();
+    panic i64 t1 = big_total();
+    defrag();
+    panic i64 t2 = big_total();
+    for (panic i64 i = 0; i < 3000; i++) {
+        panic i64[] * junk = alloc<panic i64>(1000) else { ret; };
+        if (junk.len > 0) { junk[0] = i; }
+    }
+    panic i64 t3 = big_total();
+    defrag();
+    panic i64 t4 = big_total();
+    print(`big ${t1} ${t2} ${t3} ${t4}\n`);
+}
+
+gc panic i64 main() {
+    lists();
+    tables();
+    bigs();
+    ret 0;
+}

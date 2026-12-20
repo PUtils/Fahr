@@ -836,6 +836,10 @@ void do_length(i64 in 0..NODES n, i64 in 0..DEEP temp, bool in_bytes) {
         i64 in 0..16 b = ptr_base(SA);
         i64 in 0..16 r = into(temp, SA);
         mem("load64", r, b, 0 - 24);
+        // Above the count are the type of the elements and, while defrag runs, where the block goes.
+        li(3, 38);
+        op3("shl", r, r, 3);
+        op3("shr", r, r, 3);
         if (in_bytes) {
             li(3, bytes_of(ty_elem[t]));
             op3("mul", r, r, 3);

@@ -371,6 +371,8 @@ WRONG = {
     "ngc void g(edit arena a) { a.reset(); }": "", "ngc bool g(panic i64 * p, panic i64 * q) { ret p == q; }": "could be Undefined, and is compared",
     "ngc bool g(panic i64 * p, panic i64 * q) { if (p is Undefined or q is Undefined) { ret false; } ret p == q; }": "", "ngc bool g(panic i64 * p, panic i64 * q) { ret p < q; }": "compared only with ==",
     "ngc void g(panic i64 * p) { pin(p); }": "could be Undefined, and is pinned", "ngc void g(panic i64 x) { pin(x); }": "only a pointer is pinned", "$ f64 s = scatter(1); }": "scatter takes nothing", "$ f64 s = scatter(); }": "",
+    "ngc void g(edit panic i64 x) { defrag(); }": "not called where something is lent", "ngc void g() { defrag(); } ngc void h() { g(); } ngc void k(read str s) { h(); }": "this could call defrag",
+    "$ defrag(3); }": "defrag takes nothing, or an arena", "global { ngc arena a; } $ defrag(a); defrag(); }": "",
     "global { ngc arena a; ngc arena b; } $ a = b; }": "an arena is not written", "ngc void g(panic i64 * q) { *q = 1; }": "could be Undefined, and is written through",
     "ngc panic i64 h() { ret 1; } ngc void g(panic i64 * q) { if (q is Undefined) { ret; } *q = h(); }": "is written through", "ngc void g(panic i64 * q) { if (q is Undefined) { ret; } *q = 2; }": "",
     "struct P { panic i64 x; } ngc panic i64 h() { ret 1; } ngc void g(P * q) { if (q is Undefined) { ret; } q.x = h(); }": "is followed", "struct P { panic i64 x; ptr<P> next; }": "",

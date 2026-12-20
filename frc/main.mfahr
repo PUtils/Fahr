@@ -109,6 +109,7 @@ i64 main() {
                 if (not failed and sig_len > 0) { read_sigs('i'); }
                 if (not failed) { bind_imports(root); }
                 if (not failed) { check_program(root); }
+                if (not failed) { check_defrag_lends(); }
                 if (not failed and sig_len > 0) { read_sigs('e'); }
                 if (not failed) { prove_program(); }
                 if (not failed) { size_strings(); }
