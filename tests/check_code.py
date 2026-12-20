@@ -47,6 +47,7 @@ GIVES = {
     "list_text.fahr": (0, "ada bob a rather long name carol dave! 5\nada dave! 4\n1=one 2=two 3=three and more three and more 3\n"),
     "nested.fahr": (0, "ann ben cy 51000\n"),
     "map_edit.fahr": (0, "1:21 2:42 5,7\n"),
+    "map_text.fahr": (0, "ada=37 bob=42 a much longer name than eight bytes=7 37 42 -1 3 true\n42 2 false 100 v77\n"),
     "owned.fahr": (0, "1001000 5 5 8\n"),
     "maps.fahr": (0, "1:10 3:30 (2)\n1:11 3:30 2:20 (3)\n30 -1 true false\n3:31 2:20 9:0 (3)\n0 false 0\n20000 199990000\n10000 10000 0 true false\n-3=(1,2) 100=(3,4) -128=(5,6) 3 2\ntrue=300 false=225 \n"),
     "methods.fahr": (0, "9 27 30 14 37 11 10\n"),

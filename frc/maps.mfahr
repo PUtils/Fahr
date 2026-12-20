@@ -14,6 +14,8 @@
 @N_FIND (34)        // the entry of map r1 with key r2 and hash r3 in r0, or 0
 @N_PLACE (35)       // entry r0, linked last in map r1, goes into its bucket, and the table grows if it has to
 @N_MAP_DROP (52)    // every entry of map r1, of r2 bytes, and its table, are let go
+@N_HASH_STR (54)    // SipHash-1-3 of the bytes of the str at r1, in r0
+@N_FIND_STR (55)    // the entry of map r1 with the str key at r2, kept r0 bytes in, and hash r3, in r0, or 0
 @N_UNCHAIN (36)     // entry r0 comes out of its bucket in map r1
 
 @BLOCK_LISTS (528)  // where the first table let go of each size is, after the nodes'
@@ -41,9 +43,9 @@ i64 in 0..TYPES make_map(i64 in 0..NODES m, i64 in 0..NODES args) {
     if (failed) { ret 0; }
     i64 in 0..TYPES v = type_arg(b);
     if (failed) { ret 0; }
-    bool plain = ty_form[k] == F_BOOL or ty_form[k] == F_INT and not packed(k) and not is_wide(k);
+    bool plain = ty_form[k] == F_BOOL or ty_form[k] == F_INT and not packed(k) and not is_wide(k) or is_text(k);
     if (not plain) {
-        not_yet(a, "a map whose keys are not integers of 64 bits or less, or bool");
+        not_yet(a, "a map whose keys are not integers of 64 bits or less, bool or str");
         ret 0;
     }
     if (packed(v)) {
@@ -237,8 +239,12 @@ i64 in 0..NODES each_second(i64 in 0..NODES l) {
 // ---- The code ----
 
 // The bytes of an entry.
+// Where a str key is in an entry: after the value. Other keys are the word at 32.
+i64 in 0..MEM key_at(i64 in 0..TYPES t) { ret plus(VALUE_AT, round_up(bytes_of(ty_elem[t]), 8)); }
+
 i64 in 0..MEM entry_bytes(i64 in 0..TYPES t, i64 in 0..NODES at) {
     i64 in 0..MEM size = plus(VALUE_AT, round_up(bytes_of(ty_elem[t]), 8));
+    if (is_text(key_type(t))) { size = plus(key_at(t), round_up(bytes_of(key_type(t)), 8)); }
     if (size > NODE_MOST) {
         not_yet(at, "a map whose values are over 472 bytes");
         ret VALUE_AT;
@@ -266,6 +272,19 @@ void into_entry(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
 // The map whose address is in temp is kept at place, and the key in key at kslot as a whole word. Its hash goes to hslot, and its entry, or 0, to r0.
 void look_up_key(i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..DEEP key, i64 in 0..MEM place, i64 in 0..MEM kslot, i64 in 0..MEM hslot) {
     mem("store64", taken(temp, SA), SP, place);
+    if (is_text(key_type(t))) {
+        // A str key: where it is in kslot, the hash of its bytes, and the entry whose bytes are the same
+        mem("store64", taken(key, SB), SP, kslot);
+        mem("load64", 1, SP, kslot);
+        call_routine(N_HASH_STR);
+        mem("store64", 0, SP, hslot);
+        move(3, 0);
+        mem("load64", 1, SP, place);
+        mem("load64", 2, SP, kslot);
+        li(0, key_at(t));
+        call_routine(N_FIND_STR);
+        ret;
+    }
     store(key_type(t), taken(key, SB), SP, kslot, false);
     load(key_type(t), 2, SP, kslot);
     mem("store64", 2, SP, kslot);
@@ -301,8 +320,18 @@ void put_entry(i64 in 0..TYPES t, i64 in 0..NODES at, i64 in 0..DEEP temp, i64 i
     call_routine(N_ALLOC);
     mem("load64", 3, SP, hslot);
     mem("store64", 3, 0, 24);
-    mem("load64", 3, SP, kslot);
-    mem("store64", 3, 0, 32);
+    if (is_text(key_type(t))) {
+        mem("store64", 3, 0, 32);
+        mem("store64", 0, SP, hslot);
+        li(1, key_at(t));
+        op3("add", 1, 0, 1);
+        mem("load64", 2, SP, kslot);
+        copy_str();
+        mem("load64", 0, SP, hslot);
+    } else {
+        mem("load64", 3, SP, kslot);
+        mem("store64", 3, 0, 32);
+    }
     mem("store64", 0, SP, hslot);
     into_entry(ty_elem[t], value);
     mem("load64", 0, SP, hslot);
@@ -399,14 +428,24 @@ void map_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
 }
 
 // for (K k, V v in m): the entry the loop is at is kept in the word at base. Each turn starts by checking that there is one, and then puts k and v where they are.
-void code_map_each(i64 in 0..SYMS s, i64 in 0..SYMS s2, i64 in 0..MEM base, i64 in 0..MEM end) {
+void code_map_each(i64 in 0..TYPES c, i64 in 0..SYMS s, i64 in 0..SYMS s2, i64 in 0..MEM base, i64 in 0..MEM end) {
     i64 in 0..TYPES t = sym_type[s2];
     i64 in 0..16 a = into(1, SA);
     mem("load64", a, SP, base);
     jump_if_not(a, end);
-    i64 in 0..16 k = into(2, SA);
-    mem("load64", k, a, 32);
-    mem("store64", k, SP, sym_slot[s]);
+    if (is_text(sym_type[s])) {
+        // A copy of the key, which is kept after the value
+        li(2, key_at(c));
+        op3("add", 2, a, 2);
+        frame_address(1, sym_slot[s]);
+        copy_str();
+        a = into(1, SA);
+        mem("load64", a, SP, base);
+    } else {
+        i64 in 0..16 k = into(2, SA);
+        mem("load64", k, a, 32);
+        mem("store64", k, SP, sym_slot[s]);
+    }
     if (sym_each_edit[s2]) {
         // Where the value is
         li(SB, VALUE_AT);
@@ -545,6 +584,41 @@ void map_routines() {
         say_at("    li r12, ", plus(heap_at, BLOCK_LISTS));
         say("    add r12, r12, r4\n    load64 r13, r12, 0\n    store64 r13, r3, 0\n    store64 r3, r12, 0\n");
         say("N52e:\n    store64 r11, r1, 0\n    store64 r11, r1, 8\n    store64 r11, r1, 16\n    store64 r11, r1, 24\n    store64 r11, r1, 32\n    jr r15\n");
+    }
+    if (needs[N_HASH_STR]) {
+        // SipHash-1-3 of the bytes: each whole word, then the last bytes with the length in the top byte. The length and how many words are left are kept
+        // 112 and 104 below the stack.
+        say("N54:\n");
+        sip_constant("r0", 1936682341, 1886610805);
+        sip_constant("r3", 1685025377, 1852075885);
+        sip_constant("r4", 1819895653, 1852142177);
+        sip_constant("r5", 1952801890, 2037671283);
+        say("    load64 r2, r1, 0\n    store64 r2, r14, -112\n    li r12, 3\n    shr r2, r2, r12\n    store64 r2, r14, -104\n    li r12, 8\n    add r1, r1, r12\n");
+        say("N54a:\n    load64 r2, r14, -104\n    bnz r2, N54b\n    jmp N54c\nN54b:\n    li r12, 1\n    sub r2, r2, r12\n    store64 r2, r14, -104\n    load64 r2, r1, 0\n");
+        say("    li r12, 8\n    add r1, r1, r12\n    xor r5, r5, r2\n");
+        sip_round();
+        say("    xor r0, r0, r2\n    jmp N54a\n");
+        // The bytes left, at most 7, and the length's low byte at the top
+        say("N54c:\n    load64 r2, r14, -112\n    li r12, 56\n    shl r2, r2, r12\n    store64 r2, r14, -104\n    load64 r2, r14, -112\n    li r12, 7\n    and r2, r2, r12\n");
+        say("    li r12, 0\n    store64 r2, r14, -112\nN54d:\n    load64 r2, r14, -112\n    eq r13, r12, r2\n    bnz r13, N54e\n    add r13, r1, r12\n    load8 r13, r13, 0\n");
+        say("    store64 r12, r14, -120\n    li r2, 3\n    shl r2, r12, r2\n    shl r13, r13, r2\n    load64 r2, r14, -104\n    or r2, r2, r13\n    store64 r2, r14, -104\n");
+        say("    load64 r12, r14, -120\n    li r13, 1\n    add r12, r12, r13\n    jmp N54d\nN54e:\n    load64 r2, r14, -104\n    xor r5, r5, r2\n");
+        sip_round();
+        say("    xor r0, r0, r2\n    li r12, 255\n    xor r4, r4, r12\n");
+        sip_round();
+        sip_round();
+        sip_round();
+        say("    xor r0, r0, r3\n    xor r0, r0, r4\n    xor r0, r0, r5\n    jr r15\n");
+    }
+    if (needs[N_FIND_STR]) {
+        // Down the bucket's chain, an entry whose hash is the same and whose key has the same bytes. Where the key is in an entry is kept 8 below the stack.
+        say("N55:\n    store64 r0, r14, -8\n    load64 r4, r1, 24\n    mov r0, r11\n    bnz r4, N55a\n    jr r15\nN55a:\n");
+        bucket_of("r3");
+        say("    load64 r0, r5, 0\nN55b:\n    bnz r0, N55c\n    jr r15\nN55c:\n    load64 r12, r0, 24\n    eq r12, r12, r3\n    bnz r12, N55d\n");
+        say("N55n:\n    load64 r0, r0, 16\n    jmp N55b\n");
+        say("N55d:\n    load64 r13, r14, -8\n    add r1, r0, r13\n    load64 r4, r1, 0\n    load64 r5, r2, 0\n    eq r12, r4, r5\n    bnz r12, N55e\n    jmp N55n\n");
+        say("N55e:\n    li r5, 0\nN55f:\n    eq r12, r5, r4\n    bnz r12, N55g\n    add r12, r1, r5\n    load8 r12, r12, 8\n    add r13, r2, r5\n    load8 r13, r13, 8\n");
+        say("    eq r12, r12, r13\n    bnz r12, N55h\n    jmp N55n\nN55h:\n    li r12, 1\n    add r5, r5, r12\n    jmp N55f\nN55g:\n    jr r15\n");
     }
     if (needs[N_UNCHAIN]) {
         say("N36:\n    load64 r4, r1, 24\n    load64 r3, r0, 24\n");

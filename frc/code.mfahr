@@ -642,14 +642,14 @@ void code_each(i64 in 0..NODES l, i64 in 0..NODES after) {
         i64 in 0..TYPES t2 = sym_type[s2];
         mem("load64", SB, taken(0, SA), 0);
         mem("store64", SB, SP, base);
-        sym_slot[s] = room_for(8);
+        if (is_text(t)) { sym_slot[s] = str_area(sym_cap[s]); } else { sym_slot[s] = room_for(8); }
         if (is_big(t2) and not sym_each_edit[s2]) { sym_slot[s2] = room_for(bytes_of(t2)); } else { sym_slot[s2] = round_up(room_for(8), 8); }
         sym_far[s2] = sym_each_edit[s2];
         i64 in 0..MEM first = new_label();
         i64 in 0..MEM onward = new_label();
         i64 in 0..MEM done = new_label();
         put_label(first);
-        code_map_each(s, s2, base, done);
+        code_map_each(c, s, s2, base, done);
         open_code(after, X_LOOP, l, first);
         open_each[deep] = base;
         if (used_by < WEIGHT / 8) { used_by = used_by * 8; }
