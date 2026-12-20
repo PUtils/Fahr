@@ -64,7 +64,7 @@ GIVES = {
     "numbered.fahr": (0, "2 404 418 true -1 no no fine\n"),
     "options.fahr": (0, "n none ok 7 err 8\nok 30 err too big err too big some 10 none none\n"),
     "throws.fahr": (0, "[one is bad] no throw thrown 7 1048 fine 10 caught too big\n"),
-    "over.fahr": (0, "-32536 32767 4 255\n"),
+    "over.fahr": (0, "-32536 32767 4 255\n-32536 4 32767\n"),
     "sizes.fahr": (0, "64 40 5 8 6 128 8\n255 -1 -7 18446744073709551614\n340282366920938463463374607431768211455 115792089237316195423570985008687907853269984665640564039457584007913129639934 -1\n"),
     "switch.fahr": (0, "101 1 1 1 99 -5 99\n1 2 2 0\n105 1 2\nok not found other 0 1 -1 57\n"),
 }

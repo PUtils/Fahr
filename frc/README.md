@@ -433,8 +433,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   `panic` integer's `Undefined` is NaN. `round(x, way)` takes the whole part with `ftoi`, the fraction exactly, and adds or takes one by the way; a NaN, or what
   `i64` cannot hold, is `Undefined`. `%` is C's `fmod`, exact, as musl works it out on the bits as whole numbers. A float is not refined by what the program tests. `round` gives what it goes to, when it is the whole value: a float, whole and with the sign of 0 kept, or an integer of 64 bits or fewer in any mode, where NaN is 0 in `clamp` and `modulo`, an infinity is the end it is past in `clamp` and 0 in `modulo`, and a float past 2^63, whole already, is wrapped or clamped exactly. Elsewhere it is `panic i64`. Not yet: `f16` and the other widths, and
   a float written with more digits than these.
-- **`over(x, mode);`** gives a variable, or every integer in an array, another mode in the code written from there to the end of its block, and
-  the declared one again after it. Not yet: a field, and a whole `lazy struct`.
+- **`over(x, mode);`** gives a variable, a field such as `over(p.x, modulo)`, or every integer in an array, another mode in the code written from
+  there to the end of its block, and the declared one again after it. A field over reaches that field of that variable alone. Not yet: a whole `lazy struct`.
 - **`goto name;`** jumps to `name:` anywhere in the function. A loop's name is a label too, so `goto` to it starts the loop over, a `for` with its
   first statement. One back says `unbound`, or `decreases` and what gets smaller, which frc does not prove yet. frc knows nothing at a label of what the function writes.
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of

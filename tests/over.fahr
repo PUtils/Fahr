@@ -14,4 +14,19 @@ ngc void main() {
     a[1] = 250;
     a[1] = a[1] + 10;
     print(`${x} ${y} ${a[0]} ${a[1]}\n`);
+    fields();
+}
+struct Box { clamp i16 v; clamp u8[2] w; }
+ngc void fields() {
+    Box p = 0;
+    Box q = 0;
+    p.v = 32000;
+    q.v = 32000;
+    over(p.v, modulo);
+    over(p.w, modulo);
+    p.v = p.v + 1000;
+    p.w[0] = 250;
+    p.w[0] = p.w[0] + 10;
+    q.v = q.v + 1000;
+    print(`${p.v} ${p.w[0]} ${q.v}\n`);
 }
