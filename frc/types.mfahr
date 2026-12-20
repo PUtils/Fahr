@@ -199,6 +199,8 @@ void make_types() {
     t_undefined = plain_type(F_UNDEFINED);
     t_skip = plain_type(F_SKIP);
     t_i64 = int_type(3, M_PANIC);
+    t_f32 = make_type(F_FLOAT, 2, M_NONE, false, 0, 0, 0, 0, false, 0);
+    t_f64 = make_type(F_FLOAT, 3, M_NONE, false, 0, 0, 0, 0, false, 0);
 }
 
 void say_value(i64 in LOW..HIGH v) {
@@ -312,6 +314,8 @@ void say_type(i64 in 0..TYPES type) {
         }
     }
     if (f == F_BOOL) { say("bool"); }
+    if (f == F_FLOAT and ty_int[t] == 2) { say("f32"); }
+    if (f == F_FLOAT and ty_int[t] == 3) { say("f64"); }
     if (f == F_VOID) { say("void"); }
     if (f == F_STRUCT) { say_name(sym_name[ty_struct[t]]); }
     if (f == F_NUMBER) { say("a number"); }

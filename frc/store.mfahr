@@ -41,6 +41,7 @@
 @F_UNDEFINED (8)
 @F_SKIP (9)         // part of a number that has been worked out
 @F_STR (10)
+@F_FLOAT (11)       // f32 or f64, by ty_int: 2 or 3, as an integer of that size
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
@@ -225,6 +226,8 @@ global {
     i64 in 0..TYPES t_skip;
     i64 in 0..TYPES t_i64;              // panic i64
     i64 in 0..TYPES t_str;
+    i64 in 0..TYPES t_f32;
+    i64 in 0..TYPES t_f64;
 
     // Names that the program declares. 0 is none.
     i64 in 0..SYMS syms;
