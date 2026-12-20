@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 63 |
-| **Pending** | Decided; its page is not yet written | 177 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 67 |
+| **Pending** | Decided; its page is not yet written | 173 |
 | | Total | 240 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -144,15 +144,15 @@ A new page is written once its feature is designed.
 | `.` field and `.len` | Pending |  |
 | `[]` index | Pending |  |
 | `()` call and grouping | Pending | Recursion is refused unless `fahr.config` enables it, and is then bounded or `unbound`: [recursion](../design.md#recursion) |
-| `^` | Pending | `^` is xor as in C, to confirm: [bit operations](../design.md#bit-operations) |
+| [`^`](xor.md) | Written | `^` is xor as in C: [bit operations](../design.md#bit-operations) |
 | [`<<`](shift-left.md) | Written | Shifts left as in C; bits fall off the top whatever the mode: [bit operations](../design.md#bit-operations) |
 | [`>>`](shift-right.md) | Written | Shifts right as in C; keeps the sign on a signed type: [bit operations](../design.md#bit-operations) |
-| `&&`, `\|\|` | Pending | Bitwise and and or, the reverse of C. Needs its page: [bit operations](../design.md#bit-operations) |
+| [`&&`, `\|\|`](bitwise-and-or.md) | Written | Bitwise and and or, the reverse of C: [bit operations](../design.md#bit-operations) |
 | [`<<\|`](rotate-left.md) | Written | Rotate left: bits that leave one end come back at the other: [bit operations](../design.md#bit-operations) |
 | [`\|>>`](rotate-right.md) | Written | Rotate right: bits that leave one end come back at the other: [bit operations](../design.md#bit-operations) |
-| `~` | Pending | Bitwise not, as in C, separate from `!`. Needs its page: [bit operations](../design.md#bit-operations) |
+| [`~`](bitwise-not.md) | Written | Bitwise not, as in C, separate from `!`: [bit operations](../design.md#bit-operations) |
 | [`x#n`](bit.md) | Written | Bit `n` of `x`, as a `bool`, read and assigned. `n` past the width is a compile error, and a variable `n` must be proved in range: [bit operations](../design.md#bit-operations) |
-| `x##n` | Pending | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles. Needs its page: [bit operations](../design.md#bit-operations) |
+| [`x##n`](wrapping-bit.md) | Written | Bit `n` of `x`, with `n` wrapped round the width, so it always compiles: [bit operations](../design.md#bit-operations) |
 | [`with`](with.md) | Written | `x with #n = v`, a copy of `x` with one bit set: [bit operations](../design.md#bit-operations) |
 | `?:` | Pending | `c ? a : b`, as in C. Needs its page: [conditional values](../design.md#conditional-values-and-returns) |
 | `=>` | Pending | Only in `match` and `switch` arms. Not implication, as `=>` sits too close to `>=`. Needs its page: [match](../design.md#sum-types-match-and-switch) |
