@@ -264,7 +264,7 @@ WRONG = {
     "$ map<panic i64, bool> m = 0; for (edit panic i64 k, bool v in m) { } }": "", "ngc void g(read map<panic i64, bool> m) { for (edit panic i64 k, bool v in m) { } }": "this was lent to read",
     "$ map<panic i64, bool> m = 0; for (panic i64 k, panic i64 v in m) { } }": "the keys and values are panic i64 and bool, and these are panic i64 and panic i64",
     "$ list<bool> xs = []; for (panic i64 k, bool v in xs) { } }": "for (K k, V v in m) walks a map, and this is list<bool>",
-    "$ map<str, bool> m = 0; }": "",
+    "$ map<str, bool> m = 0; }": "", "$ panic i64[2] a = [1, 2, 3]; }": "this has 3 elements, and the array 2",
     "$ map<f64, bool> m = 0; }": "frc cannot compile this yet: a map whose keys are not integers",
     "$ map<bool, str> m = 0; }": "",
     "$ map<bool> m = 0; }": "map has two types: map<K, V>",

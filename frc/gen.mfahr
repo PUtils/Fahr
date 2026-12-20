@@ -1613,7 +1613,12 @@ u64 large_number(i64 in 0..NODES n) {
 void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
     i64 in 0..KINDS k = sort_of(n);
     i64 in 0..NODES first = node_child[n];
-    if (node_type[n] == t_number and not chosen_number(n)) {
+    if (is_array_literal(n)) {
+        // Put together before the statement
+        i64 in 0..16 r = into(temp, SA);
+        frame_address(r, lit_area[n]);
+        hold(temp, r);
+    } else if (node_type[n] == t_number and not chosen_number(n)) {
         do_number_value(n, way, temp);
     } else if (k == K_TRUE or k == K_FALSE) {
         i64 in 0..16 r = into(temp, SA);

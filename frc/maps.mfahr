@@ -925,6 +925,10 @@ void check_given_lists() {
             complain(n, "a list or a map given back is put in a variable, as in list<T> xs = f(), which lets it go");
             ret;
         }
+        if (is_array_literal(n) and not kept_where(n)) {
+            not_yet(n, "an array written out that is not the value of a declaration, of = or of ret");
+            ret;
+        }
     }
 }
 
