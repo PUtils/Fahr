@@ -1,0 +1,56 @@
+host void print(read str text) = 1;
+
+// Arrays sorted by each method that needs no memory, and checked; a list of 500 sorted by a field, and checked to be stable.
+struct R { modulo i64 k; modulo i64 order; }
+global { ngc modulo u64 seed = 12345; }
+ngc modulo i64 next() { seed = seed * 6364136223846793005 + 1442695040888963407; ret (seed >> 40) as modulo i64; }
+ngc void fill(edit modulo i64[] a) { for (edit modulo i64 x in a) { x = next() % 50; } }
+ngc bool ok(read modulo i64[] a) {
+    modulo i64 last = -1000;
+    for (modulo i64 x in a) { if (x < last) { ret false; } last = x; }
+    ret true;
+}
+ngc void quick_open(edit modulo i64[] a) { sort(a, quick); }
+ngc void plain_open(edit modulo i64[] a) { sort(a); }
+ngc panic i64 main() {
+    modulo i64[300] a = 0;
+    bool all = true;
+    for (panic i64 round = 0; round < 20; round++) {
+        fill(a); quick_open(a); all = all and ok(a);
+        fill(a); plain_open(a); all = all and ok(a);
+        fill(a); sort(a, insert); all = all and ok(a);
+        fill(a); sort(a, bubble); all = all and ok(a);
+        fill(a); sort(a, select); all = all and ok(a);
+        quick_open(a); all = all and ok(a);
+    }
+    print(`arrays ${all}\n`);
+    list<R> rs = [];
+    for (panic i64 i = 0; i < 500; i++) {
+        R r = 0;
+        r.k = next() % 10;
+        r.order = i;
+        rs.push(r);
+    }
+    sortBy(rs, k);
+    bool stable = true;
+    modulo i64 pk = -1;
+    modulo i64 po = -1;
+    panic i64 n = 0;
+    for (R r in rs) {
+        if (r.k < pk or r.k == pk and r.order < po) { stable = false; }
+        pk = r.k;
+        po = r.order;
+        n = n + 1;
+    }
+    print(`list ${stable} ${n}\n`);
+    list<str> ws = ["kiwi", "", "banana", "kiwi", "apple"];
+    sortDesc(ws);
+    for (str w in ws) { print(`[${w}]`); }
+    print("\n");
+    list<panic i64> e = [];
+    sort(e);
+    list<panic i64> one = [3];
+    sort(one);
+    for (panic i64 x in one) { print(`${x}\n`); }
+    ret 0;
+}

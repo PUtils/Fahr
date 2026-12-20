@@ -474,6 +474,19 @@ global {
     i64 in 0..32 arenas_open;
     bool[SYMS] sym_holds;
     bool owned_moves;
+    bool[NODES] sort_word;                  // a method or a field named in a call to sort, which is not a value
+    i64 in 0..TYPES[32] sort_elem;          // each sort frc writes a routine for: what it sorts, the key's type and where it is in an element,
+    i64 in 0..TYPES[32] sort_key;           // which way, the method, and whether it is a list
+    i64 in 0..MEM[32] sort_at;
+    i64 in 0..SYMS[32] sort_fn;             // a function that says whether its first comes before its second, or 0
+    bool[32] sort_desc;
+    i64 in 0..10[32] sort_method;
+    bool[32] sort_list;
+    i64 in 0..32 sorts;
+    i64 in 0..NODES so_by;                  // what sort's options say: by what, the method, which way, and whether it is stable
+    i64 in 0..NODES so_method;
+    bool so_desc;
+    bool so_stable;
     i64 in 0..MEM[NODES] lit_area;          // where an array written out as [a, b, c] is put together, in the frame
     i64 in 0..TYPES[64] glue_type;          // the types whose values have nodes of their own, each with a routine that lets them go and one that copies them
     i64 in 0..64 glue_types;

@@ -258,6 +258,8 @@ void type_token(i64 in 0..NODES n) {
     } else if ((k == K_RET or k == K_RETURN) and in_ensures) {
         node_sym[n] = sym_result[fn];
         node_type[n] = sym_type[fn];
+    } else if (k == K_NAME and sort_word[n]) {
+        node_type[n] = t_void;
     } else if (k == K_NAME) {
         i64 in 0..NAMES name = name_at_node(n);
         i64 in 0..SYMS s = name_sym[name];
@@ -967,6 +969,10 @@ void type_call(i64 in 0..NODES n) {
         type_reset(n);
         ret;
     }
+    if (s == 0 and sort_call(n) != 0) {
+        type_sort(n);
+        ret;
+    }
     if (tok_method[node_tok[f]]) {
         s = method_for(n, f);
         if (s == 0) { ret; }
@@ -1260,6 +1266,8 @@ void type_part(i64 in 0..NODES n) {
         type_with(n);
     } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX) or is_rule(n, R_VALUE_CASE) or is_rule(n, R_FALLBACK) or is_rule(n, R_TYPE_ARGS)) {
         ret;
+    } else if (is_rule(n, R_ARG) and sort_word[n]) {
+        node_type[n] = t_void;
     } else {
         not_yet(n, "this kind of expression");
     }
@@ -1591,6 +1599,16 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
     }
     if (is_reset(n)) {
         node_want[first_argument(n)] = node_type[first_argument(n)];
+        ret;
+    }
+    if (sort_call(n) != 0) {
+        i64 in 0..NODES a = first_argument(n);
+        node_want[a] = node_type[a];
+        for (i64 i = 0; i < 4; i++) {
+            a = next_argument(a);
+            if (a == 0) { ret; }
+            node_want[a] = t_skip;
+        }
         ret;
     }
     if (is_rule(n, R_UNARY) and sort_of(k) != K_LPAREN and sort_of(k) != K_MINUS and sort_of(k) != K_BANG and sort_of(k) != K_TILDE) {

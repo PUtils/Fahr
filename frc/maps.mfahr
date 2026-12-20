@@ -925,6 +925,10 @@ void check_given_lists() {
             complain(n, "a list or a map given back is put in a variable, as in list<T> xs = f(), which lets it go");
             ret;
         }
+        if (sort_copy(sort_call(n)) and not declared_where(n)) {
+            not_yet(n, "a sorted copy that is not the value of a declaration, as in i64[4] b = sorted(a)");
+            ret;
+        }
         if (is_array_literal(n) and not kept_where(n)) {
             not_yet(n, "an array written out that is not the value of a declaration, of = or of ret");
             ret;
@@ -969,4 +973,604 @@ void check_nested_reads() {
             ret;
         }
     }
+}
+
+// ---- sort ----
+//
+// sort(xs), sort(xs, method), sortDesc(xs, ...), sortStable(xs, ...) and sortBy(xs, field, ...), for an array or a list<T>, and sorted, sortedStable and
+// sortedBy, which sort a copy. frc writes a routine NSk for each
+// kind of sort a program has: the type, the key, which way, the method, and whether it is a list. An array's routine takes its address in r1 and how many
+// elements it has in r2, and swaps them in place; a list's takes its address in r1 and is a merge sort that relinks its nodes, which moves no value and is
+// stable. A comparison is of the key at r1 and the one at r2, and gives r0 1 if the first comes before.
+
+// 1 sort, 2 sortDesc, 3 sortStable, 4 sortBy, 5 sorted, 6 sortedStable, 7 sortedBy, or 0
+i64 in 0..8 sort_call(i64 in 0..NODES n) {
+    if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret 0; }
+    i64 in 0..NODES f = node_child[n];
+    if (sort_of(f) != K_NAME or not is_rule(node_next[f], R_CALL_ARGS)) { ret 0; }
+    i64 in 0..NAMES name = name_at_node(f);
+    if (name_sym[name] != 0) { ret 0; }
+    if (name == name_of("sort", 0, 4)) { ret 1; }
+    if (name == name_of("sortDesc", 0, 8)) { ret 2; }
+    if (name == name_of("sortStable", 0, 10)) { ret 3; }
+    if (name == name_of("sortBy", 0, 6)) { ret 4; }
+    if (name == name_of("sorted", 0, 6)) { ret 5; }
+    if (name == name_of("sortedStable", 0, 12)) { ret 6; }
+    if (name == name_of("sortedBy", 0, 8)) { ret 7; }
+    ret 0;
+}
+
+bool sort_by(i64 in 0..8 which) { ret which == 4 or which == 7; }
+bool sort_stable(i64 in 0..8 which) { ret which == 3 or which == 6; }
+bool sort_copy(i64 in 0..8 which) { ret which >= 5; }
+
+// A sorted copy is the value of a declaration.
+bool declared_where(i64 in 0..NODES n) {
+    for (i64 k = 1; k < NODES; k++) {
+        if (k >= n) { ret false; }
+        if (node_end[k] > n and is_rule(k, R_DECLARATION)) {
+            i64 in 0..NODES name = node_next[node_child[k]];
+            if (no_parens(node_next[node_next[name]]) == n) { ret true; }
+        }
+    }
+    ret false;
+}
+
+// 1 bubble, 2 quick, 3 merge, 4 select, 5 insert, 6 bucket, 7 radix, 8 count, or 0 for none of them
+i64 in 0..9 sort_method_of(i64 in 0..NODES k) {
+    if (sort_of(k) != K_NAME) { ret 0; }
+    i64 in 0..NAMES name = name_at_node(k);
+    if (name == name_of("bubble", 0, 6)) { ret 1; }
+    if (name == name_of("quick", 0, 5)) { ret 2; }
+    if (name == name_of("merge", 0, 5)) { ret 3; }
+    if (name == name_of("select", 0, 6)) { ret 4; }
+    if (name == name_of("insert", 0, 6)) { ret 5; }
+    if (name == name_of("bucket", 0, 6)) { ret 6; }
+    if (name == name_of("radix", 0, 5)) { ret 7; }
+    if (name == name_of("count", 0, 5)) { ret 8; }
+    ret 0;
+}
+
+// The arguments after the first of each call to sort are words, which are not typed as values.
+void mark_sort_words() {
+    for (i64 n = 1; n < NODES; n++) {
+        if (n >= nodes) { ret; }
+        if (sort_call(n) != 0) {
+            sort_word[node_child[n]] = true;
+            i64 in 0..NODES a = first_argument(n);
+            for (i64 i = 0; i < 8; i++) {
+                if (a == 0) { break; }
+                a = next_argument(a);
+                if (a != 0 and sort_of(a) == K_NAME) { sort_word[a] = true; }
+                if (a != 0 and is_rule(a, R_ARG)) {
+                    sort_word[a] = true;
+                    sort_word[node_child[a]] = true;
+                    if (sort_of(kid(a, 2)) == K_NAME) { sort_word[kid(a, 2)] = true; }
+                }
+            }
+        }
+    }
+}
+
+// What follows what is sorted: a method, desc, stable and by: a field or a function, in any order, each at most once. sortDesc, sortStable and sortBy
+// say the same as desc, stable and a first name after what is sorted. Sets so_by, so_method, so_desc and so_stable, and says what is wrong if loud is set.
+bool sort_options(i64 in 0..NODES n, bool loud) {
+    i64 in 0..8 which = sort_call(n);
+    so_by = 0;
+    so_method = 0;
+    so_desc = which == 2;
+    so_stable = sort_stable(which);
+    i64 in 0..NODES a = next_argument(first_argument(n));
+    if (sort_by(which)) {
+        if (a == 0 or sort_of(a) != K_NAME) {
+            if (loud) { complain(n, "sortBy sorts by a field or a function, named after what it sorts"); }
+            ret false;
+        }
+        so_by = a;
+        a = next_argument(a);
+    }
+    for (i64 i = 0; i < 8; i++) {
+        if (a == 0) { ret true; }
+        bool again = false;
+        if (is_rule(a, R_ARG) and name_at_node(node_child[a]) == name_of("by", 0, 2) and sort_of(kid(a, 2)) == K_NAME) {
+            again = so_by != 0;
+            so_by = kid(a, 2);
+        } else if (sort_of(a) == K_NAME and name_at_node(a) == name_of("desc", 0, 4)) {
+            again = so_desc;
+            so_desc = true;
+        } else if (sort_of(a) == K_NAME and name_at_node(a) == name_of("stable", 0, 6)) {
+            again = so_stable;
+            so_stable = true;
+        } else if (sort_method_of(a) != 0) {
+            again = so_method != 0;
+            so_method = a;
+        } else {
+            if (loud) { complain(a, "after what is sorted come a method, desc, stable and by: a field or a function. The method is one of bubble, quick, merge, select, insert, bucket, radix and count"); }
+            ret false;
+        }
+        if (again) {
+            if (loud) { complain(a, "this was said already"); }
+            ret false;
+        }
+        a = next_argument(a);
+    }
+    ret true;
+}
+
+// Checks of what is sorted, and how.
+void type_sort(i64 in 0..NODES n) {
+    i64 in 0..8 which = sort_call(n);
+    i64 in 0..NODES sorted = first_argument(n);
+    if (sorted == 0) {
+        complain(n, "sort takes what it sorts, and then a method");
+        ret;
+    }
+    i64 in 0..TYPES c = node_type[sorted];
+    if (ty_form[c] != F_ARRAY and ty_form[c] != F_LIST) {
+        complain(sorted, "sort sorts an array or a list");
+        ret;
+    }
+    i64 in 0..SYMS v = node_sym[sorted];
+    bool place = sort_of(sorted) == K_NAME or is_rule(sorted, R_POSTFIX) or is_rule(sorted, R_PLACE);
+    if (sort_copy(which)) {
+        if (sort_of(sorted) != K_NAME or v == 0) {
+            not_yet(sorted, "a sorted copy of something that is not a variable");
+            ret;
+        }
+    } else {
+        if (not place or v == 0) {
+            complain(sorted, "sort sorts a variable in place, and this is not one");
+            ret;
+        }
+        if (sym_pass[v] == P_READ) {
+            complain(sorted, "this was lent to read, so it cannot be sorted");
+            ret;
+        }
+        written[variable_of(sorted)] = true;
+    }
+    if (not sort_options(n, true)) { ret; }
+    i64 in 0..TYPES e = ty_elem[c];
+    i64 in 0..TYPES key = e;
+    i64 in 0..NODES by = so_by;
+    i64 in 0..NODES a = so_method;
+    bool by_fn = false;
+    if (by != 0) {
+        i64 in 0..SYMS f = name_sym[name_at_node(by)];
+        if (f != 0 and sym_kind[f] == S_FUNCTION) {
+            if (not sort_compare_ok(by, f, e)) { ret; }
+            by_fn = true;
+            key = t_bool;
+        } else {
+            if (ty_form[e] != F_STRUCT or sym_kind[ty_struct[e]] != S_STRUCT) {
+                complain(by, "this sorts by a field of a struct, or by a function, and this is neither");
+                ret;
+            }
+            i64 in -1..PARTS p = field_named(ty_struct[e], name_at_node(by));
+            if (p < 0) {
+                complain(by, "the struct has no field of this name");
+                ret;
+            }
+            key = part_type[p];
+        }
+    }
+    i64 in 0..9 m = 0;
+    if (a != 0) { m = sort_method_of(a); }
+    bool number = ty_form[key] == F_INT or ty_form[key] == F_FLOAT or ty_form[key] == F_BOOL;
+    if (by_fn and m >= 6) {
+        complain(a, "bucket, radix and count sort by a number, and a function gives no number");
+        ret;
+    }
+    if (not by_fn and not number and not is_text(key)) {
+        if (ty_form[key] == F_STRUCT) { complain(sorted, "a struct has no order of its own: sort it by a field or a function, with by"); } else { not_yet(sorted, "sorting by this type"); }
+        ret;
+    }
+    if (packed(key) or is_wide(key)) {
+        not_yet(sorted, "sorting i4, u4 and i128 to u256");
+        ret;
+    }
+    // The keys each method takes
+    if (m == 6 and not (ty_form[key] == F_INT or ty_form[key] == F_FLOAT)) { complain(a, "bucket sorts numbers"); }
+    if (m == 7 and ty_form[key] != F_INT) { complain(a, "radix sorts integers"); }
+    if (m == 8 and (ty_form[key] != F_INT or not ty_ranged[key])) { complain(a, "count sorts integers in a range, from a range type, such as i64 in 0..1000"); }
+    if (failed) { ret; }
+    if (ty_form[c] == F_ARRAY) {
+        if (packed(e)) {
+            not_yet(sorted, "sorting an array of i4 or u4");
+            ret;
+        }
+        if (m == 3 or m == 6 or m == 7 or m == 8) {
+            not_yet(a, "sorting an array by merge, bucket, radix or count, which takes memory from an arena or alloc");
+            ret;
+        }
+        if (so_stable and m == 2) {
+            not_yet(n, "a stable quick sort of an array, which takes memory: name bubble, insert or select");
+            ret;
+        }
+    }
+    if (sort_copy(which)) { node_type[n] = c; } else { node_type[n] = t_void; }
+}
+
+// f says whether its first comes before its second: bool f(read T a, read T b), and nothing it needs proved, thrown or awaited.
+bool sort_compare_ok(i64 in 0..NODES a, i64 in 0..SYMS f, i64 in 0..TYPES e) {
+    i64 in 0..PARTS p = sym_first[f];
+    bool ok = sym_count[f] == 2 and sym_type[f] == t_bool;
+    i64 in 0..NODES q = p + 1;
+    if (ok and q < PARTS) {
+        ok = part_pass[p] == P_READ and part_pass[q] == P_READ and part_type[p] == e and part_type[q] == e;
+    } else {
+        ok = false;
+    }
+    if (not ok) {
+        complain(a, "a function sorted by is bool f(read T a, read T b), with T what is sorted, and true when a comes before b");
+        ret false;
+    }
+    if (sym_throws[f] != 0 or sym_async[f] != 0 or next_clause(node_child[node_child[sym_node[f]]], K_REQUIRES) != 0) {
+        not_yet(a, "sorting by a function that throws, is async or requires something");
+        ret false;
+    }
+    ret true;
+}
+
+// The field of struct s with this name, or -1.
+i64 in -1..PARTS field_named(i64 in 0..SYMS s, i64 in 0..NAMES name) {
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { ret -1; }
+        if (part_name[p] == name) { ret p; }
+    }
+    ret -1;
+}
+
+// The routine for call n, made the first time it is needed.
+i64 in 0..32 sort_instance(i64 in 0..NODES n) {
+    i64 in 0..NODES sorted = first_argument(n);
+    i64 in 0..TYPES c = node_type[sorted];
+    i64 in 0..TYPES e = ty_elem[c];
+    i64 in 0..TYPES key = e;
+    i64 in 0..MEM at = 0;
+    i64 in 0..SYMS f = 0;
+    if (not sort_options(n, false)) { ret 0; }
+    if (so_by != 0) {
+        i64 in 0..SYMS g = name_sym[name_at_node(so_by)];
+        if (g != 0 and sym_kind[g] == S_FUNCTION) {
+            f = g;
+            key = t_bool;
+        } else {
+            i64 in -1..PARTS p = field_named(ty_struct[e], name_at_node(so_by));
+            if (p >= 0) {
+                key = part_type[p];
+                at = part_at[p];
+            }
+        }
+    }
+    i64 in 0..10 m = 0;
+    if (so_method != 0) { m = sort_method_of(so_method); }
+    bool list = ty_form[c] == F_LIST;
+    if (list) { m = 3; }
+    if (m == 0) {
+        // What sort(xs) picks: insertion for a few, and quicksort for more; insertion when it is to be stable
+        if (ty_open[c] or ty_len[c] > 16) { m = 2; } else { m = 5; }
+        if (so_stable) { m = 5; }
+    }
+    // Selection made stable: the first of those left comes down to i past each before it, and none other changes order.
+    if (m == 4 and so_stable) { m = 9; }
+    bool desc = so_desc;
+    for (i64 k = 0; k < 32; k++) {
+        if (k >= sorts) { break; }
+        if (sort_elem[k] == e and sort_key[k] == key and sort_at[k] == at and sort_desc[k] == desc and sort_method[k] == m and sort_list[k] == list and sort_fn[k] == f) { ret k; }
+    }
+    i64 in 0..32 k = sorts;
+    if (k >= 31) {
+        too_big("too many kinds of sort");
+        ret 0;
+    }
+    sort_elem[k] = e;
+    sort_key[k] = key;
+    sort_at[k] = at;
+    sort_desc[k] = desc;
+    sort_method[k] = m;
+    sort_list[k] = list;
+    sort_fn[k] = f;
+    sorts = k + 1;
+    ret k;
+}
+
+void code_sort(i64 in 0..NODES n) {
+    code_sort_at(n, first_argument(n));
+}
+
+// Sorts place, as call n says. For a sorted copy, place is the variable declared.
+void code_sort_at(i64 in 0..NODES n, i64 in 0..NODES sorted) {
+    i64 in 0..32 k = sort_instance(n);
+    i64 in 0..TYPES c = node_type[first_argument(n)];
+    todo = 0;
+    if (ty_form[c] == F_ARRAY and ty_open[c]) { do_next(V_LENGTH, sorted, 0, 0, 1, 0); }
+    do_next(V_ADDRESS, sorted, 0, 0, 0, 0);
+    do_indexes(sorted, 0);
+    work();
+    if (ty_form[c] == F_ARRAY and ty_open[c]) { move(2, taken(1, SB)); } else if (ty_form[c] == F_ARRAY) { li(2, ty_len[c]); }
+    move(1, taken(0, SA));
+    calls_out = true;
+    for (i64 i = 0; i < 6; i++) { touched[i] = true; }
+    touched[SA] = true;
+    touched[SB] = true;
+    say("    jal r15, NS");
+    say_value(k);
+    put('\n');
+}
+
+// Says text, with NSk for each @ in it.
+void sk(i64 in 0..32 k, read u8[] text) {
+    for (i64 i = 0; i < text.len; i++) {
+        if (text[i] == '@') {
+            say("NS");
+            say_value(k);
+        } else {
+            put(text[i]);
+        }
+    }
+}
+
+// The address of element idx of the array at r6, in reg.
+void sort_addr(i64 in 0..32 k, i64 in 0..16 reg, i64 in 0..16 idx) {
+    say_at("    li r13, ", bytes_of(sort_elem[k]));
+    op3("mul", reg, idx, 13);
+    op3("add", reg, reg, 6);
+}
+
+// r0 is 1 if the element at r1 comes before the one at r2. r1 and r2 stay; r0, r3 to r5, r12 and r13 change.
+void sort_less(i64 in 0..32 k) {
+    if (sort_fn[k] != 0) {
+        // The function is given the two elements' addresses, and may change every register: r1, r2 and r6 to r10 are kept below the stack.
+        say("    li r12, 64\n    sub r14, r14, r12\n    store64 r1, r14, 0\n    store64 r2, r14, 8\n    store64 r6, r14, 16\n    store64 r7, r14, 24\n");
+        say("    store64 r8, r14, 32\n    store64 r9, r14, 40\n    store64 r10, r14, 48\n");
+        if (sort_desc[k]) { say("    store64 r2, r14, -8\n    store64 r1, r14, -16\n"); } else { say("    store64 r1, r14, -8\n    store64 r2, r14, -16\n"); }
+        say("    jal r15, F");
+        say_value(sort_fn[k]);
+        say("\n    load64 r1, r14, 0\n    load64 r2, r14, 8\n    load64 r6, r14, 16\n    load64 r7, r14, 24\n    load64 r8, r14, 32\n    load64 r9, r14, 40\n");
+        say("    load64 r10, r14, 48\n    li r12, 64\n    add r14, r14, r12\n");
+        ret;
+    }
+    i64 in 0..TYPES t = sort_key[k];
+    i64 in 0..MEM at = sort_at[k];
+    i64 in 0..16 a = 12;
+    i64 in 0..16 b = 13;
+    if (sort_desc[k]) {
+        a = 13;
+        b = 12;
+    }
+    if (is_text(t)) {
+        say_at("    li r12, ", at);
+        say("    add r12, r1, r12\n");
+        say_at("    li r13, ", at);
+        say("    add r13, r2, r13\n");
+        if (sort_desc[k]) { say("    mov r0, r12\n    mov r12, r13\n    mov r13, r0\n"); }
+        say("    jal r15, NS_less\n");
+        ret;
+    }
+    load(t, 12, 1, at);
+    load(t, 13, 2, at);
+    if (ty_form[t] == F_FLOAT) {
+        if (ty_int[t] == 2) {
+            op2("stof", 12, 12);
+            op2("stof", 13, 13);
+        }
+        op3("flt", 0, a, b);
+    } else if (ty_form[t] == F_INT and signed_int(ty_int[t])) {
+        op3("slt", 0, a, b);
+    } else {
+        op3("ltu", 0, a, b);
+    }
+}
+
+// The elements at r1 and r2 change places. r0, r3, r12 and r13 change.
+void sort_swap(i64 in 0..32 k, i64 in 0..1000 tag) {
+    i64 in 0..MEM size = bytes_of(sort_elem[k]);
+    if (size == 8 or size == 4 or size == 2 or size == 1) {
+        if (size == 8) {
+            mem("load64", 12, 1, 0);
+            mem("load64", 13, 2, 0);
+            mem("store64", 13, 1, 0);
+            mem("store64", 12, 2, 0);
+        } else if (size == 4) {
+            mem("load32", 12, 1, 0);
+            mem("load32", 13, 2, 0);
+            mem("store32", 13, 1, 0);
+            mem("store32", 12, 2, 0);
+        } else if (size == 2) {
+            mem("load16", 12, 1, 0);
+            mem("load16", 13, 2, 0);
+            mem("store16", 13, 1, 0);
+            mem("store16", 12, 2, 0);
+        } else {
+            mem("load8", 12, 1, 0);
+            mem("load8", 13, 2, 0);
+            mem("store8", 13, 1, 0);
+            mem("store8", 12, 2, 0);
+        }
+        ret;
+    }
+    // Byte by byte, with r3 counting
+    say("    li r3, 0\n");
+    sk(k, "@w");
+    say_value(tag);
+    say_at(":\n    li r0, ", size);
+    say("    eq r0, r3, r0\n    bnz r0, ");
+    sk(k, "@x");
+    say_value(tag);
+    say("\n    add r0, r1, r3\n    load8 r12, r0, 0\n    add r0, r2, r3\n    load8 r13, r0, 0\n    store8 r12, r0, 0\n    add r0, r1, r3\n    store8 r13, r0, 0\n");
+    say("    li r0, 1\n    add r3, r3, r0\n    jmp ");
+    sk(k, "@w");
+    say_value(tag);
+    put('\n');
+    sk(k, "@x");
+    say_value(tag);
+    say(":\n");
+}
+
+void sort_enter(i64 in 0..MEM frame) {
+    say_at("    li r12, ", frame);
+    say("    sub r14, r14, r12\n    store64 r15, r14, 64\n    store64 r6, r14, 72\n    store64 r7, r14, 80\n    store64 r8, r14, 88\n    store64 r9, r14, 96\n    store64 r10, r14, 104\n");
+}
+
+void sort_leave(i64 in 0..32 k, i64 in 0..MEM frame) {
+    sk(k, "@z:\n    load64 r15, r14, 64\n    load64 r6, r14, 72\n    load64 r7, r14, 80\n    load64 r8, r14, 88\n    load64 r9, r14, 96\n    load64 r10, r14, 104\n");
+    say_at("    li r12, ", frame);
+    say("    add r14, r14, r12\n    jr r15\n");
+}
+
+void sort_routines() {
+    bool text = false;
+    for (i64 k = 0; k < 32; k++) {
+        if (k >= sorts or failed) { break; }
+        if (is_text(sort_key[k])) { text = true; }
+        sk(k, "@:\n");
+        if (sort_list[k]) {
+            sort_list_routine(k);
+        } else {
+            sort_enter(128);
+            say("    mov r6, r1\n    mov r7, r2\n");
+            i64 in 0..10 m = sort_method[k];
+            if (m == 1) { sort_bubble(k); } else if (m == 4 or m == 9) { sort_select(k, m == 9); } else if (m == 2) { sort_quick(k); } else { sort_insert(k); }
+            sort_leave(k, 128);
+        }
+    }
+    if (text) {
+        // r0 is 1 if the str at r12 comes before the one at r13, by their bytes, which for UTF-8 is by code points too. r1 is kept 128 below the stack, and
+        // the first's length 136 below.
+        say("NS_less:\n    store64 r1, r14, -128\n    load64 r3, r12, 0\n    store64 r3, r14, -136\n    load64 r4, r13, 0\n    li r5, 0\n");
+        say("NS_lessa:\n    load64 r3, r14, -136\n    eq r0, r5, r3\n    bnz r0, NS_lesse\n    eq r0, r5, r4\n    bnz r0, NS_lessn\n");
+        say("    add r0, r12, r5\n    load8 r0, r0, 8\n    add r1, r13, r5\n    load8 r1, r1, 8\n    eq r3, r0, r1\n    bnz r3, NS_lessx\n    ltu r0, r0, r1\n    jmp NS_lessr\n");
+        say("NS_lessx:\n    li r3, 1\n    add r5, r5, r3\n    jmp NS_lessa\nNS_lesse:\n    ltu r0, r5, r4\n    jmp NS_lessr\nNS_lessn:\n    li r0, 0\n");
+        say("NS_lessr:\n    load64 r1, r14, -128\n    jr r15\n");
+    }
+}
+
+// Insertion: each element in turn goes back past those after it. r8 is i, r9 is j.
+void sort_insert(i64 in 0..32 k) {
+    sk(k, "    li r8, 1\n@i:\n    ltu r0, r8, r7\n    bnz r0, @i1\n    jmp @z\n@i1:\n    mov r9, r8\n@j:\n    bnz r9, @j1\n    jmp @in\n@j1:\n");
+    sort_addr(k, 1, 9);
+    say("    li r12, 1\n    sub r10, r9, r12\n");
+    sort_addr(k, 2, 10);
+    sort_less(k);
+    sk(k, "    bnz r0, @j2\n    jmp @in\n@j2:\n");
+    sort_swap(k, 1);
+    sk(k, "    li r12, 1\n    sub r9, r9, r12\n    jmp @j\n@in:\n    li r12, 1\n    add r8, r8, r12\n    jmp @i\n");
+}
+
+// Bubble: passes until one swaps nothing. r10 says one did.
+void sort_bubble(i64 in 0..32 k) {
+    sk(k, "    li r10, 1\n@p:\n    bnz r10, @p1\n    jmp @z\n@p1:\n    li r10, 0\n    li r8, 1\n@b:\n    ltu r0, r8, r7\n    bnz r0, @b1\n    jmp @p\n@b1:\n");
+    sort_addr(k, 1, 8);
+    say("    li r12, 1\n    sub r9, r8, r12\n");
+    sort_addr(k, 2, 9);
+    sort_less(k);
+    sk(k, "    bnz r0, @b2\n    jmp @b3\n@b2:\n");
+    sort_swap(k, 1);
+    sk(k, "    li r10, 1\n@b3:\n    li r12, 1\n    add r8, r8, r12\n    jmp @b\n");
+}
+
+// Selection: the first of those left goes to i. r10 is where it is. Made stable, it comes down past each element between, one place at a time.
+void sort_select(i64 in 0..32 k, bool stable) {
+    sk(k, "    li r8, 0\n@s:\n    li r12, 1\n    add r0, r8, r12\n    ltu r0, r0, r7\n    bnz r0, @s1\n    jmp @z\n@s1:\n    mov r10, r8\n    li r12, 1\n    add r9, r8, r12\n");
+    sk(k, "@t:\n    ltu r0, r9, r7\n    bnz r0, @t1\n    jmp @t2\n@t1:\n");
+    sort_addr(k, 1, 9);
+    sort_addr(k, 2, 10);
+    sort_less(k);
+    sk(k, "    bnz r0, @t4\n    jmp @t5\n@t4:\n    mov r10, r9\n@t5:\n    li r12, 1\n    add r9, r9, r12\n    jmp @t\n@t2:\n    eq r0, r10, r8\n    bnz r0, @t3\n");
+    if (stable) {
+        sk(k, "@u:\n    eq r0, r10, r8\n    bnz r0, @t3\n");
+        sort_addr(k, 1, 10);
+        say("    li r12, 1\n    sub r9, r10, r12\n");
+        sort_addr(k, 2, 9);
+        sort_swap(k, 2);
+        sk(k, "    mov r10, r9\n    jmp @u\n");
+    } else {
+        sort_addr(k, 1, 8);
+        sort_addr(k, 2, 10);
+        sort_swap(k, 1);
+    }
+    sk(k, "@t3:\n    li r12, 1\n    add r8, r8, r12\n    jmp @s\n");
+}
+
+// Quicksort, with the parts still to sort as pairs of first and last on the stack, the larger pushed first so that there are never many. The middle element
+// is the pivot, moved to the end; r7 is where the stack was, r8 and r9 the first and last, and r10 where the next element before the pivot goes.
+void sort_quick(i64 in 0..32 k) {
+    sk(k, "    li r12, 2\n    ltu r0, r7, r12\n    bnz r0, @z\n    li r12, 1\n    sub r9, r7, r12\n    mov r7, r14\n    li r12, 16\n    sub r14, r14, r12\n    store64 r11, r14, 0\n    store64 r9, r14, 8\n");
+    sk(k, "@q:\n    eq r0, r14, r7\n    bnz r0, @z\n    load64 r8, r14, 0\n    load64 r9, r14, 8\n    li r12, 16\n    add r14, r14, r12\n    ltu r0, r8, r9\n    bnz r0, @q1\n    jmp @q\n@q1:\n");
+    say("    add r10, r8, r9\n    li r12, 1\n    shr r10, r10, r12\n");
+    sort_addr(k, 1, 10);
+    sort_addr(k, 2, 9);
+    sort_swap(k, 1);
+    sk(k, "    store64 r8, r7, 112\n    mov r10, r8\n@l:\n    ltu r0, r8, r9\n    bnz r0, @l1\n    jmp @l2\n@l1:\n");
+    sort_addr(k, 1, 8);
+    sort_addr(k, 2, 9);
+    sort_less(k);
+    sk(k, "    bnz r0, @l3\n    jmp @l4\n@l3:\n");
+    sort_addr(k, 1, 10);
+    sort_addr(k, 2, 8);
+    sort_swap(k, 2);
+    sk(k, "    li r12, 1\n    add r10, r10, r12\n@l4:\n    li r12, 1\n    add r8, r8, r12\n    jmp @l\n@l2:\n");
+    sort_addr(k, 1, 10);
+    sort_addr(k, 2, 9);
+    sort_swap(k, 3);
+    // r8 is the first again. The part before the pivot is i - first long, and the part after it last - i.
+    sk(k, "    load64 r8, r7, 112\n    sub r12, r10, r8\n    sub r13, r9, r10\n    ltu r0, r12, r13\n    bnz r0, @rb\n");
+    sort_push_left(k, 1);
+    sort_push_right(k, 1);
+    sk(k, "    jmp @q\n@rb:\n");
+    sort_push_right(k, 2);
+    sort_push_left(k, 2);
+    sk(k, "    jmp @q\n");
+}
+
+void sort_push_left(i64 in 0..32 k, i64 in 0..1000 tag) {
+    sk(k, "    ltu r0, r8, r10\n    bnz r0, @pl");
+    say_value(tag);
+    sk(k, "\n    jmp @plx");
+    say_value(tag);
+    sk(k, "\n@pl");
+    say_value(tag);
+    say(":\n    li r12, 16\n    sub r14, r14, r12\n    store64 r8, r14, 0\n    li r12, 1\n    sub r12, r10, r12\n    store64 r12, r14, 8\n");
+    sk(k, "@plx");
+    say_value(tag);
+    say(":\n");
+}
+
+void sort_push_right(i64 in 0..32 k, i64 in 0..1000 tag) {
+    sk(k, "    li r12, 1\n    add r12, r10, r12\n    ltu r0, r12, r9\n    bnz r0, @pr");
+    say_value(tag);
+    sk(k, "\n    jmp @prx");
+    say_value(tag);
+    sk(k, "\n@pr");
+    say_value(tag);
+    say(":\n    li r13, 16\n    sub r14, r14, r13\n    store64 r12, r14, 0\n    store64 r9, r14, 8\n");
+    sk(k, "@prx");
+    say_value(tag);
+    say(":\n");
+}
+
+// A list: merge sort from the bottom up, by next alone, merging runs of insize; then each node's link back, and the list's first and last. The frame keeps
+// the list's address at 112, the head at 120, the tail at 128, insize at 136, the merges at 144, and how many of p and q are left at 152 and 160. r6 is p,
+// r7 q, r8 the node taken.
+void sort_list_routine(i64 in 0..32 k) {
+    sort_enter(176);
+    sk(k, "    store64 r1, r14, 112\n    load64 r0, r1, 0\n    store64 r0, r14, 120\n    li r0, 1\n    store64 r0, r14, 136\n");
+    sk(k, "@m:\n    load64 r6, r14, 120\n    store64 r11, r14, 120\n    store64 r11, r14, 128\n    store64 r11, r14, 144\n");
+    sk(k, "@m1:\n    bnz r6, @m2\n    jmp @m9\n@m2:\n    load64 r0, r14, 144\n    li r12, 1\n    add r0, r0, r12\n    store64 r0, r14, 144\n    mov r7, r6\n    li r9, 0\n    load64 r10, r14, 136\n");
+    sk(k, "@m3:\n    eq r0, r9, r10\n    bnz r0, @m4\n    li r12, 1\n    add r9, r9, r12\n    load64 r7, r7, 0\n    bnz r7, @m3\n@m4:\n    store64 r9, r14, 152\n    store64 r10, r14, 160\n");
+    // Take from p or q until both are done
+    sk(k, "@m5:\n    load64 r9, r14, 152\n    load64 r10, r14, 160\n    bnz r9, @m6\n    bnz r10, @m7\n    jmp @m8\n@m7:\n    bnz r7, @mq\n    jmp @m8\n");
+    sk(k, "@m6:\n    bnz r10, @m6a\n    jmp @mp\n@m6a:\n    bnz r7, @m6b\n    jmp @mp\n@m6b:\n    li r12, 16\n    add r1, r7, r12\n    add r2, r6, r12\n");
+    sort_less(k);
+    sk(k, "    bnz r0, @mq\n@mp:\n    mov r8, r6\n    load64 r6, r6, 0\n    load64 r9, r14, 152\n    li r12, 1\n    sub r9, r9, r12\n    store64 r9, r14, 152\n    jmp @mt\n");
+    sk(k, "@mq:\n    mov r8, r7\n    load64 r7, r7, 0\n    load64 r10, r14, 160\n    li r12, 1\n    sub r10, r10, r12\n    store64 r10, r14, 160\n");
+    sk(k, "@mt:\n    load64 r0, r14, 128\n    bnz r0, @mt1\n    store64 r8, r14, 120\n    jmp @mt2\n@mt1:\n    store64 r8, r0, 0\n@mt2:\n    store64 r8, r14, 128\n    jmp @m5\n");
+    sk(k, "@m8:\n    mov r6, r7\n    jmp @m1\n");
+    // A pass is over: the tail ends the list, and one merge or none means it is sorted.
+    sk(k, "@m9:\n    load64 r0, r14, 128\n    bnz r0, @m9a\n    jmp @mf\n@m9a:\n    store64 r11, r0, 0\n    load64 r0, r14, 144\n    li r12, 2\n    ltu r0, r0, r12\n    bnz r0, @mf\n");
+    sk(k, "    load64 r0, r14, 136\n    add r0, r0, r0\n    store64 r0, r14, 136\n    jmp @m\n");
+    // The links back, and the first and the last
+    sk(k, "@mf:\n    load64 r6, r14, 120\n    mov r7, r11\n@mb:\n    bnz r6, @mb1\n    jmp @mb2\n@mb1:\n    store64 r7, r6, 8\n    mov r7, r6\n    load64 r6, r6, 0\n    jmp @mb\n");
+    sk(k, "@mb2:\n    load64 r1, r14, 112\n    load64 r0, r14, 120\n    store64 r0, r1, 0\n    store64 r7, r1, 8\n");
+    sort_leave(k, 176);
 }
