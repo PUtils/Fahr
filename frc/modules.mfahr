@@ -30,8 +30,9 @@ void write_imports(i64 in 0..NODES root) {
 
 // ---- Emitting a signature table (the `sigs` command) ----
 
-// A type in prefix form. Arrays nest through ty_elem, so the array prefixes come off in a loop, then the base.
-void say_type_sig(i64 in 0..TYPES t0) {
+// A type in prefix form, without the option and result forms, which say_type_sig wraps round this. Arrays nest
+// through ty_elem, so the array prefixes come off in a loop, then the base.
+void say_arg_sig(i64 in 0..TYPES t0) {
     i64 in 0..TYPES t = t0;
     for (i64 depth = 0; depth < TYPES; depth++) {
         if (ty_form[t] != F_ARRAY) { break; }
@@ -73,6 +74,33 @@ void say_type_sig(i64 in 0..TYPES t0) {
     }
 }
 
+// A type in prefix form. option<T> is written `o T` and result<T, E> `r T E`, so the consumer re-makes the same
+// instance for its own types; any other type, and the T and E of these, go through say_arg_sig. A plain enum has its
+// own record and is named like a struct. (The arguments of option and result are not themselves option or result.)
+void say_type_sig(i64 in 0..TYPES t0) {
+    if (ty_form[t0] == F_STRUCT) {
+        i64 in 0..SYMS st = ty_struct[t0];
+        i64 in 0..SYMS c1 = 0;
+        i64 in 0..SYMS c2 = 0;
+        i64 n1 = st + 1;
+        i64 n2 = st + 2;
+        if (n1 in 0..SYMS) { c1 = n1; }
+        if (n2 in 0..SYMS) { c2 = n2; }
+        if (sym_kind[st] == S_ENUM and sym_generic[st] == 1) {
+            say("o ");
+            say_arg_sig(part_type[sym_first[c1]]);
+            ret;
+        } else if (sym_kind[st] == S_ENUM and sym_generic[st] == 2) {
+            say("r ");
+            say_arg_sig(part_type[sym_first[c1]]);
+            put(' ');
+            say_arg_sig(part_type[sym_first[c2]]);
+            ret;
+        }
+    }
+    say_arg_sig(t0);
+}
+
 void say_flag(bool b) {
     if (b) { put('1'); } else { put('0'); }
 }
@@ -94,7 +122,7 @@ void write_sigs() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
         u8 kind = sym_kind[s];
-        if (kind == S_STRUCT) {
+        if (kind == S_STRUCT and sym_enum[s] == 0) {
             say("struct ");
             say_name(sym_name[s]);
             put(' ');
@@ -109,6 +137,46 @@ void write_sigs() {
                 say_name(part_name[p]);
                 put(' ');
                 say_type_sig(part_type[p]);
+            }
+            put('\n');
+        } else if (kind == S_ENUM and sym_generic[s] == 0) {
+            // A plain enum. option and result are written where they are used (say_type_sig's o and r),
+            // so only a named enum has a record. Its cases are the structs right after it, with sym_enum s.
+            // The case headers come first, then every case's payload, so reading a payload that is itself an
+            // option or result does not make a symbol between this enum and its last case.
+            i64 in 0..SYMS ncases = sym_tag[s];
+            say("enum ");
+            say_name(sym_name[s]);
+            put(' ');
+            say_value(ty_int[sym_tag_type[s]]);
+            put(' ');
+            say_value(ncases);
+            for (i64 ci = 0; ci < SYMS; ci++) {
+                if (ci >= ncases) { break; }
+                i64 in 0..SYMS c = 0;
+                i64 nc = s + 1 + ci;
+                if (nc in 0..SYMS) { c = nc; }
+                put(' ');
+                say_name(sym_name[c]);
+                put(' ');
+                say_flag(sym_numbered[c]);
+                put(' ');
+                say_value(sym_number[c]);
+                put(' ');
+                say_value(sym_count[c]);
+            }
+            for (i64 ci = 0; ci < SYMS; ci++) {
+                if (ci >= ncases) { break; }
+                i64 in 0..SYMS c = 0;
+                i64 nc = s + 1 + ci;
+                if (nc in 0..SYMS) { c = nc; }
+                for (i64 p = sym_first[c]; p < PARTS; p++) {
+                    if (p - sym_first[c] >= sym_count[c]) { break; }
+                    put(' ');
+                    say_name(part_name[p]);
+                    put(' ');
+                    say_type_sig(part_type[p]);
+                }
             }
             put('\n');
         } else if (kind == S_FUNCTION) {
@@ -156,8 +224,10 @@ void register_interface(i64 in 0..NODES root) {
             read_host(n);
         } else if (is_rule(n, R_HEADER)) {
             i64 in 0..SYMS hs = read_header_body(n, n);
+        } else if (is_rule(n, R_ENUM)) {
+            read_enum(n);
         } else {
-            not_yet(n, "only structs, hosts and functions in an .ifahr so far");
+            not_yet(n, "only structs, enums, hosts and functions in an .ifahr so far");
         }
         if (failed and not set_aside(n)) { ret; }
         n = node_next[n];
@@ -230,8 +300,9 @@ void sig_line_end() {
     }
 }
 
-// A type in prefix form. Arrays are collected in a small stack, then wrapped round the base.
-i64 in 0..TYPES read_type_sig() {
+// A type in prefix form, without the option and result forms, which read_type_sig wraps round this. Arrays are
+// collected in a small stack, then wrapped round the base.
+i64 in 0..TYPES read_arg_sig() {
     bool[16] arr_open = 0;
     i64 in LOW..HIGH[16] arr_len = 0;
     i64 in 0..17 depth = 0;
@@ -292,6 +363,23 @@ i64 in 0..TYPES read_type_sig() {
     ret t;
 }
 
+// A type in prefix form. `o T` is option<T> and `r T E` is result<T, E>; built_enum re-makes the same instance this
+// unit uses for the same types, so an imported one and the unit's own are one type. Anything else is a plain type.
+i64 in 0..TYPES read_type_sig() {
+    u8 h = sig_look();
+    if (h == 'o') {
+        sig_token();
+        i64 in 0..TYPES a = read_arg_sig();
+        ret built_enum(0, 1, a, 0);
+    } else if (h == 'r') {
+        sig_token();
+        i64 in 0..TYPES a = read_arg_sig();
+        i64 in 0..TYPES b = read_arg_sig();
+        ret built_enum(0, 2, a, b);
+    }
+    ret read_arg_sig();
+}
+
 // A symbol from a signature table, with no defining node.
 i64 in 0..SYMS declare_sig(i64 in 0..NAMES name, u8 what, i64 in 0..TYPES type) {
     if (syms >= SYMS - 1) {
@@ -329,8 +417,9 @@ void read_record(u8 tag, i64 in 0..NAMES module) {
     i64 in 0..NAMES nm_struct = name_of("struct", 0, 6);
     i64 in 0..NAMES nm_fn = name_of("fn", 0, 2);
     i64 in 0..NAMES nm_host = name_of("host", 0, 4);
+    i64 in 0..NAMES nm_enum = name_of("enum", 0, 4);
     if (tag == 'e') {
-        check_expected(head, name, nm_struct, nm_fn, nm_host);
+        check_expected(head, name, nm_struct, nm_fn, nm_host, nm_enum);
         ret;
     }
     if (head == nm_struct) {
@@ -382,6 +471,60 @@ void read_record(u8 tag, i64 in 0..NAMES module) {
             add_part_sig(s, pname, pt, pp);
         }
         name_sym[name] = 0;
+    } else if (head == nm_enum) {
+        i64 width = sig_int();
+        i64 ncraw = sig_int();
+        i64 in 0..SYMS ncases = 0;
+        if (ncraw in 0..SYMS) { ncases = ncraw; }
+        i64 in 0..SYMS e = declare_sig(name, S_ENUM, 0);
+        if (e == 0) { ret; }
+        sym_generic[e] = 0;
+        sym_module[e] = module;
+        sym_imported[e] = true;
+        sym_clear[e] = false;
+        sym_ranged[e] = false;
+        sym_tag[e] = ncases;
+        if (width in 0..8) { sym_tag_type[e] = int_type(width, M_MODULO); }
+        sym_type[e] = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, e);
+        name_sym[name] = e;
+        // Phase 1: the case headers, so the cases are the symbols right after the enum, with nothing between.
+        // Each case's payload count is kept in sym_count for now, and used when the payloads are read.
+        for (i64 ci = 0; ci < SYMS; ci++) {
+            if (ci >= ncases) { break; }
+            i64 in 0..NAMES cname = sig_token();
+            i64 numbered = sig_int();
+            i64 in LOW..HIGH num = sig_int();
+            i64 in 0..PARTS npay = 0;
+            i64 np = sig_int();
+            if (np in 0..PARTS) { npay = np; }
+            i64 in 0..SYMS c = declare_sig(cname, S_STRUCT, 0);
+            if (c == 0) { ret; }
+            sym_enum[c] = e;
+            sym_tag[c] = ci;
+            sym_numbered[c] = numbered == 1;
+            sym_number[c] = num;
+            sym_first[c] = parts;
+            sym_count[c] = npay;
+            sym_clear[c] = false;
+        }
+        // Phase 2: the payloads. Reading a payload that is an option or result makes its symbols now, after
+        // every case, so the cases stay contiguous.
+        for (i64 ci = 0; ci < SYMS; ci++) {
+            if (ci >= ncases) { break; }
+            i64 in 0..SYMS c = 0;
+            i64 nc = e + 1 + ci;
+            if (nc in 0..SYMS) { c = nc; }
+            i64 in 0..PARTS npay = sym_count[c];
+            sym_first[c] = parts;
+            sym_count[c] = 0;
+            for (i64 f = 0; f < PARTS; f++) {
+                if (f >= npay) { break; }
+                i64 in 0..NAMES pname = sig_token();
+                i64 in 0..TYPES pt = read_type_sig();
+                add_part_sig(c, pname, pt, P_COPY);
+            }
+        }
+        name_sym[name] = e;
     }
 }
 
@@ -627,7 +770,7 @@ void conform_bad(i64 in 0..SYMS s, read u8[] what) {
 
 // Reads one expected record and checks the unit defines a matching symbol. Types are hash-consed, so equal types have
 // equal numbers, and a mismatch shows up as different numbers.
-void check_expected(i64 in 0..NAMES head, i64 in 0..NAMES name, i64 in 0..NAMES nm_struct, i64 in 0..NAMES nm_fn, i64 in 0..NAMES nm_host) {
+void check_expected(i64 in 0..NAMES head, i64 in 0..NAMES name, i64 in 0..NAMES nm_struct, i64 in 0..NAMES nm_fn, i64 in 0..NAMES nm_host, i64 in 0..NAMES nm_enum) {
     i64 in 0..SYMS s = name_sym[name];
     if (head == nm_struct) {
         sig_int();
@@ -678,5 +821,56 @@ void check_expected(i64 in 0..NAMES head, i64 in 0..NAMES name, i64 in 0..NAMES 
                 if (ai < PARTS - 1) { ai = ai + 1; }
             }
         }
+    } else if (head == nm_enum) {
+        i64 in 0..PARTS[256] npays = 0;
+        sig_int();                          // tag width
+        i64 ncraw = sig_int();
+        i64 in 0..SYMS ncases = 0;
+        if (ncraw in 0..SYMS) { ncases = ncraw; }
+        bool bad = s == 0 or sym_kind[s] != S_ENUM;
+        if (bad) { conform_missing(name, "enum"); }
+        bool count_ok = not bad and sym_tag[s] == ncases;
+        if (ncases >= 256) { too_big("an enum has too many cases to check"); ret; }
+        // headers: the case name, its number and how many fields it carries, kept for the payloads below
+        for (i64 ci = 0; ci < 256; ci++) {
+            if (ci >= ncases) { break; }
+            i64 in 0..NAMES cname = sig_token();
+            i64 numbered = sig_int();
+            i64 in LOW..HIGH num = sig_int();
+            i64 np = sig_int();
+            if (np in 0..PARTS) { npays[ci] = np; }
+            if (count_ok and ci < ncases) {
+                i64 in 0..SYMS c = 0;
+                i64 nc = s + 1 + ci;
+                if (nc in 0..SYMS) { c = nc; }
+                if (c <= syms and sym_enum[c] == s) {
+                    if (sym_name[c] != cname) { conform_bad(s, "a case differs"); }
+                    if ((sym_numbered[c] and numbered != 1) or (not sym_numbered[c] and numbered == 1)) { conform_bad(s, "a case differs"); }
+                    if (sym_numbered[c] and sym_number[c] != num) { conform_bad(s, "a case differs"); }
+                    if (sym_count[c] != np) { conform_bad(s, "a case differs"); }
+                }
+            }
+        }
+        // payloads, in case order, compared field by field against the unit's own case
+        for (i64 ci = 0; ci < 256; ci++) {
+            if (ci >= ncases) { break; }
+            i64 in 0..PARTS np = npays[ci];
+            i64 in 0..SYMS c = 0;
+            i64 ncp = s + 1 + ci;
+            if (ncp in 0..SYMS) { c = ncp; }
+            i64 in 0..PARTS ai = 0;
+            bool case_ok = count_ok and c <= syms and sym_enum[c] == s and sym_count[c] == np;
+            if (case_ok) { ai = sym_first[c]; }
+            for (i64 f = 0; f < PARTS; f++) {
+                if (f >= np) { break; }
+                i64 in 0..NAMES pname = sig_token();
+                i64 in 0..TYPES pt = read_type_sig();
+                if (case_ok and f < sym_count[c]) {
+                    if (part_type[ai] != pt) { conform_bad(s, "a case differs"); }
+                    if (ai < PARTS - 1) { ai = ai + 1; }
+                }
+            }
+        }
+        if (not bad and not count_ok) { conform_bad(s, "the number of cases differs"); }
     }
 }

@@ -69,6 +69,10 @@ def run_modules(main_src, sections):
 # A library interface used across the module tests: a struct and a function over it, and a second one-function library.
 GEOM = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
 LIB = "ngc panic i64 twice(panic i64 x);\n"
+# An interface that makes an enum public, one that returns option and result, and one with a result of an enum.
+ENUMLIB = "enum Color { red, green, blue }\nngc Color pick();\n"
+RESLIB = "ngc result<panic i64 in 0..100, panic i64 in 0..100> checked(panic i64 in 0..100 a);\nngc option<panic i64 in 0..100> maybe(panic i64 in 0..100 a);\n"
+FSLIB = "enum FileError { notFound, denied, busy }\nngc result<panic i64 in 0..100, FileError> openf(panic i64 in 0..100 a);\n"
 
 # (name, main source, sections, part of the message, or "" when it should check clean)
 MODULES = [
@@ -102,6 +106,21 @@ MODULES = [
     ("a library whose function does not match its interface",
      "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(edit Shape s) { ret s.w; }\n",
      [("expect", "geometry", "geo", GEOM)], "a parameter differs"),
+    ("an enum brought in from a module",
+     "import pal { Color, pick };\nngc panic i64 use() {\n    Color c = pick();\n    ret match (c) { red => 0, green => 1, blue => 2 };\n}\n",
+     [("import", "pal", "pal", ENUMLIB)], ""),
+    ("option and result imported, re-made for the same types",
+     "import math { checked, maybe };\nngc panic i64 r() {\n    result<panic i64 in 0..100, panic i64 in 0..100> a = checked(10);\n    option<panic i64 in 0..100> b = maybe(5);\n    panic i64 in 0..100 v = match (a) { ok w => w.value, err e => e.value };\n    panic i64 in 0..100 u = match (b) { some s => s.value, none => 0 };\n    ret v + u;\n}\n",
+     [("import", "math", "math", RESLIB)], ""),
+    ("a library that matches an interface declaring an enum",
+     "enum Color { red, green, blue }\nngc Color pick() { ret Color.red; }\n",
+     [("expect", "pal", "pal", ENUMLIB)], ""),
+    ("a library whose enum case differs from its interface",
+     "enum Color { red, green, pink }\nngc Color pick() { ret Color.red; }\n",
+     [("expect", "pal", "pal", ENUMLIB)], "a case differs"),
+    ("a library returning a result of an enum matches its interface",
+     "enum FileError { notFound, denied, busy }\nngc result<panic i64 in 0..100, FileError> openf(panic i64 in 0..100 a) { if (a > 50) { ret err(FileError.denied); } ret ok(a); }\n",
+     [("expect", "fs", "fs", FSLIB)], ""),
 ]
 
 
