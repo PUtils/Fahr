@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 134 |
-| **Pending** | Decided; its page is not yet written | 109 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 140 |
+| **Pending** | Decided; its page is not yet written | 103 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -285,17 +285,17 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| Operator precedence | Pending | Rust-like, so bit operations bind tighter than comparisons: [bit operations](../design.md#bit-operations) |
-| Proof | Pending | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
-| Initial values | Pending |  |
-| Names | Pending | `-` may continue a name: [names and returns](../design.md#names-and-returns) |
-| Literals | Pending | Character literals, `c"..."` and escapes: [strings](../design.md#strings). Numbers: [number widths](../design.md#number-widths) |
+| [Operator precedence](precedence.md) | Written | Rust-like, so bit operations bind tighter than comparisons: [bit operations](../design.md#bit-operations) |
+| [Proof](proof.md) | Written | What the compiler proves by itself. Contracts are under [Proofs](#proofs) |
+| [Initial values](initial-values.md) | Written |  |
+| [Names](names.md) | Written | `-` may continue a name: [names and returns](../design.md#names-and-returns) |
+| [Literals](literals.md) | Written | Character literals, `c"..."` and escapes: [strings](../design.md#strings). Numbers: [number widths](../design.md#number-widths) |
 | [Comments](comments.md) | Written |  |
 | [Character literals](char-literal.md) | Written | `'a'` is an ASCII character as a `u8`; a code point is written `u32 e = 'é';`. A non-ASCII literal into `u8`/`i8` is a compile error: [strings](../design.md#strings) |
 | [Templates](templates.md) | Written | Backticks, with values put in by `${}`: `` `${name} is ${age}` ``, desugaring to joins with `toStr()` |
 | [`+` on `str`](string-join.md) | Written | Joins two `str`, and only two `str`: `"a" + 1` is a compile error |
 | [Escapes](escapes.md) | Written | `\n`, `\t`, `\"`, `\\`, `\u{1F600}` |
-| Overflow modes | Pending | How a mode is chosen and how an expression follows it. [Overflow modes](../design.md#overflow-modes) |
+| [Overflow modes](overflow-modes.md) | Written | How a mode is chosen and how an expression follows it. [Overflow modes](../design.md#overflow-modes) |
 | Hot reload | Pending | Replacing functions while a program runs. [Language](../design.md#language) |
 
 ## Host calls
