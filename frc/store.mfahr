@@ -430,6 +430,7 @@ global {
     i64 in 0..TYPES[SYMS] sym_tag_type; // the integer an enum's tag is kept in
     i64 in 0..MEM[SYMS] sym_payload;    // where an enum's payload starts, after the tag
     i64 in 0..SYMS[NODES] node_case;    // the case a value is made of, or an arm is for
+    i64 in 0..NODES want_node;          // the value want_type is for
     i64 in 0..TYPES want_type;          // the type the value being checked goes to, which says which enum a short case is of
     i64 in 0..TYPES[PARTS] throw_type;  // the types each function says it throws, from sym_throws_at
     i64 in 0..PARTS throws_used;

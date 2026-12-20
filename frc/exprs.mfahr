@@ -499,7 +499,13 @@ void round_call(i64 in 0..NODES n) {
         complain(w, "this is not a way to round: ceiling, floor, banker, close, zero or away");
         ret;
     }
+    // It gives what it goes to: a float, or an integer of 64 bits or fewer in any mode, when it is the whole value; otherwise panic i64.
     node_type[n] = t_i64;
+    i64 in 0..TYPES to = want_type;
+    if (want_node != 0 and no_parens(want_node) == n) {
+        if (ty_form[to] == F_FLOAT and (ty_int[to] == 2 or ty_int[to] == 3)) { node_type[n] = to; }
+        if (ty_form[to] == F_INT and not packed(to) and not is_wide(to)) { node_type[n] = to; }
+    }
     node_want[w] = t_skip;
 }
 

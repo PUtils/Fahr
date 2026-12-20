@@ -1073,8 +1073,8 @@ void do_part(i64 in 0..NODES n) {
     } else if (is_keep(n) or is_text(node_type[n]) and is_rule(n, R_SUM)) {
         of_type(n, t_str);
     } else if (is_round(n)) {
-        // Undefined for a NaN
-        of_type(n, t_i64);
+        // Undefined for a NaN, as panic i64; in another type, by its mode
+        of_type(n, node_type[n]);
     } else if (ty_form[node_type[n]] == F_FLOAT) {
         // A float has no range, and is never Undefined.
         of_type(n, node_type[n]);

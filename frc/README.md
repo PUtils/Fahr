@@ -431,7 +431,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   A float written in the program is its digits as a whole number, times or over a power of ten, both held exactly, so the one operation rounds it once. Up to
   2^53 and 10^22 for `f64`, and 2^24 and 10^10 for `f32`. An integer as `f32` keeps the bits under 2^11 as one, so it is rounded once too, and a
   `panic` integer's `Undefined` is NaN. `round(x, way)` takes the whole part with `ftoi`, the fraction exactly, and adds or takes one by the way; a NaN, or what
-  `i64` cannot hold, is `Undefined`. `%` is C's `fmod`, exact, as musl works it out on the bits as whole numbers. A float is not refined by what the program tests. Not yet: `round` to anything but `panic i64`, `f16` and the other widths, and
+  `i64` cannot hold, is `Undefined`. `%` is C's `fmod`, exact, as musl works it out on the bits as whole numbers. A float is not refined by what the program tests. `round` gives what it goes to, when it is the whole value: a float, whole and with the sign of 0 kept, or an integer of 64 bits or fewer in any mode, where NaN is 0 in `clamp` and `modulo`, an infinity is the end it is past in `clamp` and 0 in `modulo`, and a float past 2^63, whole already, is wrapped or clamped exactly. Elsewhere it is `panic i64`. Not yet: `f16` and the other widths, and
   a float written with more digits than these.
 - **`over(x, mode);`** gives a variable, or every integer in an array, another mode in the code written from there to the end of its block, and
   the declared one again after it. Not yet: a field, and a whole `lazy struct`.
@@ -482,7 +482,7 @@ the bytecode level, and with it the source level switches on. The format is [`de
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 300 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 88 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
+mistakes have a message of their own, and each is checked too, as are 305 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 88 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.

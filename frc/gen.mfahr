@@ -2024,7 +2024,7 @@ void work() {
         if (what == V_FOP) { float_op(n, t, temp); }
         if (what == V_FCMP) { float_compare(n, t, temp); }
         if (what == V_FCAST) { float_cast_code(node_type[n], t, temp); }
-        if (what == V_ROUND and number in 1..7) { round_code(t, number, temp); }
+        if (what == V_ROUND and number in 1..7) { round_to(n, t, number, temp); }
         if (what == V_FNEG) {
             i64 in 0..16 x = taken(temp, SA);
             i64 in 0..16 r = into(temp, SA);
@@ -2460,6 +2460,78 @@ void float_cast_code(i64 in 0..TYPES t, i64 in 0..TYPES s, i64 in 0..DEEP temp) 
     hold(temp, r);
 }
 
+// round(x, way), of float type s, as what n goes to: a float, or an integer by the mode of its type.
+void round_to(i64 in 0..NODES n, i64 in 0..TYPES s, i64 in 1..7 way, i64 in 0..DEEP temp) {
+    i64 in 0..TYPES tt = node_type[n];
+    if (tt == t_i64) {
+        round_code(s, way, temp);
+        ret;
+    }
+    i64 in 0..16 x = taken(temp, SA);
+    i64 in 0..16 r = into(temp, SA);
+    i64 in 0..MEM done = new_label();
+    if (ty_int[s] == 2) { op2("stof", 5, x); } else { move(5, x); }
+    if (ty_form[tt] == F_FLOAT) {
+        // Past 2^52 a float is whole already, and NaN and the infinities stay as they are. Rounding keeps the sign, so 0 keeps x's.
+        constant_to(4, 0x8000000000000000);
+        op3("and", 0, 5, 4);
+        move(r, 5);
+        constant_to(4, 0x4330000000000000);
+        op3("flt", 3, 5, 4);
+        jump_if_not(3, done);
+        constant_to(4, 0xc330000000000000);
+        op3("flt", 3, 4, 5);
+        jump_if_not(3, done);
+        round_small(way, r);
+        op2("itof", r, r);
+        op3("or", r, r, 0);
+        put_label(done);
+        if (ty_int[tt] == 2) { op2("ftos", r, r); }
+        hold(temp, r);
+        ret;
+    }
+    // An integer: the exact whole number in r1 and r2, put in the type by its mode.
+    i64 in 0..MEM big = new_label();
+    constant_to(4, 0x43e0000000000000);
+    op3("flt", 3, 5, 4);
+    jump_if_not(3, big);
+    constant_to(4, 0xc3e0000000000000);
+    op3("flt", 3, 4, 5);
+    jump_if_not(3, big);
+    round_small(way, 1);
+    li(2, 63);
+    op3("sra", 2, 1, 2);
+    jump(done);
+    put_label(big);
+    move(1, 5);
+    // NaN goes to 0 in clamp and modulo, an infinity or a number past 2^127 to the end it is past in clamp, and a number past the type in the others
+    i64 in 0..3 cls = 2;
+    if (ty_mode[tt] == M_CLAMP) { cls = 0; }
+    if (wraps(tt)) { cls = 1; }
+    li(3, cls);
+    constant_to(4, wrap_span(tt));
+    call_routine(N_ROUND);
+    put_label(done);
+    put_exact(tt);
+    move(r, 1);
+    hold(temp, r);
+}
+
+// How many numbers type t wraps over, or 0 for 2^64.
+modulo u64 wrap_span(i64 in 0..TYPES t) {
+    i64 in 0..14 w = ty_int[t];
+    modulo u64 from = smallest(w) as u64;
+    modulo u64 last = too_large(w) as u64;
+    last = last - 1;
+    if (ty_ranged[t]) {
+        from = ty_from[t] as u64;
+        last = (ty_to[t] - 1) as u64;
+    } else if (w == 3 or w == 7) {
+        ret 0;
+    }
+    ret last - from + 1;
+}
+
 // round(x, way) as panic i64: x less its fraction, then one more or less by the way. NaN, and what i64 cannot hold, are Undefined.
 void round_code(i64 in 0..TYPES s, i64 in 1..7 way, i64 in 0..DEEP temp) {
     i64 in 0..16 x = taken(temp, SA);
@@ -2473,6 +2545,13 @@ void round_code(i64 in 0..TYPES s, i64 in 1..7 way, i64 in 0..DEEP temp) {
     constant_to(4, 0xc3e0000000000000);
     op3("flt", 3, 4, 5);
     jump_if_not(3, done);
+    round_small(way, r);
+    put_label(done);
+    hold(temp, r);
+}
+
+// x in r5, which i64 can hold, rounded by the way to a whole number in r. r3 to r5 and SB change.
+void round_small(i64 in 1..7 way, i64 in 0..16 r) {
     op2("ftoi", r, 5);
     op2("itof", 4, r);
     op3("fsub", 4, 5, 4);
@@ -2509,8 +2588,6 @@ void round_code(i64 in 0..TYPES s, i64 in 1..7 way, i64 in 0..DEEP temp) {
         op3("or", 3, 3, 5);
         op3("sub", r, r, 3);
     }
-    put_label(done);
-    hold(temp, r);
 }
 
 // c as T: the number of the case whose tag is where temp says, or Undefined
