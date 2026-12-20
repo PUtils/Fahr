@@ -1209,6 +1209,8 @@ void hol_body(i64 in 0..SYMS s) {
 // The whole program, as SML for a theory that has the overloads ty, rg and block, and the function program. prefix is in front of every name it defines.
 void hol_program() {
     i64 in 0..SYMS declared = syms;
+    i64 in 0..NODES pointer = uses_pointer(1, nodes);
+    if (pointer != 0) { not_yet(pointer, "pointers and arenas, in HOL4's form"); }
     for (i64 s = 1; s < SYMS; s++) {
         if (s > declared or failed) { break; }
         if (sym_kind[s] == S_ENUM) { not_yet(sym_node[s], "enums, in HOL4's form"); }

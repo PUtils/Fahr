@@ -1,0 +1,1397 @@
+// Pointers: T * and ptr<T>, &x and pointer_to(x), alloc, free, arenas, and the collector of gc functions.
+//
+// A pointer is a word: the address of what it points at, and above it, from bit 48, the generation of the block that holds it. A pointer to a global has
+// generation 0, and is always alive. A block from alloc starts with a header of four words: its size, flags and generation; how many elements it has;
+// the next block of its arena; and the word that points at it in its arena's chain. Freeing a block raises its generation, which kills every copy of every
+// pointer to it, and a block whose generation is full is never used again. 0 and Undefined are both a pointer that is not alive.
+//
+// Blocks come from a region of their own, after the nodes of lists, in powers of two from 64 bytes, each size with a list of those let go. When there is no
+// room, the free blocks next to each other are merged and cut again. A bit for each 32 bytes of the region says where a block starts, so a pointer
+// into a merged block is dead, and a block made where others were has a generation above theirs.
+//
+// In a gc function alloc gives a block that is collected. When there is no room, the collector marks every gc block that a word in memory points at,
+// and lets the others go. A word is a pointer only if it has a block's address and generation, and the bits say a block starts there. The globals, the
+// nodes of lists, the stack in use, and every ngc block are where it starts from; registers are put away before alloc, as around a call.
+//
+// defrag slides blocks down over the free ones. What a word outside the blocks points at, or what is pinned, stays where it is; every other pointer is
+// in a block, where the map of the block's type says, so it is changed to where its block went. A block's count word has its type above the count,
+// and while defrag runs, where the block goes.
+
+@GEN_SHIFT (48)
+@GEN_MAX (32767)
+@HEADER (32)
+@B_FREE (65536)     // flags in a block's first word, between its generation and its size
+@B_GC (131072)
+@B_MARK (262144)
+@B_PINNED (524288)
+@B_MOVE (1048576)   // in the arena defrag packs, while it does
+@SIZE_SHIFT (24)
+@ALLOC_SIZE (16777216)
+@ALLOC_TABLE (4096) // the bump, the lists of each size, the bytes let go, how many collections, the mark stack's top and whether it overflowed, and what alloc keeps while it collects
+@ALLOC_STARTS (65536)   // a bit for each 32 bytes
+@MARK_ROOM (65536)      // words of the mark stack
+@A_BUMP (0)
+@A_LISTS (8)        // 8 + 8 * k is the list of blocks of 64 << k bytes
+@A_LET_GO (520)
+@A_COLLECTIONS (528)
+@A_MARK_TOP (536)
+@A_OVERFLOW (544)
+@A_SAVED (552)      // r1, r3, r4, r5, r12, r13 and r15 of alloc, while it collects
+@A_AGAIN (616)      // alloc has collected once already
+@A_BUMP_GEN (624)   // above the generation of any block that was where the bump now is
+@A_REGS (632)       // r6 to r10, while alloc makes room
+@A_DGEN (680)       // the generation of what defrag moves
+@A_DARENA (688)     // the arena defrag packs, or 0
+@A_DRA (696)        // where defrag goes back to
+@A_TYPEID (704)     // the type of what alloc makes room for, from r5
+
+@N_BALLOC (45)      // alloc: count r1, element size r2, arena r3 or 0, gc r4: a pointer in r0, or Undefined
+@N_BFREE (46)       // free: the pointer in r1
+@N_RESET (48)       // an arena's reset: the arena's address in r1
+@N_PIN (49)         // pin: the pointer in r1, and r2 1 to pin or 0 to unpin
+@N_SCATTER (50)     // scatter(): how scattered the free memory is, an f64 in r0
+@N_DEFRAG (51)      // defrag: the arena's address in r1, or 0 for all of memory
+@N_DEAD (47)        // r0 is 1 if the pointer in r1 is not alive
+
+// ---- The types ----
+
+bool is_ptr(i64 in 0..TYPES t) { ret ty_form[t] == F_PTR; }
+
+// Whether a base type is ptr<T>, which is made before it is read, as a named type is.
+bool pointer_base(i64 in 0..NODES n) {
+    ret is_rule(n, R_BASE_TYPE) and sort_of(node_child[n]) == K_PTR;
+}
+
+// What a pointer can point at: numbers, bool, str, structs and enums, arrays of them, and pointers.
+bool pointee_ok(i64 in 0..TYPES type) {
+    i64 in 0..TYPES t = type;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        t = ty_elem[t];
+    }
+    u8 f = ty_form[t];
+    ret f == F_INT or f == F_BOOL or f == F_FLOAT or f == F_STRUCT or f == F_PTR or f == F_STR;
+}
+
+// T *, at n
+i64 in 0..TYPES pointer_to_type(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (t == 0) { ret 0; }
+    if (not pointee_ok(t)) {
+        if (t == t_void) {
+            complain(n, "a pointer points at a value, and void is none");
+        } else {
+            not_yet(n, "a pointer to a list, a map, a channel, a thread, a future or an arena");
+        }
+        ret 0;
+    }
+    ret make_type(F_PTR, 0, M_NONE, false, 0, 0, t, 0, false, 0);
+}
+
+// ptr<T> at m
+i64 in 0..TYPES make_pointer(i64 in 0..NODES m) {
+    i64 in 0..NODES inner = node_next[node_next[node_child[m]]];
+    bool was_behind = behind;
+    behind = true;
+    i64 in 0..TYPES t = read_type(inner, true);
+    behind = was_behind;
+    if (failed) { ret 0; }
+    i64 in 0..TYPES made = pointer_to_type(inner, t);
+    node_over[m] = made;
+    ret made;
+}
+
+// The struct being declared, named in its own fields at n: only behind a pointer, as its size is not known yet. Its type is made for now with no
+// symbol, and given it once it is declared.
+i64 in 0..TYPES self_pointee(i64 in 0..NODES n) {
+    if (not behind) {
+        complain(n, "a struct cannot hold itself, but it can hold a pointer to itself");
+        ret 0;
+    }
+    if (self_type == 0) { self_type = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, making_name, false, 0); }
+    ret self_type;
+}
+
+// An open array behind a pointer, T[] *, which only alloc gives: its length is in its block.
+bool counted_ptr(i64 in 0..TYPES t) {
+    ret is_ptr(t) and ty_form[ty_elem[t]] == F_ARRAY and ty_open[ty_elem[t]];
+}
+
+// ---- Their types in expressions ----
+
+// What a pointer call is: 1 pointer_to(x), 2 pin(p), 3 unpin(p), 4 defrag(), 5 scatter(). 0 if n is none of them.
+i64 in 0..6 pointer_call(i64 in 0..NODES n) {
+    if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret 0; }
+    i64 in 0..NODES f = node_child[n];
+    if (sort_of(f) != K_NAME or not is_rule(node_next[f], R_CALL_ARGS)) { ret 0; }
+    i64 in 0..NAMES name = name_at_node(f);
+    if (name_sym[name] != 0) { ret 0; }
+    if (name == name_of("pointer_to", 0, 10)) { ret 1; }
+    if (name == name_of("pin", 0, 3)) { ret 2; }
+    if (name == name_of("unpin", 0, 5)) { ret 3; }
+    if (name == name_of("defrag", 0, 6)) { ret 4; }
+    if (name == name_of("scatter", 0, 7)) { ret 5; }
+    ret 0;
+}
+
+// A place that follows the pointer in its variable has to start with the variable's name.
+bool followed_from(i64 in 0..NODES first) {
+    if (sort_of(first) == K_NAME and node_sym[first] != 0) { ret true; }
+    not_yet(first, "following a pointer that is not in a variable of its own: put it in one first");
+    ret false;
+}
+
+// *x: what pointer x points at
+i64 in 0..TYPES type_follow(i64 in 0..NODES n, i64 in 0..NODES x) {
+    i64 in 0..TYPES t = node_type[x];
+    if (t == 0) { ret 0; }
+    if (not is_ptr(t)) {
+        if (wrong(x)) {
+            say("only a pointer is followed with *, and this is ");
+            say_type(t);
+            put('\n');
+        }
+        ret 0;
+    }
+    if (counted_ptr(t)) {
+        not_yet(n, "the whole array behind a T[] *: take its elements, as p[i]");
+        ret 0;
+    }
+    ret ty_elem[t];
+}
+
+// &x, or pointer_to(x): x is a global, or part of one.
+i64 in 0..TYPES type_address(i64 in 0..NODES n, i64 in 0..NODES x) {
+    i64 in 0..TYPES t = node_type[x];
+    if (t == 0) { ret 0; }
+    i64 in 0..NODES first = variable_of(x);
+    i64 in 0..SYMS s = node_sym[first];
+    if (sort_of(first) != K_NAME or s == 0 or sym_kind[s] != S_GLOBAL) {
+        if (s != 0 and (sym_kind[s] == S_LOCAL or sym_kind[s] == S_GLOBAL)) {
+            complain(x, "only a global, or part of one, has an address: a local's could outlive it. Lend a local with read or edit");
+        } else {
+            complain(x, "this has no address: & takes a global, or part of one");
+        }
+        ret 0;
+    }
+    if (is_ptr(sym_type[s]) and first != x) {
+        not_yet(x, "the address of what a pointer points at");
+        ret 0;
+    }
+    i64 in 0..NODES k = node_next[first];
+    if (first == x) { k = 0; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (is_bit_suffix(k) or node_meth[k] != 0 or is_ask(k) or node_over[k] != 0 and sort_of(node_child[k]) == K_DOT) {
+            complain(k, "this has no address: & takes a global, or part of one");
+            ret 0;
+        }
+        k = node_next[k];
+    }
+    if (packed_int(t)) {
+        not_yet(x, "the address of an i4 or a u4 in an array");
+        ret 0;
+    }
+    ret pointer_to_type(x, t);
+}
+
+void type_pointer_call(i64 in 0..NODES n) {
+    i64 in 0..6 which = pointer_call(n);
+    i64 in 0..NODES x = first_argument(n);
+    if (which == 5) {
+        if (x != 0) {
+            complain(x, "scatter takes nothing");
+            ret;
+        }
+        node_type[n] = t_f64;
+        ret;
+    }
+    if (which == 4) {
+        // defrag() or defrag(a)
+        if (x != 0 and (next_argument(x) != 0 or ty_form[node_type[x]] != F_ARENA or sort_of(x) != K_NAME)) {
+            complain(x, "defrag takes nothing, or an arena");
+            ret;
+        }
+        if (fn != 0 and lends_something(fn)) {
+            complain(n, "defrag moves what it packs, so it is not called where something is lent");
+            ret;
+        }
+        node_type[n] = t_void;
+        ret;
+    }
+    if (x == 0 or next_argument(x) != 0) {
+        complain(node_next[node_child[n]], "this takes one value");
+        ret;
+    }
+    if (which == 1) {
+        node_type[n] = type_address(n, x);
+        ret;
+    }
+    // pin(p) and unpin(p)
+    if (not is_ptr(node_type[x])) {
+        if (wrong(x)) {
+            say("only a pointer is pinned, and this is ");
+            say_type(node_type[x]);
+            put('\n');
+        }
+        ret;
+    }
+    node_type[n] = t_void;
+}
+
+bool is_alloc(i64 in 0..NODES n) { ret is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_ALLOC; }
+
+// The type alloc<T>(...) at n gives, T[] *, made before its expression is typed.
+i64 in 0..TYPES make_alloc(i64 in 0..NODES n) {
+    i64 in 0..NODES tn = kid(n, 2);
+    i64 in 0..TYPES e = read_type(tn, false);
+    if (failed or e == 0) { ret 0; }
+    if (e == t_void) {
+        complain(tn, "alloc makes room for values, and void is none");
+        ret 0;
+    }
+    if (not pointee_ok(e)) {
+        not_yet(tn, "alloc of a list, a map, a channel, a thread, a future or an arena");
+        ret 0;
+    }
+    i64 in 0..TYPES made = pointer_to_type(n, array_type(e, 0, true));
+    node_over[n] = made;
+    ret made;
+}
+
+// alloc<T>(count) or alloc<T>(count, arena): a T[] *, or Undefined.
+void type_alloc(i64 in 0..NODES n) {
+    i64 in 0..NODES count = kid(n, 5);
+    if (not is_int(count)) { ret; }
+    i64 in 0..NODES arena = kid(n, 7);
+    if (sort_of(arena) == K_NAME) {
+        if (ty_form[node_type[arena]] != F_ARENA) {
+            if (wrong(arena)) {
+                say("alloc takes an arena after its count, and this is ");
+                say_type(node_type[arena]);
+                put('\n');
+            }
+            ret;
+        }
+    }
+    node_type[n] = node_over[n];
+}
+
+bool is_free(i64 in 0..NODES n) { ret is_rule(n, R_CALL) and sort_of(node_child[n]) == K_FREE; }
+
+// free(p), whose p has to be a T[] *, which only alloc gives.
+void type_free(i64 in 0..NODES n) {
+    i64 in 0..NODES x = kid(n, 2);
+    i64 in 0..TYPES t = node_type[x];
+    if (t == 0) { ret; }
+    if (not counted_ptr(t)) {
+        if (wrong(x)) {
+            say("free takes what alloc gives, a T[] *, and this is ");
+            say_type(t);
+            put('\n');
+        }
+        ret;
+    }
+    if (fn != 0 and sym_gc[fn]) {
+        complain(node_child[n], "memory is collected in a gc function, and not freed: free is for ngc");
+        ret;
+    }
+    node_type[n] = t_void;
+}
+
+// ---- What is proved ----
+
+// No pointer is known to be alive any more: a call or free could have freed what it points at.
+void forget_pointers() {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { ret; }
+        if (fact_known[s] and is_ptr(sym_type[s]) and (sym_kind[s] == S_LOCAL or sym_kind[s] == S_GLOBAL)) { set_fact(s, false, fact_from[s], fact_to[s], 0, fact_has[s]); }
+    }
+}
+
+// The parts of a pointer's expression that are values. Gives whether n is one.
+bool visit_pointer(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
+    i64 in 0..NODES first = node_child[n];
+    if (is_alloc(n)) {
+        visit(kid(n, 5), t_i64, waiting);
+        ret true;
+    }
+    if (pointer_call(n) != 0) {
+        i64 in 0..NODES x = first_argument(n);
+        if (x != 0) { visit(x, node_type[x], waiting); }
+        ret true;
+    }
+    if (is_free(n)) {
+        visit(kid(n, 2), node_type[kid(n, 2)], waiting);
+        ret true;
+    }
+    // A global arena always has a value.
+    if (is_reset(n)) { ret true; }
+    if (is_rule(n, R_UNARY) and (sort_of(first) == K_STAR or sort_of(first) == K_PTR or sort_of(first) == K_AMP or sort_of(first) == K_ADR)) {
+        visit(last_kid(n), node_type[last_kid(n)], waiting);
+        ret true;
+    }
+    ret false;
+}
+
+// What is known of a pointer's expression, once its parts are. Gives whether n is one.
+bool prove_pointer(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    if (is_rule(n, R_COMPARISON) and is_ptr(node_over[n]) and sort_of(node_next[first]) != K_IS) {
+        i64 in 0..NODES b = node_next[node_next[first]];
+        if (not part_known[first]) { could_be_undefined(first, "is compared"); }
+        if (not part_known[b] and not failed) { could_be_undefined(b, "is compared"); }
+        of_type(n, t_bool);
+        ret true;
+    }
+    if (is_alloc(n)) {
+        i64 in 0..NODES x = kid(n, 5);
+        take(x);
+        put_value(x, t_i64, false);
+        if (not v_known and not failed) { could_be_undefined(x, "is how many alloc makes room for"); }
+        i64 in LOW..HIGH low = v_from;
+        i64 in LOW..HIGH high = v_to;
+        of_type(n, node_type[n]);
+        // The block's length is the count.
+        if (low >= 0 and low <= LONG) { part_from[n] = low; }
+        if (high >= 0 and high <= LONG) { part_to[n] = high; }
+        ret true;
+    }
+    if (pointer_call(n) == 1 or is_rule(n, R_UNARY) and (sort_of(first) == K_AMP or sort_of(first) == K_ADR)) {
+        // A pointer to a global is always alive.
+        of_type(n, node_type[n]);
+        part_known[n] = true;
+        ret true;
+    }
+    if (is_reset(n)) {
+        forget_pointers();
+        of_type(n, t_void);
+        ret true;
+    }
+    if (pointer_call(n) == 5) {
+        of_type(n, t_f64);
+        ret true;
+    }
+    // What defrag moves, it moves with every pointer to it, so what is proved alive stays so.
+    if (pointer_call(n) == 4) {
+        of_type(n, t_void);
+        ret true;
+    }
+    if (pointer_call(n) == 2 or pointer_call(n) == 3) {
+        i64 in 0..NODES x = first_argument(n);
+        if (not part_known[x]) { could_be_undefined(x, "is pinned"); }
+        of_type(n, t_void);
+        ret true;
+    }
+    if (is_free(n)) {
+        i64 in 0..NODES x = kid(n, 2);
+        if (not part_known[x]) { could_be_undefined(x, "is freed"); }
+        forget_pointers();
+        of_type(n, t_void);
+        ret true;
+    }
+    if (is_rule(n, R_UNARY) and (sort_of(first) == K_STAR or sort_of(first) == K_PTR)) {
+        i64 in 0..NODES x = last_kid(n);
+        if (not part_known[x]) { could_be_undefined(x, "is followed"); }
+        of_type(n, node_type[n]);
+        ret true;
+    }
+    ret false;
+}
+
+// ---- The code ----
+
+// The type a place starts with: what its variable's pointer points at, if it is one.
+i64 in 0..TYPES start_type(i64 in 0..SYMS s) {
+    i64 in 0..TYPES t = sym_type[s];
+    if (is_ptr(t)) { ret ty_elem[t]; }
+    ret t;
+}
+
+// The address in pointer r, without its generation, into register to.
+void strip(i64 in 0..16 to, i64 in 0..16 r) {
+    li(3, 64 - GEN_SHIFT);
+    op3("shl", to, r, 3);
+    op3("shr", to, to, 3);
+}
+
+// After look_at, for a place that follows a pointer: the address it points at, in spare.
+i64 in 0..16 ptr_base(i64 in 0..16 spare) {
+    i64 in 0..SYMS s = pl_sym;
+    sym_used[s] = more_used(sym_used[s]);
+    if (pl_ptr_kind == PL_GLOBAL) {
+        mem("load64", spare, ZR, sym_slot[s]);
+    } else if (pl_ptr_kind == PL_FAR) {
+        if (sym_reg[s] != 0) { mem("load64", spare, reg_of(sym_reg[s]), 0); } else {
+            mem("load64", spare, SP, sym_slot[s]);
+            mem("load64", spare, spare, 0);
+        }
+    } else if (sym_reg[s] != 0) {
+        move(spare, reg_of(sym_reg[s]));
+    } else {
+        mem("load64", spare, SP, sym_slot[s]);
+    }
+    strip(spare, spare);
+    ret spare;
+}
+
+// The work of a pointer's expression. Gives whether n is one.
+bool pointer_value(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..NODES x = last_kid(n);
+    bool goes_through = sort_of(first) == K_STAR or sort_of(first) == K_PTR;
+    bool address = sort_of(first) == K_AMP or sort_of(first) == K_ADR;
+    if (pointer_call(n) == 5) {
+        do_next(V_SCATTER, n, 0, 0, temp, 0);
+        ret true;
+    }
+    if (is_rule(n, R_UNARY) and goes_through) {
+        do_next(V_DEREF, n, 0, node_type[n], temp, 0);
+        do_next(V_VALUE, x, 0, node_type[x], temp, 0);
+        ret true;
+    }
+    if (pointer_call(n) == 1) { x = first_argument(n); }
+    if (is_rule(n, R_UNARY) and address or pointer_call(n) == 1) {
+        do_next(V_ADDRESS, x, 0, 0, temp, 0);
+        do_indexes(x, temp);
+        ret true;
+    }
+    if (is_alloc(n)) {
+        i64 in 0..NODES count = kid(n, 5);
+        do_next(V_ALLOC, n, 0, 0, temp, 0);
+        value_as(count, t_i64, temp);
+        ret true;
+    }
+    ret false;
+}
+
+// *x, with x in temp
+void code_deref(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    strip(SA, taken(temp, SA));
+    i64 in 0..16 r = into(temp, SA);
+    if (is_big(t)) { move(r, SA); } else { load(t, r, SA, 0); }
+    hold(temp, r);
+}
+
+// Registers that a collection could need to see are put away around a routine, as around a call.
+void put_away(i64 in 0..DEEP temp, bool back) {
+    if (not back) {
+        for (i64 i = 0; i < 5; i++) {
+            if (i < temp and temp_in[i] == 0) { mem("store64", i + 6, SP, 8 + i * 8); }
+        }
+        calls_out = true;
+        call_weight = more_used(call_weight);
+        keep_over_call(false);
+        ret;
+    }
+    keep_over_call(true);
+    for (i64 i = 0; i < 5; i++) {
+        if (i < temp and temp_in[i] == 0) { mem("load64", i + 6, SP, 8 + i * 8); }
+    }
+    forget_kept();
+}
+
+// alloc<T>(count, arena) at n, with the count in temp
+void code_alloc(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..TYPES e = ty_elem[node_type[n]];
+    if (counted_ptr(node_type[n])) { e = ty_elem[e]; }
+    i64 in 0..NODES arena = kid(n, 7);
+    bool collects = sym_gc[fn];
+    // What could hold a pointer is put away first, and r1 to r4 are written after.
+    if (collects) { put_away(temp, false); }
+    move(1, taken(temp, SA));
+    // 0 for halves of a byte
+    if (packed(e)) { li(2, 0); } else { li(2, bytes_of(e)); }
+    li(5, type_id(e));
+    if (sort_of(arena) == K_NAME) {
+        arena_address(3, node_sym[arena]);
+    } else {
+        li(3, 0);
+    }
+    if (collects) { li(4, 1); } else { li(4, 0); }
+    call_routine(N_BALLOC);
+    i64 in 0..16 r = into(temp, SA);
+    if (collects) {
+        mem("store64", 0, SP, 8 + temp * 8);
+        put_away(temp, true);
+        mem("load64", r, SP, 8 + temp * 8);
+    } else {
+        move(r, 0);
+    }
+    hold(temp, r);
+}
+
+void code_free(i64 in 0..DEEP temp) {
+    move(1, taken(temp, SA));
+    call_routine(N_BFREE);
+}
+
+// Whether the pointer in temp is not alive, as a bool in temp
+void dead_test(i64 in 0..DEEP temp) {
+    move(1, taken(temp, SA));
+    call_routine(N_DEAD);
+    i64 in 0..16 r = into(temp, SA);
+    move(r, 0);
+    hold(temp, r);
+}
+
+// *x = value
+void code_through(i64 in 0..NODES target, i64 in 0..NODES value) {
+    i64 in 0..NODES x = last_kid(target);
+    i64 in 0..TYPES t = ty_elem[node_type[x]];
+    todo = 0;
+    if (is_big(t) and not is_wide(t)) { do_next(V_VALUE, value, 0, t, 0, 0); } else { value_as(value, t, 0); }
+    work();
+    evaluate(x, node_type[x], 1);
+    strip(SA, taken(1, SA));
+    if (is_big(t)) {
+        move(1, SA);
+        move(2, taken(0, SB));
+        if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+        ret;
+    }
+    store(t, taken(0, SB), SA, 0, fit_put[value] == 1);
+}
+// Writes the routines that pointers need, if they are called. The collector is part of alloc.
+void pointer_routines() {
+    if (needs[N_DEAD]) {
+        say("N47:\n    li r0, 1\n    bnz r1, N47a\n    jr r15\nN47a:\n    slt r2, r1, r11\n    bnz r2, N47z\n    li r2, 48\n    shr r3, r1, r2\n    bnz r3, N47b\n    li r0, 0\n    jr r15\nN47b:\n    li r2, 16\n    shl r4, r1, r2\n    shr r4, r4, r2\n    li r2, 32\n    sub r4, r4, r2\n");
+        say_at("    li r2, ", blocks_at());
+        say("    ltu r0, r4, r2\n    bnz r0, N47d\n");
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r0, r0, 0\n    add r0, r0, r2\n    ltu r0, r4, r0\n    bnz r0, N47e\n    jmp N47d\nN47e:\n    sub r5, r4, r2\n    li r2, 31\n    and r0, r5, r2\n    bnz r0, N47d\n    li r2, 5\n    shr r5, r5, r2\n    li r2, 7\n    and r0, r5, r2\n    li r2, 3\n    shr r5, r5, r2\n");
+        say_at("    li r2, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r5, r5, r2\n    load8 r5, r5, 0\n    shr r5, r5, r0\n    li r2, 1\n    and r5, r5, r2\n    bnz r5, N47f\n    jmp N47d\nN47f:\n    load64 r4, r4, 0\n    li r2, 32767\n    and r4, r4, r2\n    eq r0, r4, r3\n    li r2, 1\n    xor r0, r0, r2\n    jr r15\nN47d:\n    li r0, 1\nN47z:\n    jr r15\n");
+    }
+    // Written here, and not with the routines below
+    if (needs[N_SCATTER] and alloc_at == 0) { say("N50:\n    li r0, 0\n    jr r15\n"); }
+    if (needs[N_SCATTER] and alloc_at != 0) {
+        // 1 less the largest free block over all that is free, which the room above the bump is part of
+        say_at("N50:\n    li r0, ", alloc_at);
+        say_at("    load64 r1, r0, 0\n    li r2, ", ALLOC_SIZE);
+        say_at("    sub r2, r2, r1\n    li r0, ", plus(alloc_at, A_LET_GO));
+        say("    load64 r3, r0, 0\n    add r3, r3, r2\n    mov r4, r2\n");
+        say_at("    li r5, ", plus(alloc_at, A_LISTS + 144));
+        say_at("    li r1, ", ALLOC_SIZE);
+        say("N50a:\n    load64 r0, r5, 0\n    bnz r0, N50b\n");
+        say_at("    li r0, ", plus(alloc_at, A_LISTS));
+        say("    eq r0, r5, r0\n    bnz r0, N50c\n    li r0, 8\n    sub r5, r5, r0\n    li r0, 1\n    shr r1, r1, r0\n    jmp N50a\n");
+        say("N50b:\n    ltu r0, r4, r1\n    bnz r0, N50d\n    jmp N50c\nN50d:\n    mov r4, r1\nN50c:\n    bnz r3, N50e\n    li r0, 0\n    jr r15\n");
+        say("N50e:\n    sub r4, r3, r4\n    itof r4, r4\n    itof r3, r3\n    fdiv r0, r4, r3\n    jr r15\n");
+    }
+    if (needs[N_PIN]) {
+        // A pointer to a global has nothing to pin.
+        say("N49:\n    li r3, 48\n    shr r3, r1, r3\n    bnz r3, N49a\n    jr r15\nN49a:\n    li r3, 16\n    shl r4, r1, r3\n    shr r4, r4, r3\n    load64 r5, r4, -32\n");
+        say_at("    li r3, ", B_PINNED);
+        say("    or r5, r5, r3\n    xor r5, r5, r3\n    bnz r2, N49b\n    jmp N49c\nN49b:\n    or r5, r5, r3\nN49c:\n    store64 r5, r4, -32\n    jr r15\n");
+    }
+    // With no alloc, every arena is empty.
+    if (needs[N_RESET] and alloc_at == 0) { say("N48:\n    jr r15\n"); }
+    if (needs[N_RESET] and alloc_at != 0) {
+        say_at("N48:\n    li r0, ", plus(alloc_at, A_SAVED));
+        say("    store64 r15, r0, 56\n    mov r12, r1\nN48a:\n    load64 r4, r12, 0\n    bnz r4, N48b\n");
+        say_at("    li r0, ", plus(alloc_at, A_SAVED));
+        say("    load64 r15, r0, 56\n    jr r15\nN48b:\n    jal r15, N46b\n    jmp N48a\n");
+    }
+    // End of what is written here
+    if (needs[N_BFREE] or needs[N_BALLOC] or needs[N_RESET]) {
+        say("N46:\n    li r2, 16\n    shl r4, r1, r2\n    shr r4, r4, r2\n    li r2, 32\n    sub r4, r4, r2\nN46b:\n    load64 r2, r4, 24\n    bnz r2, N46c\n    jmp N46d\nN46c:\n    load64 r3, r4, 16\n    store64 r3, r2, 0\n    bnz r3, N46e\n    jmp N46d\nN46e:\n    store64 r2, r3, 24\nN46d:\n    store64 r11, r4, 24\n    load64 r5, r4, 0\n    li r2, 32767\n    and r3, r5, r2\n    li r2, 1\n    add r3, r3, r2\n    li r2, 24\n    shr r5, r5, r2\n    shl r0, r5, r2\n");
+        say_at("    li r2, ", B_FREE);
+        say("    or r0, r0, r2\n    li r2, 32767\n    eq r1, r3, r2\n    bnz r1, N46r\n    or r0, r0, r3\n    store64 r0, r4, 0\n    li r3, 64\n");
+        say_at("    li r0, ", plus(alloc_at, A_LISTS));
+        say("N46f:\n    eq r2, r3, r5\n    bnz r2, N46g\n    add r3, r3, r3\n    li r2, 8\n    add r0, r0, r2\n    jmp N46f\nN46g:\n    load64 r2, r0, 0\n    store64 r2, r4, 16\n    store64 r4, r0, 0\n");
+        say_at("    li r2, ", plus(alloc_at, A_LET_GO));
+        say("    load64 r3, r2, 0\n    add r3, r3, r5\n    store64 r3, r2, 0\n    jr r15\nN46r:\n    store64 r0, r4, 0\n    jr r15\n");
+    }
+    if (needs[N_BALLOC]) {
+        say("N45:\n");
+        say_at("    li r0, ", plus(alloc_at, A_TYPEID));
+        say("    store64 r5, r0, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_AGAIN));
+        say("    store64 r11, r0, 0\n    slt r0, r1, r11\n    bnz r0, N45z\n    bnz r2, N45e1\n    li r0, 1\n    shr r5, r1, r0\n    and r0, r1, r0\n    add r5, r5, r0\n    jmp N45e2\nN45e1:\n    cmul r5, r1, r2\nN45e2:\n    li r0, 32\n    cadd r5, r5, r0\n    slt r0, r5, r11\n    bnz r0, N45z\n");
+        say_at("    li r0, ", ALLOC_SIZE);
+        say("    ltu r0, r0, r5\n    bnz r0, N45z\nN45k:\n    li r13, 64\n");
+        say_at("    li r12, ", plus(alloc_at, A_LISTS));
+        say("N45b:\n    ltu r0, r13, r5\n    bnz r0, N45c\n    jmp N45d\nN45c:\n    add r13, r13, r13\n    li r0, 8\n    add r12, r12, r0\n    jmp N45b\nN45d:\n    load64 r0, r12, 0\n    bnz r0, N45r\n");
+        say_at("    li r2, ", alloc_at);
+        say("    load64 r0, r2, 0\n    add r0, r0, r13\n");
+        say_at("    li r2, ", ALLOC_SIZE);
+        say("    ltu r2, r2, r0\n    bnz r2, N45f\n");
+        say_at("    li r2, ", alloc_at);
+        say("    store64 r0, r2, 0\n    sub r0, r0, r13\n");
+        say_at("    li r2, ", blocks_at());
+        say("    add r0, r0, r2\n    li r2, 24\n    shl r2, r13, r2\n");
+        say_at("    li r12, ", plus(alloc_at, A_BUMP_GEN));
+        say("    load64 r12, r12, 0\n    add r2, r2, r12\n    li r12, 1\n    add r2, r2, r12\n    store64 r2, r0, 0\n    store64 r1, r0, 8\n");
+        say_at("    li r2, ", blocks_at());
+        say("    sub r1, r0, r2\n    li r2, 5\n    shr r1, r1, r2\n    li r2, 7\n    and r12, r1, r2\n    li r2, 1\n    shl r12, r2, r12\n    li r2, 3\n    shr r1, r1, r2\n");
+        say_at("    li r2, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r1, r1, r2\n    load8 r2, r1, 0\n    or r2, r2, r12\n    store8 r2, r1, 0\n    jmp N45s\nN45r:\n    load64 r2, r0, 16\n    store64 r2, r12, 0\n    store64 r1, r0, 8\n");
+        say_at("    li r2, ", plus(alloc_at, A_LET_GO));
+        say("    load64 r12, r2, 0\n    sub r12, r12, r13\n    store64 r12, r2, 0\n    load64 r2, r0, 0\n    li r12, 32767\n    and r1, r2, r12\n    li r12, 24\n    shr r2, r2, r12\n    shl r2, r2, r12\n    or r2, r2, r1\n    store64 r2, r0, 0\n    li r1, 32\n    add r1, r0, r1\n    add r2, r0, r13\nN45w:\n    eq r12, r1, r2\n    bnz r12, N45s\n    store64 r11, r1, 0\n    li r12, 8\n    add r1, r1, r12\n    jmp N45w\nN45s:\n");
+        say_at("    li r2, ", plus(alloc_at, A_TYPEID));
+        say("    load64 r2, r2, 0\n    li r12, 26\n    shl r2, r2, r12\n    load64 r12, r0, 8\n    or r12, r12, r2\n    store64 r12, r0, 8\n    bnz r4, N45g\n    jmp N45h\nN45g:\n    load64 r2, r0, 0\n");
+        say_at("    li r12, ", B_GC);
+        say("    or r2, r2, r12\n    store64 r2, r0, 0\nN45h:\n    bnz r3, N45i\n    store64 r11, r0, 16\n    store64 r11, r0, 24\n    jmp N45j\nN45i:\n    load64 r2, r3, 0\n    store64 r2, r0, 16\n    store64 r3, r0, 24\n    store64 r0, r3, 0\n    bnz r2, N45l\n    jmp N45j\nN45l:\n    li r12, 16\n    add r12, r0, r12\n    store64 r12, r2, 24\nN45j:\n    load64 r2, r0, 0\n    li r12, 32767\n    and r2, r2, r12\n    li r12, 48\n    shl r2, r2, r12\n    li r12, 32\n    add r0, r0, r12\n    or r0, r0, r2\n    jr r15\nN45z:\n    li r0, 1\n    li r2, 63\n    shl r0, r0, r2\n    jr r15\nN45f:\n");
+        say_at("    li r0, ", plus(alloc_at, A_SAVED));
+        say("    store64 r1, r0, 0\n    store64 r3, r0, 8\n    store64 r4, r0, 16\n    store64 r5, r0, 24\n    li r0, 8\n    add r1, r12, r0\n    add r3, r13, r13\nN45sa:\n");
+        say_at("    li r0, ", ALLOC_SIZE);
+        say("    ltu r0, r0, r3\n    bnz r0, N45sn\n    load64 r0, r1, 0\n    bnz r0, N45sb\n    li r2, 8\n    add r1, r1, r2\n    add r3, r3, r3\n    jmp N45sa\nN45sb:\n    load64 r2, r0, 16\n    store64 r2, r1, 0\nN45sc:\n    eq r2, r3, r13\n    bnz r2, N45sd\n    li r2, 1\n    shr r3, r3, r2\n    li r2, 8\n    sub r1, r1, r2\n    add r2, r0, r3\n    li r4, 24\n    shl r4, r3, r4\n");
+        say_at("    li r5, ", B_FREE + 1);
+        say("    or r4, r4, r5\n    store64 r4, r2, 0\n    store64 r11, r2, 8\n    store64 r11, r2, 24\n    load64 r4, r1, 0\n    store64 r4, r2, 16\n    store64 r2, r1, 0\n");
+        say_at("    li r4, ", blocks_at());
+        say("    sub r4, r2, r4\n    li r5, 5\n    shr r4, r4, r5\n    li r5, 7\n    and r2, r4, r5\n    li r5, 3\n    shr r4, r4, r5\n");
+        say_at("    li r5, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r4, r4, r5\n    li r5, 1\n    shl r2, r5, r2\n    load8 r5, r4, 0\n    or r5, r5, r2\n    store8 r5, r4, 0\n    jmp N45sc\nN45sd:\n    load64 r2, r0, 0\n    li r4, 32767\n    and r2, r2, r4\n    li r4, 24\n    shl r4, r13, r4\n    or r2, r2, r4\n");
+        say_at("    li r4, ", B_FREE);
+        say("    or r2, r2, r4\n    store64 r2, r0, 0\n    load64 r2, r12, 0\n    store64 r2, r0, 16\n    store64 r0, r12, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_SAVED));
+        say("    load64 r1, r0, 0\n    load64 r3, r0, 8\n    load64 r4, r0, 16\n    load64 r5, r0, 24\n    jmp N45d\nN45sn:\n");
+        say_at("    li r0, ", plus(alloc_at, A_SAVED));
+        say("    load64 r1, r0, 0\n    load64 r3, r0, 8\n    load64 r4, r0, 16\n    load64 r5, r0, 24\nN45m:\n");
+        say_at("    li r0, ", plus(alloc_at, A_AGAIN));
+        say("    load64 r2, r0, 0\n    bnz r2, N45z\n    li r2, 1\n    store64 r2, r0, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_SAVED));
+        say("    store64 r15, r0, 48\n");
+        say_at("    li r0, ", plus(alloc_at, A_REGS));
+        say("    store64 r6, r0, 0\n    store64 r7, r0, 8\n    store64 r8, r0, 16\n    store64 r9, r0, 24\n    store64 r10, r0, 32\n    bnz r4, N45mg\n    jmp N45mc\nN45mg:\n");
+        say_at("    li r0, ", plus(alloc_at, A_COLLECTIONS));
+        say("    load64 r2, r0, 0\n    li r3, 1\n    add r2, r2, r3\n    store64 r2, r0, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_MARK_TOP));
+        say("    store64 r11, r0, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_OVERFLOW));
+        say("    store64 r11, r0, 0\n    li r6, 0\n");
+        say_at("    li r7, ", low_end());
+        say("    jal r10, N45x\n");
+        if (heap_used) {
+            say_at("    li r6, ", heap_at);
+            say("    load64 r7, r6, 0\n");
+            say_at("    li r0, ", HEAP_TABLE);
+            say("    add r7, r7, r0\n    add r7, r7, r6\n    jal r10, N45x\n");
+        }
+        say("\n");
+        // The first stack from r14 up; in a thread, whose stack is in a block of the nodes, all of the first stack.
+        if (threads_used() or futures_used()) { say_at("    li r6, ", plus(blocks_at(), ALLOC_SIZE)); say("    ltu r0, r14, r6\n    bnz r0, N45sk\n    mov r6, r14\nN45sk:\n"); } else { say("    mov r6, r14\n"); }
+        say_at("    li r7, ", memory_top);
+        say("    jal r10, N45x\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\nN45n:\n    ltu r0, r8, r9\n    bnz r0, N45o\n    jmp N45p\nN45o:\n    load64 r5, r8, 0\n    li r0, 24\n    shr r4, r5, r0\n    add r4, r4, r8\n");
+        say_at("    li r0, ", B_GC + B_FREE);
+        say("    and r0, r5, r0\n    bnz r0, N45q\n    li r0, 32\n    add r6, r8, r0\n    mov r7, r4\n    mov r8, r4\n    jal r10, N45x\n    jmp N45n\nN45q:\n    mov r8, r4\n    jmp N45n\nN45p:\n    jal r10, N45u\n");
+        say_at("    li r0, ", plus(alloc_at, A_OVERFLOW));
+        say("    load64 r2, r0, 0\n    bnz r2, N45v\n    jmp N45y\nN45v:\n    store64 r11, r0, 0\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\nN45aa:\n    ltu r0, r8, r9\n    bnz r0, N45ab\n    jmp N45p\nN45ab:\n    load64 r5, r8, 0\n    li r0, 24\n    shr r4, r5, r0\n    add r4, r4, r8\n");
+        say_at("    li r0, ", B_MARK + B_FREE);
+        say("    and r0, r5, r0\n");
+        say_at("    li r2, ", B_MARK);
+        say("    eq r0, r0, r2\n    bnz r0, N45ac\n    mov r8, r4\n    jmp N45aa\nN45ac:\n    li r0, 32\n    add r6, r8, r0\n    mov r7, r4\n    mov r8, r4\n    jal r10, N45x\n    jal r10, N45u\n    jmp N45aa\nN45y:\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\nN45ad:\n    ltu r0, r8, r9\n    bnz r0, N45ae\n    jmp N45af\nN45ae:\n    load64 r5, r8, 0\n    li r0, 24\n    shr r6, r5, r0\n    add r6, r6, r8\n");
+        say_at("    li r0, ", B_GC + B_FREE);
+        say("    and r0, r5, r0\n");
+        say_at("    li r2, ", B_GC);
+        say("    eq r0, r0, r2\n    bnz r0, N45ag\n    mov r8, r6\n    jmp N45ad\nN45ag:\n");
+        say_at("    li r0, ", B_MARK);
+        say("    and r2, r5, r0\n    bnz r2, N45ah\n    mov r4, r8\n    mov r8, r6\n    jal r15, N46b\n    jmp N45ad\nN45ah:\n    xor r5, r5, r0\n    store64 r5, r8, 0\n    mov r8, r6\n    jmp N45ad\nN45af:\n");
+        say("N45mc:\n    jal r10, N45co\n");
+        say_at("    li r0, ", plus(alloc_at, A_SAVED));
+        say("    load64 r1, r0, 0\n    load64 r3, r0, 8\n    load64 r4, r0, 16\n    load64 r5, r0, 24\n    load64 r15, r0, 48\n");
+        say_at("    li r0, ", plus(alloc_at, A_REGS));
+        say("    load64 r6, r0, 0\n    load64 r7, r0, 8\n    load64 r8, r0, 16\n    load64 r9, r0, 24\n    load64 r10, r0, 32\n    jmp N45k\n");
+        say("N45x:\n    ltu r0, r6, r7\n    bnz r0, N45xa\n    jr r10\nN45xa:\n    load64 r1, r6, 0\n    li r0, 8\n    add r6, r6, r0\n    slt r0, r1, r11\n    bnz r0, N45x\n    li r2, 48\n    shr r3, r1, r2\n    bnz r3, N45xb\n    jmp N45x\nN45xb:\n    li r2, 16\n    shl r4, r1, r2\n    shr r4, r4, r2\n    li r2, 32\n    sub r4, r4, r2\n");
+        say_at("    li r2, ", blocks_at());
+        say("    ltu r0, r4, r2\n    bnz r0, N45x\n");
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r0, r0, 0\n    add r0, r0, r2\n    ltu r0, r4, r0\n    bnz r0, N45xc\n    jmp N45x\nN45xc:\n    li r2, 31\n    and r0, r4, r2\n    bnz r0, N45x\n");
+        say_at("    li r2, ", blocks_at());
+        say("    sub r5, r4, r2\n    li r2, 5\n    shr r5, r5, r2\n    li r2, 7\n    and r0, r5, r2\n    li r2, 3\n    shr r5, r5, r2\n");
+        say_at("    li r2, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r5, r5, r2\n    load8 r5, r5, 0\n    shr r5, r5, r0\n    li r2, 1\n    and r5, r5, r2\n    bnz r5, N45xd\n    jmp N45x\nN45xd:\n    load64 r5, r4, 0\n    li r2, 32767\n    and r0, r5, r2\n    eq r0, r0, r3\n    bnz r0, N45xe\n    jmp N45x\nN45xe:\n");
+        say_at("    li r2, ", B_GC + B_FREE + B_MARK);
+        say("    and r0, r5, r2\n");
+        say_at("    li r2, ", B_GC);
+        say("    eq r0, r0, r2\n    bnz r0, N45xf\n    jmp N45x\nN45xf:\n");
+        say_at("    li r2, ", B_MARK);
+        say("    or r5, r5, r2\n    store64 r5, r4, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_MARK_TOP));
+        say("    load64 r2, r0, 0\n");
+        say_at("    li r3, ", MARK_ROOM);
+        say("    eq r3, r2, r3\n    bnz r3, N45xg\n    li r3, 3\n    shl r3, r2, r3\n");
+        say_at("    li r5, ", marks_at());
+        say("    add r3, r3, r5\n    store64 r4, r3, 0\n    li r3, 1\n    add r2, r2, r3\n    store64 r2, r0, 0\n    jmp N45x\nN45xg:\n");
+        say_at("    li r0, ", plus(alloc_at, A_OVERFLOW));
+        say("    li r2, 1\n    store64 r2, r0, 0\n    jmp N45x\n");
+        say("N45u:\n");
+        say_at("    li r0, ", plus(alloc_at, A_SAVED));
+        say("    store64 r10, r0, 32\n    store64 r8, r0, 40\nN45ua:\n");
+        say_at("    li r0, ", plus(alloc_at, A_MARK_TOP));
+        say("    load64 r2, r0, 0\n    bnz r2, N45ub\n");
+        say_at("    li r0, ", plus(alloc_at, A_SAVED));
+        say("    load64 r10, r0, 32\n    load64 r8, r0, 40\n    jr r10\nN45ub:\n    li r3, 1\n    sub r2, r2, r3\n    store64 r2, r0, 0\n    li r3, 3\n    shl r2, r2, r3\n");
+        say_at("    li r3, ", marks_at());
+        say("    add r2, r2, r3\n    load64 r8, r2, 0\n    load64 r7, r8, 0\n    li r0, 24\n    shr r7, r7, r0\n    add r7, r7, r8\n    li r0, 32\n    add r6, r8, r0\n    jal r10, N45x\n    jmp N45ua\n");
+        say("N45co:\n");
+        say_at("    li r0, ", plus(alloc_at, A_LISTS));
+        say_at("    li r2, ", plus(alloc_at, A_LET_GO));
+        say("N45c0:\n    eq r3, r0, r2\n    bnz r3, N45c1\n    store64 r11, r0, 0\n    li r3, 8\n    add r0, r0, r3\n    jmp N45c0\nN45c1:\n    store64 r11, r2, 0\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\nN45c2:\n    ltu r0, r8, r9\n    bnz r0, N45c3\n    jr r10\nN45c3:\n    load64 r5, r8, 0\n    li r0, 24\n    shr r4, r5, r0\n    li r2, 32767\n    and r7, r5, r2\n");
+        say_at("    li r0, ", B_FREE);
+        say("    and r0, r5, r0\n    bnz r0, N45c4\nN45c5:\n    add r8, r8, r4\n    jmp N45c2\nN45c4:\n    bnz r7, N45c6\n    jmp N45c5\nN45c6:\n    mov r6, r8\n    add r8, r8, r4\nN45c7:\n    ltu r0, r8, r9\n    bnz r0, N45c8\n    jmp N45c9\nN45c8:\n    load64 r5, r8, 0\n");
+        say_at("    li r0, ", B_FREE);
+        say("    and r0, r5, r0\n    bnz r0, N45ca\n    jmp N45c9\nN45ca:\n    li r2, 32767\n    and r3, r5, r2\n    bnz r3, N45cb\n    jmp N45c9\nN45cb:\n    ltu r0, r7, r3\n    bnz r0, N45cq\n    jmp N45cr\nN45cq:\n    mov r7, r3\nN45cr:\n");
+        say_at("    li r2, ", blocks_at());
+        say("    sub r3, r8, r2\n    li r2, 5\n    shr r3, r3, r2\n    li r2, 7\n    and r0, r3, r2\n    li r2, 3\n    shr r3, r3, r2\n");
+        say_at("    li r2, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r3, r3, r2\n    li r2, 1\n    shl r0, r2, r0\n    li r2, -1\n    xor r0, r0, r2\n    load8 r2, r3, 0\n    and r2, r2, r0\n    store8 r2, r3, 0\n    li r0, 24\n    shr r4, r5, r0\n    add r8, r8, r4\n    jmp N45c7\nN45c9:\n    eq r0, r8, r9\n    bnz r0, N45cd\n    jmp N45ce\nN45cd:\n    li r2, 32766\n    ltu r0, r7, r2\n    bnz r0, N45cf\n    jmp N45ce\nN45cf:\n");
+        say_at("    li r2, ", blocks_at());
+        say("    sub r3, r6, r2\n");
+        say_at("    li r2, ", alloc_at);
+        say("    store64 r3, r2, 0\n    li r2, 5\n    shr r3, r3, r2\n    li r2, 7\n    and r0, r3, r2\n    li r2, 3\n    shr r3, r3, r2\n");
+        say_at("    li r2, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r3, r3, r2\n    li r2, 1\n    shl r0, r2, r0\n    li r2, -1\n    xor r0, r0, r2\n    load8 r2, r3, 0\n    and r2, r2, r0\n    store8 r2, r3, 0\n");
+        say_at("    li r2, ", plus(alloc_at, A_BUMP_GEN));
+        say("    load64 r3, r2, 0\n    ltu r0, r3, r7\n    bnz r0, N45cg\n    jr r10\nN45cg:\n    store64 r7, r2, 0\n    jr r10\nN45ce:\n    li r2, 1\n    add r7, r7, r2\n    li r2, 32767\n    ltu r12, r7, r2\nN45ch:\n    ltu r0, r6, r8\n    bnz r0, N45ci\n    jmp N45c2\nN45ci:\n    sub r3, r8, r6\n    li r4, 64\n");
+        say_at("    li r5, ", plus(alloc_at, A_LISTS));
+        say("N45cj:\n    add r2, r4, r4\n    ltu r0, r3, r2\n    bnz r0, N45ck\n    mov r4, r2\n    li r2, 8\n    add r5, r5, r2\n    jmp N45cj\nN45ck:\n    li r2, 24\n    shl r3, r4, r2\n");
+        say_at("    li r2, ", B_FREE);
+        say("    or r3, r3, r2\n    bnz r12, N45cl\n    jmp N45cm\nN45cl:\n    or r3, r3, r7\nN45cm:\n    store64 r3, r6, 0\n    store64 r11, r6, 8\n    store64 r11, r6, 16\n    store64 r11, r6, 24\n");
+        say_at("    li r2, ", blocks_at());
+        say("    sub r3, r6, r2\n    li r2, 5\n    shr r3, r3, r2\n    li r2, 7\n    and r0, r3, r2\n    li r2, 3\n    shr r3, r3, r2\n");
+        say_at("    li r2, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r3, r3, r2\n    li r2, 1\n    shl r0, r2, r0\n    load8 r2, r3, 0\n    or r2, r2, r0\n    store8 r2, r3, 0\n    bnz r12, N45cn\n    jmp N45cp\nN45cn:\n    load64 r2, r5, 0\n    store64 r2, r6, 16\n    store64 r6, r5, 0\n");
+        say_at("    li r2, ", plus(alloc_at, A_LET_GO));
+        say("    load64 r3, r2, 0\n    add r3, r3, r4\n    store64 r3, r2, 0\nN45cp:\n    add r6, r6, r4\n    jmp N45ch\n");
+    }
+    if (needs[N_DEFRAG] and alloc_at == 0) { say("N51:\n    jr r15\n"); }
+    if (needs[N_DEFRAG] and alloc_at != 0) {
+        say("N51:\n");
+        say_at("    li r0, ", plus(alloc_at, A_DRA));
+        say("    store64 r15, r0, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_DARENA));
+        say("    store64 r1, r0, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_REGS));
+        say("    store64 r6, r0, 0\n    store64 r7, r0, 8\n    store64 r8, r0, 16\n    store64 r9, r0, 24\n    store64 r10, r0, 32\n");
+        say_at("    li r0, ", plus(alloc_at, A_BUMP_GEN));
+        say("    load64 r7, r0, 0\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\nN51a:\n    ltu r0, r8, r9\n    bnz r0, N51b\n    jmp N51c\nN51b:\n    load64 r5, r8, 0\n    li r2, 32767\n    and r3, r5, r2\n    ltu r0, r7, r3\n    bnz r0, N51d\n    jmp N51e\nN51d:\n    mov r7, r3\nN51e:\n    li r0, 24\n    shr r4, r5, r0\n    add r8, r8, r4\n    jmp N51a\nN51c:\n    li r2, 1\n    add r7, r7, r2\n    li r2, 32765\n    ltu r0, r2, r7\n    bnz r0, N51z\n");
+        say_at("    li r0, ", plus(alloc_at, A_DGEN));
+        say("    store64 r7, r0, 0\n");
+        say_at("    li r0, ", plus(alloc_at, A_DARENA));
+        say("    load64 r1, r0, 0\n    bnz r1, N51f\n    jmp N51g\nN51f:\n    load64 r4, r1, 0\nN51h:\n    bnz r4, N51i\n    jmp N51g\nN51i:\n    load64 r5, r4, 0\n");
+        say_at("    li r2, ", B_MOVE);
+        say("    or r5, r5, r2\n    store64 r5, r4, 0\n    load64 r4, r4, 16\n    jmp N51h\nN51g:\n    li r6, 0\n");
+        say_at("    li r7, ", low_end());
+        say("    jal r10, N51x\n");
+        if (heap_used) {
+            say_at("    li r6, ", heap_at);
+            say("    load64 r7, r6, 0\n");
+            say_at("    li r0, ", HEAP_TABLE);
+            say("    add r7, r7, r0\n    add r7, r7, r6\n    jal r10, N51x\n");
+        }
+        say("\n");
+        if (threads_used() or futures_used()) { say_at("    li r6, ", plus(blocks_at(), ALLOC_SIZE)); say("    ltu r0, r14, r6\n    bnz r0, N51sk\n    mov r6, r14\nN51sk:\n"); } else { say("    mov r6, r14\n"); }
+        say_at("    li r7, ", memory_top);
+        say("    jal r10, N51x\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\nN51j:\n    ltu r0, r8, r9\n    bnz r0, N51k\n    jmp N51l\nN51k:\n    load64 r5, r8, 0\n    li r0, 24\n    shr r4, r5, r0\n    add r4, r4, r8\n");
+        say_at("    li r0, ", B_FREE);
+        say("    and r0, r5, r0\n    bnz r0, N51ma\n    load64 r0, r8, 8\n    li r2, 26\n    shr r0, r0, r2\n    li r2, 65535\n    and r0, r0, r2\n    li r2, 1\n    eq r0, r0, r2\n    bnz r0, N51n\nN51ma:\n    mov r8, r4\n    jmp N51j\nN51n:\n    li r0, 32\n    add r6, r8, r0\n    mov r7, r4\n    mov r8, r4\n    jal r10, N51x\n    jmp N51j\nN51l:\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\n    mov r6, r8\nN51o:\n    ltu r0, r8, r9\n    bnz r0, N51p\n    jmp N51q\nN51p:\n    load64 r5, r8, 0\n    li r0, 24\n    shr r4, r5, r0\n");
+        say_at("    li r0, ", B_FREE);
+        say("    and r0, r5, r0\n    bnz r0, N51r\n");
+        say_at("    li r0, ", plus(alloc_at, A_DARENA));
+        say("    load64 r0, r0, 0\n    bnz r0, N51s\n    jmp N51t0\nN51s:\n");
+        say_at("    li r0, ", B_MOVE);
+        say("    and r0, r5, r0\n    bnz r0, N51t0\n    jmp N51u0\nN51t0:\n");
+        say_at("    li r0, ", B_PINNED + B_MARK);
+        say("    and r0, r5, r0\n    bnz r0, N51u0\n    mov r3, r6\n    add r6, r6, r4\n    jmp N51v\nN51u0:\n    mov r3, r8\n    add r6, r8, r4\nN51v:\n");
+        say_at("    li r0, ", blocks_at());
+        say("    sub r3, r3, r0\n    li r0, 5\n    shr r3, r3, r0\n    li r0, 1\n    add r3, r3, r0\n    li r0, 42\n    shl r3, r3, r0\n    load64 r2, r8, 8\n    li r0, 22\n    shl r2, r2, r0\n    shr r2, r2, r0\n    or r2, r2, r3\n    store64 r2, r8, 8\n    add r8, r8, r4\n    jmp N51o\nN51r:\n    li r0, 32767\n    and r0, r5, r0\n    bnz r0, N51w\n    add r6, r8, r4\nN51w:\n    add r8, r8, r4\n    jmp N51o\nN51q:\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\nN51aa:\n    ltu r0, r8, r9\n    bnz r0, N51ab\n    jmp N51ac\nN51ab:\n    load64 r5, r8, 0\n");
+        say_at("    li r0, ", B_FREE);
+        say("    and r0, r5, r0\n    bnz r0, N51ad\n    load64 r2, r8, 24\n    bnz r2, N51ae\n    jmp N51af\nN51ae:\n    load64 r3, r8, 16\n    bnz r3, N51ag\n    jmp N51ah\nN51ag:\n    load64 r0, r3, 8\n    li r1, 42\n    shr r0, r0, r1\n    li r1, 1\n    sub r0, r0, r1\n    li r1, 5\n    shl r0, r0, r1\n");
+        say_at("    li r1, ", blocks_at());
+        say("    add r0, r0, r1\n    store64 r0, r8, 16\nN51ah:\n");
+        say_at("    li r1, ", blocks_at());
+        say("    ltu r0, r2, r1\n    bnz r0, N51ai\n    ltu r0, r2, r9\n    bnz r0, N51aj\n    jmp N51ai\nN51aj:\n    li r1, 16\n    sub r3, r2, r1\n    load64 r0, r3, 8\n    li r1, 42\n    shr r0, r0, r1\n    li r1, 1\n    sub r0, r0, r1\n    li r1, 5\n    shl r0, r0, r1\n");
+        say_at("    li r1, ", blocks_at());
+        say("    add r0, r0, r1\n    li r1, 16\n    add r0, r0, r1\n    store64 r0, r8, 24\n    jmp N51af\nN51ai:\n    load64 r0, r8, 8\n    li r1, 42\n    shr r0, r0, r1\n    li r1, 1\n    sub r0, r0, r1\n    li r1, 5\n    shl r0, r0, r1\n");
+        say_at("    li r1, ", blocks_at());
+        say("    add r0, r0, r1\n    store64 r0, r2, 0\nN51af:\n    jal r10, N51m\nN51ad:\n    load64 r5, r8, 0\n    li r0, 24\n    shr r4, r5, r0\n    add r8, r8, r4\n    jmp N51aa\nN51ac:\n");
+        say_at("    li r8, ", blocks_at());
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r9, r0, 0\n    add r9, r9, r8\n    mov r6, r8\nN51ba:\n    ltu r0, r8, r9\n    bnz r0, N51bb\n    jmp N51bc\nN51bb:\n    load64 r5, r8, 0\n    li r0, 24\n    shr r4, r5, r0\n");
+        say_at("    li r0, ", B_FREE);
+        say("    and r0, r5, r0\n    bnz r0, N51bd\n    load64 r3, r8, 8\n    li r0, 42\n    shr r3, r3, r0\n    li r0, 1\n    sub r3, r3, r0\n    li r0, 5\n    shl r3, r3, r0\n");
+        say_at("    li r0, ", blocks_at());
+        say("    add r3, r3, r0\n    eq r0, r3, r8\n    bnz r0, N51be\n");
+        say_at("    li r0, ", plus(alloc_at, A_DGEN));
+        say("    load64 r0, r0, 0\n    li r2, -1\n");
+        say_at("    li r1, ", 32767 + B_MARK + B_MOVE);
+        say("    xor r2, r2, r1\n    and r5, r5, r2\n    or r5, r5, r0\n    li r7, 0\nN51bf:\n    eq r0, r7, r4\n    bnz r0, N51bg\n    add r1, r8, r7\n    load64 r2, r1, 0\n    add r1, r3, r7\n    store64 r2, r1, 0\n    li r0, 8\n    add r7, r7, r0\n    jmp N51bf\nN51bg:\n    store64 r5, r3, 0\n    load64 r2, r3, 8\n    li r0, 22\n    shl r2, r2, r0\n    shr r2, r2, r0\n    store64 r2, r3, 8\n    add r6, r3, r4\n");
+        say_at("    li r0, ", blocks_at());
+        say("    sub r0, r8, r0\n    li r1, 5\n    shr r0, r0, r1\n    li r1, 7\n    and r2, r0, r1\n    li r1, 3\n    shr r0, r0, r1\n");
+        say_at("    li r1, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r0, r0, r1\n    li r1, 1\n    shl r2, r1, r2\n    load8 r1, r0, 0\n    or r1, r1, r2\n    xor r1, r1, r2\n    store8 r1, r0, 0\n");
+        say_at("    li r0, ", blocks_at());
+        say("    sub r0, r3, r0\n    li r1, 5\n    shr r0, r0, r1\n    li r1, 7\n    and r2, r0, r1\n    li r1, 3\n    shr r0, r0, r1\n");
+        say_at("    li r1, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r0, r0, r1\n    li r1, 1\n    shl r2, r1, r2\n    load8 r1, r0, 0\n    or r1, r1, r2\n    store8 r1, r0, 0\n    add r8, r8, r4\n    jmp N51ba\nN51be:\n    ltu r0, r6, r8\n    bnz r0, N51bh\n    jmp N51bi\nN51bh:\n    sub r1, r8, r6\n    li r0, 24\n    shl r1, r1, r0\n");
+        say_at("    li r0, ", B_FREE);
+        say("    or r1, r1, r0\n");
+        say_at("    li r0, ", plus(alloc_at, A_DGEN));
+        say("    load64 r0, r0, 0\n    li r2, 1\n    sub r0, r0, r2\n    or r1, r1, r0\n    store64 r1, r6, 0\n    store64 r11, r6, 8\n    store64 r11, r6, 16\n    store64 r11, r6, 24\n");
+        say_at("    li r0, ", blocks_at());
+        say("    sub r0, r6, r0\n    li r1, 5\n    shr r0, r0, r1\n    li r1, 7\n    and r2, r0, r1\n    li r1, 3\n    shr r0, r0, r1\n");
+        say_at("    li r1, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r0, r0, r1\n    li r1, 1\n    shl r2, r1, r2\n    load8 r1, r0, 0\n    or r1, r1, r2\n    store8 r1, r0, 0\nN51bi:\n    li r2, -1\n");
+        say_at("    li r1, ", B_MARK + B_MOVE);
+        say("    xor r2, r2, r1\n    and r5, r5, r2\n    store64 r5, r8, 0\n    load64 r2, r8, 8\n    li r0, 22\n    shl r2, r2, r0\n    shr r2, r2, r0\n    store64 r2, r8, 8\n    add r6, r8, r4\n    add r8, r8, r4\n    jmp N51ba\nN51bd:\n    li r0, 32767\n    and r0, r5, r0\n    bnz r0, N51bj\n    ltu r0, r6, r8\n    bnz r0, N51bk\n    jmp N51bl\nN51bk:\n    sub r1, r8, r6\n    li r0, 24\n    shl r1, r1, r0\n");
+        say_at("    li r0, ", B_FREE);
+        say("    or r1, r1, r0\n");
+        say_at("    li r0, ", plus(alloc_at, A_DGEN));
+        say("    load64 r0, r0, 0\n    li r2, 1\n    sub r0, r0, r2\n    or r1, r1, r0\n    store64 r1, r6, 0\n    store64 r11, r6, 8\n    store64 r11, r6, 16\n    store64 r11, r6, 24\n");
+        say_at("    li r0, ", blocks_at());
+        say("    sub r0, r6, r0\n    li r1, 5\n    shr r0, r0, r1\n    li r1, 7\n    and r2, r0, r1\n    li r1, 3\n    shr r0, r0, r1\n");
+        say_at("    li r1, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r0, r0, r1\n    li r1, 1\n    shl r2, r1, r2\n    load8 r1, r0, 0\n    or r1, r1, r2\n    store8 r1, r0, 0\nN51bl:\n    add r6, r8, r4\n    add r8, r8, r4\n    jmp N51ba\nN51bj:\n");
+        say_at("    li r0, ", blocks_at());
+        say("    sub r0, r8, r0\n    li r1, 5\n    shr r0, r0, r1\n    li r1, 7\n    and r2, r0, r1\n    li r1, 3\n    shr r0, r0, r1\n");
+        say_at("    li r1, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r0, r0, r1\n    li r1, 1\n    shl r2, r1, r2\n    load8 r1, r0, 0\n    or r1, r1, r2\n    xor r1, r1, r2\n    store8 r1, r0, 0\n    add r8, r8, r4\n    jmp N51ba\nN51bc:\n    ltu r0, r6, r9\n    bnz r0, N51bm\n    jmp N51bn\nN51bm:\n    sub r1, r9, r6\n    li r0, 24\n    shl r1, r1, r0\n");
+        say_at("    li r0, ", B_FREE);
+        say("    or r1, r1, r0\n");
+        say_at("    li r0, ", plus(alloc_at, A_DGEN));
+        say("    load64 r0, r0, 0\n    li r2, 1\n    sub r0, r0, r2\n    or r1, r1, r0\n    store64 r1, r6, 0\n    store64 r11, r6, 8\n    store64 r11, r6, 16\n    store64 r11, r6, 24\n");
+        say_at("    li r0, ", blocks_at());
+        say("    sub r0, r6, r0\n    li r1, 5\n    shr r0, r0, r1\n    li r1, 7\n    and r2, r0, r1\n    li r1, 3\n    shr r0, r0, r1\n");
+        say_at("    li r1, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r0, r0, r1\n    li r1, 1\n    shl r2, r1, r2\n    load8 r1, r0, 0\n    or r1, r1, r2\n    store8 r1, r0, 0\nN51bn:\n    jal r10, N45co\nN51z:\n");
+        say_at("    li r0, ", plus(alloc_at, A_REGS));
+        say("    load64 r6, r0, 0\n    load64 r7, r0, 8\n    load64 r8, r0, 16\n    load64 r9, r0, 24\n    load64 r10, r0, 32\n");
+        say_at("    li r0, ", plus(alloc_at, A_DRA));
+        say("    load64 r15, r0, 0\n    jr r15\nN51x:\n    ltu r0, r6, r7\n    bnz r0, N51xa\n    jr r10\nN51xa:\n    load64 r1, r6, 0\n    li r0, 8\n    add r6, r6, r0\n    slt r0, r1, r11\n    bnz r0, N51x\n    li r2, 48\n    shr r3, r1, r2\n    bnz r3, N51xb\n    jmp N51x\nN51xb:\n    li r2, 16\n    shl r4, r1, r2\n    shr r4, r4, r2\n    li r2, 32\n    sub r4, r4, r2\n");
+        say_at("    li r2, ", blocks_at());
+        say("    ltu r0, r4, r2\n    bnz r0, N51x\n");
+        say_at("    li r0, ", alloc_at);
+        say("    load64 r0, r0, 0\n    add r0, r0, r2\n    ltu r0, r4, r0\n    bnz r0, N51xc\n    jmp N51x\nN51xc:\n    li r2, 31\n    and r0, r4, r2\n    bnz r0, N51x\n");
+        say_at("    li r2, ", blocks_at());
+        say("    sub r5, r4, r2\n    li r2, 5\n    shr r5, r5, r2\n    li r2, 7\n    and r0, r5, r2\n    li r2, 3\n    shr r5, r5, r2\n");
+        say_at("    li r2, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r5, r5, r2\n    load8 r5, r5, 0\n    shr r5, r5, r0\n    li r2, 1\n    and r5, r5, r2\n    bnz r5, N51xd\n    jmp N51x\nN51xd:\n    load64 r5, r4, 0\n    li r2, 32767\n    and r0, r5, r2\n    eq r0, r0, r3\n    bnz r0, N51xe\n    jmp N51x\nN51xe:\n");
+        say_at("    li r2, ", B_FREE);
+        say("    and r0, r5, r2\n    bnz r0, N51x\n");
+        say_at("    li r2, ", B_MARK);
+        say("    or r5, r5, r2\n    store64 r5, r4, 0\n    jmp N51x\nN51u:\n    load64 r1, r6, 0\n    slt r0, r1, r11\n    bnz r0, N51ua\n    li r2, 48\n    shr r3, r1, r2\n    bnz r3, N51ub\nN51ua:\n    jr r7\nN51ub:\n    li r2, 16\n    shl r13, r1, r2\n    shr r13, r13, r2\n    li r2, 32\n    sub r13, r13, r2\n");
+        say_at("    li r2, ", blocks_at());
+        say("    ltu r0, r13, r2\n    bnz r0, N51ua\n    ltu r0, r13, r9\n    bnz r0, N51uc\n    jr r7\nN51uc:\n    sub r0, r13, r2\n    li r12, 31\n    and r12, r0, r12\n    bnz r12, N51ua\n    li r12, 5\n    shr r0, r0, r12\n    li r12, 7\n    and r2, r0, r12\n    li r12, 3\n    shr r0, r0, r12\n");
+        say_at("    li r12, ", plus(alloc_at, ALLOC_TABLE));
+        say("    add r0, r0, r12\n    load8 r0, r0, 0\n    shr r0, r0, r2\n    li r12, 1\n    and r0, r0, r12\n    bnz r0, N51ud\n    jr r7\nN51ud:\n    load64 r0, r13, 0\n");
+        say_at("    li r12, ", B_FREE);
+        say("    and r2, r0, r12\n    bnz r2, N51ua\n    li r12, 32767\n    and r0, r0, r12\n    eq r0, r0, r3\n    bnz r0, N51ue\n    jr r7\nN51ue:\n    load64 r0, r13, 8\n    li r12, 42\n    shr r0, r0, r12\n    li r12, 1\n    sub r0, r0, r12\n    li r12, 5\n    shl r0, r0, r12\n");
+        say_at("    li r12, ", blocks_at());
+        say("    add r0, r0, r12\n    eq r2, r0, r13\n    bnz r2, N51ua\n    li r12, 16\n    shl r2, r1, r12\n    shr r2, r2, r12\n    sub r2, r2, r13\n    add r2, r2, r0\n");
+        say_at("    li r12, ", plus(alloc_at, A_DGEN));
+        say("    load64 r12, r12, 0\n    li r13, 48\n    shl r12, r12, r13\n    or r2, r2, r12\n    store64 r2, r6, 0\n    jr r7\n");
+        defrag_maps();
+    }
+}
+
+// Where the mark stack and the blocks are, after the state and the bits.
+i64 in 0..MEM marks_at() { ret plus(alloc_at, plus(ALLOC_TABLE, ALLOC_STARTS)); }
+i64 in 0..MEM blocks_at() { ret plus(marks_at(), MARK_ROOM * 8); }
+
+// Where the memory below the blocks that the collector starts from ends: the data, the globals, and then the nodes of lists, scanned up to what they use.
+i64 in 0..MEM low_end() {
+    if (heap_used) { ret heap_at; }
+    ret alloc_at;
+}
+
+// Whether the program has alloc anywhere.
+bool allocs_used() { ret first_alloc() != 0; }
+
+i64 in 0..NODES first_alloc() {
+    for (i64 n = 1; n < NODES; n++) {
+        if (n > nodes) { ret 0; }
+        if (is_alloc(n)) { ret n; }
+    }
+    ret 0;
+}
+
+// What a comparison with p.len says of the length of p's block.
+void learn_length(i64 in 0..SYMS s, i64 in 0..KINDS o, i64 in 0..NODES other) {
+    i64 in LOW..HIGH from = fact_from[s];
+    i64 in LOW..HIGH to = fact_to[s];
+    i64 in LOW..HIGH f = part_from[other];
+    i64 in LOW..HIGH t = part_to[other];
+    if (o == K_LESS and not no_high(t) and t > LOW and t - 1 < to) { to = t - 1; }
+    if (o == K_AT_MOST and t < to) { to = t; }
+    if (o == K_MORE and not no_low(f) and f < HIGH - 1 and f + 1 > from) { from = f + 1; }
+    if ((o == K_AT_LEAST or o == K_SAME) and f > from and not no_low(f)) { from = f; }
+    if (o == K_SAME and t < to) { to = t; }
+    if (from > to) {
+        clash_seen = true;
+        ret;
+    }
+    set_fact(s, fact_known[s], from, to, fact_below[s], fact_has[s]);
+}
+
+// A T[] * that goes to a T * is its first element, so its block has to have one.
+void first_of_block(i64 in 0..NODES n, i64 in 0..TYPES dest) {
+    if (not counted_ptr(node_type[n]) or counted_ptr(dest)) { ret; }
+    if (part_from[n] >= 1) { ret; }
+    if (wrong(n)) {
+        say("this goes to ");
+        say_type(dest);
+        say(", and could have no elements. Test it first, like if (p.len > 0)\n");
+    }
+}
+
+// *p = v: what p points at is written, and p has to be a variable that holds one T.
+i64 in 0..TYPES check_through(i64 in 0..NODES n) {
+    i64 in 0..NODES x = last_kid(n);
+    if (sort_of(x) != K_NAME) {
+        not_yet(n, "writing through a pointer that is not in a variable");
+        ret 0;
+    }
+    i64 in 0..TYPES p = type_expression(x);
+    if (failed) { ret 0; }
+    send(x, p);
+    if (not is_ptr(p)) {
+        if (wrong(x)) {
+            say("only a pointer can be written through, and this is ");
+            say_type(p);
+            put('\n');
+        }
+        ret 0;
+    }
+    if (counted_ptr(p)) {
+        complain(n, "this points at a block of elements: write one of them, like p[i] = v");
+        ret 0;
+    }
+    ret ty_elem[p];
+}
+
+// a.reset(), made reset(a) before it is checked: frees every block alloc made in arena a.
+bool is_reset(i64 in 0..NODES n) {
+    if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret false; }
+    i64 in 0..NODES f = node_child[n];
+    if (sort_of(f) != K_NAME or not tok_method[node_tok[f]]) { ret false; }
+    i64 in 0..NAMES name = name_at_node(f);
+    ret name == name_of("reset", 0, 5) and ty_form[node_type[first_argument(n)]] == F_ARENA;
+}
+
+void type_reset(i64 in 0..NODES n) {
+    i64 in 0..NODES x = first_argument(n);
+    if (next_argument(x) != 0) {
+        complain(n, "reset takes nothing");
+        ret;
+    }
+    if (sort_of(x) != K_NAME) {
+        not_yet(x, "an arena that is not a variable");
+        ret;
+    }
+    if (fn != 0 and sym_gc[fn]) {
+        complain(n, "memory is collected in a gc function, and not freed: reset is for ngc");
+        ret;
+    }
+    node_type[n] = t_void;
+}
+
+// An arena is a global, a variable of a block or a lent parameter: its first block points back at its place, which a copy would not be.
+bool global_arena(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (ty_form[t] != F_ARENA) { ret true; }
+    not_yet(n, "an arena in a struct, or given back");
+    ret false;
+}
+
+// The first node from from up to to that has a pointer or an arena, or makes or frees one. 0 if none does.
+i64 in 0..NODES uses_pointer(i64 in 0..NODES from, i64 in 0..NODES to) {
+    for (i64 k = from; k < NODES; k++) {
+        if (k >= to) { ret 0; }
+        i64 in 0..TYPES t = node_type[k];
+        if (is_ptr(t) or ty_form[t] == F_ARENA or is_alloc(k) or is_free(k) or is_reset(k)) { ret k; }
+        i64 in 0..SYMS v = node_sym[k];
+        if (sort_of(k) == K_NAME and v != 0 and (is_ptr(sym_type[v]) or ty_form[sym_type[v]] == F_ARENA)) { ret k; }
+    }
+    ret 0;
+}
+
+// Whether place n is written through a pointer: *p, or p.x and p[i] with p a pointer.
+bool through_pointer(i64 in 0..NODES n) {
+    if (is_rule(n, R_TARGET)) { ret true; }
+    if (not is_rule(n, R_POSTFIX) and not is_rule(n, R_PLACE)) { ret false; }
+    i64 in 0..NODES x = node_child[n];
+    ret sort_of(x) == K_NAME and node_sym[x] != 0 and is_ptr(sym_type[node_sym[x]]);
+}
+
+// After the value: the pointer that place n is written through has to be alive.
+void prove_through(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (not is_rule(n, R_TARGET)) {
+        prove(n, t);
+        ret;
+    }
+    i64 in 0..NODES x = last_kid(n);
+    i64 in 0..SYMS s = node_sym[x];
+    if (s != 0 and not fact_known[s]) { could_be_undefined(x, "is written through"); }
+}
+
+// p == q and p != q: whether two pointers point at the same place. Both have to be alive, as a dead one is Undefined. Their addresses are not
+// visible, so there is no <.
+void type_pointer_comparison(i64 in 0..NODES n, i64 in 0..NODES o, i64 in 0..NODES a, i64 in 0..NODES b) {
+    i64 in 0..KINDS k = sort_of(o);
+    if (k != K_SAME and k != K_DIFFERENT) {
+        complain(o, "pointers are compared only with ==, != and is Undefined, as their addresses are not visible");
+        ret;
+    }
+    i64 in 0..TYPES t = node_type[a];
+    if (t != node_type[b]) {
+        if (wrong(o)) {
+            say("these two do not go together: ");
+            say_type(t);
+            say(" and ");
+            say_type(node_type[b]);
+            put('\n');
+        }
+        ret;
+    }
+    node_over[n] = t;
+    node_type[n] = t_bool;
+}
+
+void code_pin(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    move(1, taken(temp, SA));
+    if (pointer_call(n) == 2) { li(2, 1); } else { li(2, 0); }
+    call_routine(N_PIN);
+}
+
+void code_scatter(i64 in 0..DEEP temp) {
+    call_routine(N_SCATTER);
+    i64 in 0..16 r = into(temp, SA);
+    move(r, 0);
+    hold(temp, r);
+}
+
+// ---- Arenas of a block ----
+
+// The address of arena s, in r.
+void arena_address(i64 in 0..16 r, i64 in 0..SYMS s) {
+    if (sym_kind[s] == S_GLOBAL) {
+        li(r, sym_slot[s]);
+    } else if (sym_pass[s] == P_EDIT) {
+        // Lent, so its place has its address
+        if (sym_reg[s] != 0) { move(r, reg_of(sym_reg[s])); } else { mem("load64", r, SP, sym_slot[s]); }
+    } else {
+        frame_address(r, sym_slot[s]);
+    }
+}
+
+// arena a; in a block: empty, and reset when the code leaves the block.
+void open_arena(i64 in 0..NODES n, i64 in 0..SYMS s) {
+    i64 in 0..16 at = arenas_open;
+    if (at >= 15) {
+        too_big("too many arenas open at once");
+        ret;
+    }
+    mem("store64", ZR, SP, sym_slot[s]);
+    arena_sym[at] = s;
+    arena_deep[at] = deep;
+    arenas_open = at + 1;
+}
+
+// Resets the arenas of the blocks from d in, the last opened first. They stay open: the code that jumps out does not end them.
+void reset_arenas(i64 in 0..DEEP d) {
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= arenas_open) { ret; }
+        i64 j = arenas_open - 1 - i;
+        if (j in 0..16 and arena_deep[j] >= d) {
+            arena_address(1, arena_sym[j]);
+            call_routine(N_RESET);
+        }
+    }
+}
+
+// The block at d ends: its arenas are reset, and closed.
+void close_arenas(i64 in 0..DEEP d) {
+    reset_arenas(d);
+    for (i64 i = 0; i < 16; i++) {
+        if (arenas_open < 1) { ret; }
+        i64 in 0..16 j = arenas_open - 1;
+        if (arena_deep[j] < d) { ret; }
+        arenas_open = j;
+    }
+}
+
+// The function ends: every arena open is reset, and what is given back is kept below the stack meanwhile.
+void leave_arenas() {
+    if (arenas_open == 0) { ret; }
+    for (i64 i = 0; i < 6; i++) { mem("store64", i, SP, 0 - 8 - i * 8); }
+    reset_arenas(0);
+    for (i64 i = 0; i < 6; i++) { mem("load64", i, SP, 0 - 8 - i * 8); }
+}
+
+// ---- Maps of where pointers are, for defrag ----
+
+// Whether a value of type t has a pointer in it.
+bool holds_ptr(i64 in 0..TYPES t) {
+    i64 in 0..MEM count = 0;
+    i64 in 0..TYPES u = innermost(t, count);
+    if (is_ptr(u)) { ret true; }
+    if (ty_form[u] == F_STRUCT) { ret sym_holds[ty_struct[u]]; }
+    ret false;
+}
+
+// Which structs and enums hold a pointer. Each only has those declared before it, but for pointers to itself.
+void find_holds() {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { ret; }
+        sym_holds[s] = false;
+        if (sym_kind[s] == S_STRUCT) {
+            for (i64 p = sym_first[s]; p < PARTS; p++) {
+                if (p - sym_first[s] >= sym_count[s]) { break; }
+                if (holds_ptr(part_type[p])) { sym_holds[s] = true; }
+            }
+            i64 in 0..SYMS e = sym_enum[s];
+            if (sym_holds[s] and e != 0) { sym_holds[e] = true; }
+        }
+    }
+}
+
+// Where the pointers in a value of type t are, in map_off. False if there are too many, or one is in an enum, whose case says if it is there.
+bool pointer_words(i64 in 0..TYPES t) {
+    map_words = 0;
+    i64 in 0..64 top = 1;
+    walk_type[0] = t;
+    walk_at[0] = 0;
+    for (i64 step = 0; step < 100000; step++) {
+        if (top < 1) { ret true; }
+        top = top - 1;
+        i64 in 0..TYPES u = walk_type[top];
+        i64 in 0..MEM at = walk_at[top];
+        if (is_ptr(u)) {
+            if (map_words >= 64) { ret false; }
+            map_off[map_words] = at;
+            map_words = map_words + 1;
+        } else if (ty_form[u] == F_ARRAY) {
+            i64 in 0..TYPES e = ty_elem[u];
+            if (holds_ptr(e)) {
+                for (i64 i = 0; i < LONG; i++) {
+                    if (i >= ty_len[u]) { break; }
+                    if (top >= 63) { ret false; }
+                    walk_type[top] = e;
+                    walk_at[top] = plus(at, times(i, bytes_of(e)));
+                    top = top + 1;
+                }
+            }
+        } else if (ty_form[u] == F_STRUCT) {
+            i64 in 0..SYMS s = ty_struct[u];
+            if (sym_kind[s] == S_ENUM) { ret false; }
+            for (i64 p = sym_first[s]; p < PARTS; p++) {
+                if (p - sym_first[s] >= sym_count[s]) { break; }
+                if (holds_ptr(part_type[p])) {
+                    if (top >= 63) { ret false; }
+                    walk_type[top] = part_type[p];
+                    walk_at[top] = plus(at, part_at[p]);
+                    top = top + 1;
+                }
+            }
+        }
+    }
+    ret false;
+}
+
+// 0 for elements with no pointer, 1 for those whose pointers are not mapped, and so only keep what they point at where it is, and 2 and up for a map.
+i64 in 0..34 type_id(i64 in 0..TYPES e) {
+    if (not holds_ptr(e)) { ret 0; }
+    for (i64 i = 0; i < 32; i++) {
+        if (i >= map_types) { ret 1; }
+        if (map_type[i] == e) { ret i + 2; }
+    }
+    ret 1;
+}
+
+// The maps of the types alloc makes room for.
+void make_maps() {
+    find_holds();
+    map_types = 0;
+    for (i64 n = 1; n < NODES; n++) {
+        if (n > nodes) { ret; }
+        if (is_alloc(n) and counted_ptr(node_type[n])) {
+            i64 in 0..TYPES e = ty_elem[ty_elem[node_type[n]]];
+            i64 in 0..32 m = map_types;
+            if (holds_ptr(e) and type_id(e) == 1 and m < 30 and pointer_words(e)) {
+                map_type[m] = e;
+                map_types = m + 1;
+            }
+        }
+    }
+}
+
+// N51m: the pointers of the block at r8 are changed, by its type's map, with N51u for each. Back to r10.
+void defrag_maps() {
+    say("N51m:\n    load64 r0, r8, 8\n    li r1, 26\n    shr r0, r0, r1\n    li r1, 65535\n    and r0, r0, r1\n");
+    for (i64 k = 0; k < 32; k++) {
+        if (k >= map_types) { break; }
+        say_at("    li r1, ", k + 2);
+        say("    eq r1, r0, r1\n    bnz r1, N51y");
+        say_value(k);
+        put('\n');
+    }
+    say("    jr r10\n");
+    for (i64 k = 0; k < 32; k++) {
+        if (k >= map_types) { break; }
+        i64 in 0..TYPES e = map_type[k];
+        if (pointer_words(e)) {
+            // Each element in turn: r4 is how many are left, and r5 where the next is.
+            say("N51y");
+            say_value(k);
+            say(":\n    load64 r4, r8, 8\n    li r0, 38\n    shl r4, r4, r0\n    shr r4, r4, r0\n    li r5, 32\n    add r5, r8, r5\nN51y");
+            say_value(k);
+            say("a:\n    bnz r4, N51y");
+            say_value(k);
+            say("b\n    jr r10\nN51y");
+            say_value(k);
+            say("b:\n");
+            for (i64 i = 0; i < 64; i++) {
+                if (i >= map_words) { break; }
+                say_at("    li r6, ", map_off[i]);
+                say("    add r6, r5, r6\n    jal r7, N51u\n");
+            }
+            say_at("    li r0, ", bytes_of(e));
+            say("    add r5, r5, r0\n    li r0, 1\n    sub r4, r4, r0\n    jmp N51y");
+            say_value(k);
+            say("a\n");
+        }
+    }
+}
+
+// Whether function s has something lent while it runs: a parameter lent with read or edit, or a for that walks with edit.
+bool lends_something(i64 in 0..SYMS s) {
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        if (part_pass[p] != P_COPY) { ret true; }
+    }
+    i64 in 0..NODES end = node_end[sym_node[s]];
+    for (i64 k = sym_node[s]; k < NODES; k++) {
+        if (k >= end) { ret false; }
+        if (is_rule(k, R_FOR_EACH) and sort_of(kid(k, 2)) == K_EDIT) { ret true; }
+    }
+    ret false;
+}
+
+// Whether the body of function s calls defrag, or a function that could.
+bool calls_defrag(i64 in 0..SYMS s) {
+    i64 in 0..NODES end = node_end[sym_node[s]];
+    for (i64 k = sym_node[s]; k < NODES; k++) {
+        if (k >= end) { ret false; }
+        if (pointer_call(k) == 4) { ret true; }
+        i64 in 0..SYMS v = node_sym[k];
+        if (is_call(k) and v != 0 and sym_defrags[v]) { ret true; }
+    }
+    ret false;
+}
+
+// A function that lends something cannot call one that could defrag, which would move what is lent.
+void check_defrag_lends() {
+    bool any = false;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        sym_defrags[s] = false;
+    }
+    for (i64 round = 0; round < SYMS; round++) {
+        bool changed = false;
+        for (i64 s = 1; s < SYMS; s++) {
+            if (s > syms) { break; }
+            if (sym_kind[s] == S_FUNCTION and sym_node[s] != 0 and not sym_defrags[s] and calls_defrag(s)) {
+                sym_defrags[s] = true;
+                changed = true;
+                any = true;
+            }
+        }
+        if (not changed) { break; }
+    }
+    if (not any) { ret; }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms or failed) { ret; }
+        if (sym_kind[s] == S_FUNCTION and sym_node[s] != 0 and lends_something(s)) {
+            i64 in 0..NODES end = node_end[sym_node[s]];
+            for (i64 k = sym_node[s]; k < NODES; k++) {
+                if (k >= end) { break; }
+                i64 in 0..SYMS v = node_sym[k];
+                if (is_call(k) and v != 0 and sym_defrags[v]) {
+                    complain(k, "this could call defrag, which moves what it packs, and something is lent here");
+                    ret;
+                }
+            }
+        }
+    }
+}
+
+// Whether node m is where arena a is: after it is declared, and in its block.
+bool in_arena_scope(i64 in 0..SYMS a, i64 in 0..NODES m) {
+    ret m > sym_node[a] and m < sym_scope_end[a];
+}
+
+// goto label l at n: the arenas open here whose block the label is not in are reset. One the label is in, and that is not open here, would not have started.
+void goto_arenas(i64 in 0..NODES n, i64 in 0..SYMS l) {
+    i64 in 0..NODES at = sym_node[l];
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= arenas_open) { break; }
+        i64 j = arenas_open - 1 - i;
+        if (j in 0..16 and not in_arena_scope(arena_sym[j], at)) {
+            arena_address(1, arena_sym[j]);
+            call_routine(N_RESET);
+        }
+    }
+}
+
+// No goto goes into an arena's block past where it starts, where the arena would not have started.
+void check_arena_gotos() {
+    for (i64 f = 1; f < SYMS; f++) {
+        if (f > syms or failed) { ret; }
+        if (sym_kind[f] == S_FUNCTION and sym_node[f] != 0) {
+            i64 in 0..NODES end = node_end[sym_node[f]];
+            for (i64 n = sym_node[f]; n < NODES; n++) {
+                if (n >= end or failed) { break; }
+                i64 in 0..NODES g = node_child[n];
+                if (sort_of(g) == K_UNBOUND) { g = node_next[g]; }
+                if (is_rule(n, R_STATEMENT) and sort_of(g) == K_GOTO) {
+                    i64 in 0..SYMS l = node_sym[node_next[g]];
+                    i64 in 0..NODES at = sym_node[l];
+                    for (i64 a = sym_locals[f]; a < SYMS; a++) {
+                        if (a > sym_last[f]) { break; }
+                        if (sym_kind[a] == S_LOCAL and ty_form[sym_type[a]] == F_ARENA and sym_scope_end[a] != 0 and in_arena_scope(a, at) and not in_arena_scope(a, n)) {
+                            complain(n, "this goes to where an arena is, past where it starts");
+                            ret;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// How deep the try is whose catch is c.
+i64 in 0..DEEP try_deep(i64 in 0..NODES c) {
+    for (i64 i = 0; i < DEEP; i++) {
+        i64 d = deep - i;
+        if (d < 1) { ret 0; }
+        if (d in 0..DEEP and open_kind[d] == X_TRY) {
+            i64 in 0..NODES t = open_node_of[d];
+            if (c > t and c < node_end[t]) { ret d; }
+        }
+    }
+    ret 0;
+}

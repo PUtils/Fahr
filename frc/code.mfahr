@@ -24,6 +24,7 @@ void open_code(i64 in 0..NODES after, u8 what, i64 in 0..NODES n, i64 in 0..MEM 
 
 // The function is over, so what is written here spoils nothing.
 void leave_function() {
+    leave_arenas();
     bool was = touched[SA];
     if (not sym_leaf[fn]) { mem("load64", RA, SP, 0); }
     li(SA, sym_size[fn]);
@@ -52,6 +53,10 @@ i64 in 0..NODES code_handler(i64 in 0..NODES h, i64 in 0..NODES after, i64 in 0.
     if (is_wide(t)) {
         wide_undefined(taken(temp, SA), wide_words(t));
         op3("eq", 3, 3, ZR);
+    } else if (is_ptr(t)) {
+        move(1, taken(temp, SA));
+        call_routine(N_DEAD);
+        op3("eq", 3, 0, ZR);
     } else {
         constant_to(3, UNDEF);
         op3("xor", 3, 3, taken(temp, SA));
@@ -90,6 +95,10 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     }
     sym_slot[s] = room_for(value_bytes(s));
     if (not is_big(t)) { sym_slot[s] = round_up(sym_slot[s], 8); }
+    if (ty_form[t] == F_ARENA) {
+        open_arena(name, s);
+        ret 0;
+    }
     if (value == 0) {
         if (is_text(t)) { mem("store64", ZR, SP, sym_slot[s]); }
         ret 0;
@@ -109,6 +118,10 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
 i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
     i64 in 0..NODES a = node_child[n];
     i64 in 0..NODES b = node_next[a];
+    if (is_rule(a, R_TARGET)) {
+        code_through(a, node_next[b]);
+        ret code_handler(node_next[node_next[b]], after, 0, node_type[node_next[b]]);
+    }
     if (is_rule(n, R_CALL)) {
         evaluate_call(n);
         ret 0;
@@ -226,6 +239,7 @@ void code_leave(i64 in 0..NODES n, bool ends) {
     if (sort_of(name) == K_SWITCH) {
         while (d > 0) {
             if (open_kind[d] == X_SWITCH) {
+                reset_arenas(d);
                 jump(open_each[d]);
                 ret;
             }
@@ -241,6 +255,7 @@ void code_leave(i64 in 0..NODES n, bool ends) {
             if (s != 0) { mine = sym_name[s] == name_at_node(name); }
         }
         if (mine) {
+            reset_arenas(d);
             if (ends) { jump(plus(open_label[d], 2)); } else { jump(plus(open_label[d], 1)); }
             ret;
         }
@@ -371,6 +386,7 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
     }
     if (k == K_FALLTHROUGH) {
         // To the next case's body, or the end of the switch after the last one
+        reset_arenas(deep);
         jump(plus(open_label[deep], 1));
         ret after;
     }
@@ -382,6 +398,7 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
     if (k == K_GOTO or k == K_UNBOUND) {
         i64 in 0..NODES g = first;
         if (k == K_UNBOUND) { g = node_next[g]; }
+        goto_arenas(n, node_sym[node_next[g]]);
         jump(sym_slot[node_sym[node_next[g]]]);
         ret after;
     }
@@ -704,6 +721,7 @@ void code_each(i64 in 0..NODES l, i64 in 0..NODES after) {
 // The list of statements on top is over. Gives the statement to go on with.
 i64 in 0..NODES code_close() {
     i64 in 0..DEEP d = deep;
+    close_arenas(d);
     u8 what = open_kind[d];
     i64 in 0..NODES after = open_after[d];
     i64 in 0..NODES l = open_node_of[d];
@@ -779,6 +797,7 @@ void write_body() {
     used_by = 1;
     call_weight = 0;
     calls_out = false;
+    arenas_open = 0;
     forget_kept();
     for (i64 i = 0; i < 16; i++) {
         touched[i] = false;
@@ -881,7 +900,7 @@ void give_registers(read bool[16] not_free) {
             i64 in 0..NUMBERS which = 0;
             for (i64 v = sym_locals[s]; v < SYMS; v++) {
                 if (v > last_local) { break; }
-                if (sym_reg[v] == 0 and not sym_each[v] and (sym_far[v] or not sym_lent[v] and not is_big(sym_type[v]))) {
+                if (sym_reg[v] == 0 and not sym_each[v] and ty_form[sym_type[v]] != F_ARENA and (sym_far[v] or not sym_lent[v] and not is_big(sym_type[v]))) {
                     i64 in LOW..HIGH saves = sym_used[v] - call_weight * 2 - 1;
                     if (sym_far[v]) { saves = sym_used[v] - call_weight - 1; }
                     if (saves > best) {
@@ -1009,7 +1028,7 @@ void find_needs() {
 void write_functions() {
     i64 in 0..SYMS end = globals_end;
     labels = 0;
-    for (i64 i = 0; i < 48; i++) { needs[i] = false; }
+    for (i64 i = 0; i < 64; i++) { needs[i] = false; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= end or failed) { break; }
         if (sym_kind[s] == S_FUNCTION and not sym_imported[s]) { write_function(s); }
@@ -1081,6 +1100,8 @@ void write_program(i64 in 0..NODES root) {
     text_start = tab_start;
     if (tab_used) { text_start = plus(tab_start, TAB_WORDS * 8); }
     i64 in 0..MEM at = round_up(plus(text_start, text_end), 8);
+    // No global is at 0, which a pointer and an arena take as none.
+    if (at == 0) { at = 8; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s >= globals_end) { break; }
         if (sym_kind[s] == S_GLOBAL) {
@@ -1106,10 +1127,18 @@ void write_program(i64 in 0..NODES root) {
         heap_at = at;
         at = plus(at, plus(HEAP_TABLE, HEAP_SIZE));
     }
+    // The blocks of alloc, after them
+    alloc_at = 0;
+    make_maps();
+    if (allocs_used()) {
+        alloc_at = round_up(at, 64);
+        at = plus(blocks_at(), ALLOC_SIZE);
+    }
     find_needs();
     i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
     if (threads_used() or futures_used()) { top = plus(top, THREAD_ROOM); }
     if (main_is == 0) { top = plus(at, 64); }
+    memory_top = top;
     if (failed) { ret; }
     i64 in 0..CONSTS numbers = consts;
     i64 in 0..CONSTS all_texts = texts;
@@ -1175,6 +1204,7 @@ void write_program(i64 in 0..NODES root) {
     map_routines();
     thread_routines();
     future_routines();
+    pointer_routines();
     wide_routines();
     str_routines();
 }
@@ -1196,6 +1226,31 @@ void say_large(u64 v) {
 
 void evaluate_call(i64 in 0..NODES n) {
     todo = 0;
+    if (is_free(n)) {
+        do_next(V_FREE, n, 0, 0, 0, 0);
+        do_next(V_VALUE, kid(n, 2), 0, node_type[kid(n, 2)], 0, 0);
+        work();
+        ret;
+    }
+    if (is_reset(n)) {
+        arena_address(1, node_sym[first_argument(n)]);
+        call_routine(N_RESET);
+        ret;
+    }
+    if (pointer_call(n) == 4) {
+        // What is in registers is put away, where defrag sees it and keeps what it points at where it is.
+        put_away(0, false);
+        if (first_argument(n) != 0) { arena_address(1, node_sym[first_argument(n)]); } else { li(1, 0); }
+        call_routine(N_DEFRAG);
+        put_away(0, true);
+        ret;
+    }
+    if (pointer_call(n) == 2 or pointer_call(n) == 3) {
+        do_next(V_PIN, n, 0, 0, 0, 0);
+        do_next(V_VALUE, first_argument(n), 0, node_type[first_argument(n)], 0, 0);
+        work();
+        ret;
+    }
     do_next(V_CALL, n, 0, 0, 0, 0);
     do_next(V_ARGS, first_argument(n), n, 0, 0, 0);
     work();

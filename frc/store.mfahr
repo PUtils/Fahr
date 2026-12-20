@@ -47,6 +47,8 @@
 @F_CHAN (14)        // chan<T>, with T in ty_elem: a word, where the channel is
 @F_THREAD (15)      // thread<T>, with T in ty_elem: a word, where the thread is
 @F_FUTURE (16)      // future<T>, with T in ty_elem: a word, where the future is
+@F_PTR (17)         // T * or ptr<T>, with T in ty_elem: a word, the address with its block's generation above it
+@F_ARENA (18)       // arena: a word, the first block allocated in it
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
@@ -326,6 +328,11 @@ global {
     bool in_ensures;
     bool[SYMS] sym_vows;                // the function has ensures or invariants
     bool[SYMS] sym_spawned;             // a function that a thread starts with
+    i64 in 0..NAMES making_name;        // the struct whose fields are being read, whose name is only behind a pointer there
+    i64 in 0..TYPES self_type;          // that struct's type, until it is declared
+    bool behind;                        // a type being read is behind a pointer
+    u8 pl_ptr_kind;                     // where the variable is of a place that follows a pointer
+    bool[SYMS] sym_gc;                  // gc in front of a function, whose alloc gives memory that is collected
     u8[SYMS] sym_async;                 // 0, or async, wait async or err async in front of a function
     i64 in 0..SYMS[SYMS] sym_from;      // the async function a future variable comes from
     i64 in 0..NODES[SYMS] sym_awaited;  // where a future variable is awaited, or 0
@@ -458,9 +465,23 @@ global {
     i64 in 0..13 lw_count;
     i64 in 0..MEM labels;
     i64 in 0..MEM most_lent;            // the most bytes that can be lent to a host at a time
-    bool[48] needs;                     // the routines that are called
+    bool[64] needs;                     // the routines that are called
     bool heap_used;                     // whether a list is used, and so memory after the globals has its nodes
     i64 in 0..MEM heap_at;
+    i64 in 0..MEM alloc_at;
+    i64 in 0..SYMS[16] arena_sym;           // the arenas of the blocks the code is in, which are reset when it leaves them
+    i64 in 0..DEEP[16] arena_deep;
+    i64 in 0..16 arenas_open;
+    bool[SYMS] sym_holds;
+    i64 in 0..NODES[SYMS] sym_scope_end;    // an arena of a block: the node after its block, or the end of its function
+    bool[SYMS] sym_defrags;                 // a function calls defrag, or calls one that could                   // a struct has a pointer in it, or an enum in one of its cases
+    i64 in 0..TYPES[32] map_type;           // the types of blocks whose pointers defrag finds by a map: their type id is 2 and up
+    i64 in 0..32 map_types;
+    i64 in 0..MEM[64] map_off;              // where a type's pointers are, from pointer_words
+    i64 in 0..65 map_words;
+    i64 in 0..TYPES[64] walk_type;
+    i64 in 0..MEM[64] walk_at;                 // the state of alloc's blocks, and then the blocks
+    i64 in 0..MEM memory_top;               // the bytes the program's memory has
     u64[9] xs;                          // the words of a number of nine words
     i64 in 0..DEEP temps;
     i64 in 0..MEM frame_used;

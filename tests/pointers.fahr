@@ -1,0 +1,241 @@
+host void print(read str text) = 1;
+
+// Pointers to globals, blocks from alloc, free, and an arena.
+struct Point {
+    panic i64 x;
+    panic i64 y;
+    ptr<Point> next;
+}
+
+global {
+    ngc Point origin;
+    ngc arena level;
+    ngc panic i64[] * kept;
+}
+
+ngc panic i64 sum(Point[] * ps) {
+    if (ps is Undefined) { ret 0; }
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < ps.len; i++) {
+        total = total + ps[i].x + ps[i].y else { ret -1; };
+    }
+    ret total;
+}
+
+ngc void globals() {
+    origin.x = 7;
+    Point * a = &origin;
+    ptr<Point> b = pointer_to(origin);
+    a.x = 40;
+    b.y = 2;
+    panic i64 v = a.x + b.x else { ret; };
+    print(`global ${v} ${origin.y}\n`);
+}
+
+ngc void blocks() {
+    Point[] * many = alloc<Point>(10) else { ret; };
+    for (panic i64 i = 0; i < many.len; i++) {
+        many[i].x = i;
+        many[i].y = 1;
+    }
+    print(`sum ${sum(many)}\n`);
+    if (many is Undefined) { ret; }
+    Point[] * same = many;
+    free(many);
+    if (same is Undefined) { print("freed\n"); }
+    // The block is used again, and the old pointer stays dead.
+    Point[] * again = alloc<Point>(10) else { ret; };
+    if (same is Undefined and not (again is Undefined)) { print("again\n"); }
+}
+
+ngc void linked() {
+    Point[] * a = alloc<Point>(1) else { ret; };
+    Point[] * b = alloc<Point>(1) else { ret; };
+    if (a.len < 1 or b.len < 1) { ret; }
+    Point * first = a;
+    Point * second = b;
+    first.x = 5;
+    second.x = 7;
+    second.next = first;
+    Point * c = second.next;
+    if (c is Undefined) { ret; }
+    panic i64 v = c.x else { ret; };
+    Point * d = c.next;
+    if (d is Undefined) { print(`linked ${v}\n`); }
+}
+
+ngc void words() {
+    panic i64 * q = alloc<panic i64>(1) else { ret; };
+    *q = 20;
+    panic i64 v = *q + 1 else { ret; };
+    print(`word ${v}\n`);
+}
+
+ngc void arenas() {
+    panic i64 total = 0;
+    for (panic i64 round = 0; round < 40; round++) {
+        for (panic i64 i = 0; i < 100; i++) {
+            panic i64[] * p = alloc<panic i64>(10000, level) else { ret; };
+            if (p.len > 0) { p[0] = i; }
+            panic i64 * q = alloc<panic i64>(1, level) else { ret; };
+            *q = round;
+            total = total + *q else { ret; };
+        }
+        level.reset();
+    }
+    panic i64[] * a = alloc<panic i64>(4, level) else { ret; };
+    panic i64[] * b = alloc<panic i64>(4, level) else { ret; };
+    panic i64[] * c = alloc<panic i64>(4, level) else { ret; };
+    free(b);
+    if (a is Undefined) { ret; }
+    free(a);
+    if (c is Undefined) { ret; }
+    level.reset();
+    if (c is Undefined) { print(`arena ${total}\n`); }
+}
+
+// The region is filled with small blocks and they are all let go: a big block comes from them merged.
+ngc void merged() {
+    panic i64[] * first = alloc<panic i64>(8000, level) else { ret; };
+    panic i64[] * stale = first;
+    panic i64 made = 1;
+    for (panic i64 i = 0; i < 300; i++) {
+        panic i64[] * p = alloc<panic i64>(8000, level) else { break; };
+        made++;
+    }
+    level.reset();
+    panic i64[] * big = alloc<panic i64>(1000000) else { ret; };
+    if (big.len > 999999) { big[999999] = 5; }
+    bool dead = stale is Undefined;
+    free(big);
+    if (dead) { print(`merged ${made}\n`); }
+}
+
+// Two pointers are the same when they point at the same place.
+ngc void compared() {
+    panic i64 * a = &origin.x;
+    panic i64 * b = pointer_to(origin.x);
+    panic i64 * c = &origin.y;
+    panic i64[] * x = alloc<panic i64>(3) else { ret; };
+    panic i64[] * y = x;
+    pin(x);
+    unpin(x);
+    print(`same ${a == b} ${a != c} ${x == y}\n`);
+}
+
+// Halves of a byte, and how scattered the free memory is.
+ngc void small() {
+    modulo u4[] * h = alloc<modulo u4>(11) else { ret; };
+    for (panic i64 i = 0; i < h.len; i++) { h[i] = i as modulo u4; }
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < h.len; i++) { total = total + h[i] as panic i64; }
+    clamp i4[] * s = alloc<clamp i4>(5) else { ret; };
+    s[1] = -8;
+    s[2] = 7;
+    panic i64 v = s[1] as panic i64 + s[2] as panic i64 + s[0] as panic i64;
+    print(`small ${h.len} ${total} ${v}\n`);
+}
+
+ngc void fill(edit arena a, i64 in 0..1000 n) {
+    for (panic i64 i = 0; i < n; i++) {
+        panic i64[] * p = alloc<panic i64>(10000, a) else { ret; };
+        if (p.len > 0) { p[0] = i; }
+    }
+}
+
+ngc panic i64 early(i64 in 0..3 stop) {
+    arena mine;
+    panic i64[] * p = alloc<panic i64>(4, mine) else { ret -1; };
+    kept = p;
+    if (stop == 1) { ret 1; }
+    ret 2;
+}
+
+// An arena of a block is reset when the code leaves the block, however it does.
+ngc void blocks_arenas() {
+    panic i64 rounds = 0;
+    for (panic i64 r = 0; r < 60; r++) {
+        arena turn;
+        fill(turn, 100);
+        rounds++;
+        if (r == 50) { break; }
+    }
+    panic i64 e = early(1);
+    bool dead = kept is Undefined;
+    unbound while (true) {
+        arena inner;
+        panic i64[] * q = alloc<panic i64>(4, inner) else { ret; };
+        kept = q;
+        break;
+    }
+    bool dead2 = kept is Undefined;
+    print(`blocks ${rounds} ${e} ${dead} ${dead2}\n`);
+}
+
+// A str through a pointer: it has the room a str in a struct has.
+global { ngc str word; }
+
+ngc void texts() {
+    word = "ab";
+    str * w = &word;
+    *w = "hello";
+    str[] * many = alloc<str>(3) else { ret; };
+    if (many.len > 2) { many[2] = "there"; }
+    if (many.len > 2) { print(`text ${word} ${many[2]} ${many[0]}.\n`); }
+}
+
+// goto out of an arena's block resets it, as leaving the block does: 2000 rounds of 80000 bytes fit in memory only so.
+ngc void jumps() {
+    modulo i64 rounds = 0;
+    again:
+    rounds++;
+    if (rounds > 2000) { goto done; }
+    {
+        arena a;
+        panic i64[] * big = alloc<panic i64>(10000, a) else { ret; };
+        if (rounds % 2 == 0) { goto again decreases 2001 - rounds; }
+    }
+    goto again decreases 2001 - rounds;
+    done:
+    print(`jumps ${rounds}\n`);
+}
+
+// What is thrown out of a try resets the arenas inside it, here and in what it calls.
+ngc throws(panic i64) void fill_and_throw(edit arena a) {
+    panic i64[] * big = alloc<panic i64>(10000, a) else { ret; };
+    throw 5;
+}
+
+ngc void caught() {
+    panic i64 total = 0;
+    for (panic i64 i = 0; i < 2000; i++) {
+        try {
+            arena a;
+            panic i64[] * big = alloc<panic i64>(10000, a) else { ret; };
+            if (i % 2 == 0) { throw 1; }
+            fill_and_throw(a);
+        } catch (panic i64 e) {
+            arena b;
+            panic i64[] * more = alloc<panic i64>(10000, b) else { ret; };
+            total = total + e else { ret; };
+        }
+    }
+    print(`caught ${total}\n`);
+}
+
+ngc panic i64 main() {
+    globals();
+    blocks();
+    linked();
+    words();
+    arenas();
+    merged();
+    compared();
+    small();
+    blocks_arenas();
+    texts();
+    jumps();
+    caught();
+    panic i64[] * huge = alloc<panic i64>(100000000) else { print("too big\n"); ret 0; };
+    ret 1;
+}
