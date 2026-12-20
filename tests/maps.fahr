@@ -1,0 +1,79 @@
+host void print(read str text) = 1;
+struct Point { clamp i64 x; clamp i64 y; }
+
+ngc Point pt(clamp i64 x, clamp i64 y) {
+    Point p = 0;
+    p.x = x;
+    p.y = y;
+    ret p;
+}
+
+ngc void show(read map<panic i64, panic i64> m) {
+    for (panic i64 k, panic i64 v in m) { print(`${k}:${v} `); }
+    print(`(${m.len})\n`);
+}
+
+ngc panic i64 at(read map<panic i64, panic i64> m, panic i64 k) {
+    ret match (m.get(k)) { some v => v.value, none => -1, };
+}
+
+ngc void bump(edit map<panic i64, panic i64> m, panic i64 k) {
+    m.set(k, at(m, k) + 1);
+}
+
+ngc clamp i64 entries<K, V>(read map<K, V> m) {
+    clamp i64 n = 0;
+    for (K k, V v in m) { n = n + 1; }
+    ret n;
+}
+
+ngc void main() {
+    map<panic i64, panic i64> m = { 1: 10, 3: 30 };
+    show(m);
+    m.set(2, 20);
+    m.set(1, 11);
+    show(m);
+    print(`${at(m, 3)} ${at(m, 7)} ${m.has(2)} ${m.has(5)}\n`);
+    option<panic i64> r = m.remove(1);
+    option<panic i64> again = m.remove(1);
+    bump(m, 3);
+    bump(m, 9);
+    show(m);
+    map<modulo u8, bool> e = 0;
+    print(`${e.len} ${e.has(3)} ${entries(e)}\n`);
+
+    // Enough entries for the table to grow, and half of them taken out
+    map<panic i64, clamp i64> big = 0;
+    for (panic i64 i = 0; i < 20000; i++) { big.set(i * 7919, i); }
+    clamp i64 sum = 0;
+    for (panic i64 i = 0; i < 20000; i++) {
+        clamp i64 got = match (big.get(i * 7919)) { some v => v.value, none => -1000000, };
+        sum = sum + got;
+    }
+    print(`${big.len} ${sum}\n`);
+    for (panic i64 i = 0; i < 20000; i++) {
+        if (i % 2 == 0) { option<clamp i64> gone = big.remove(i * 7919); }
+    }
+    clamp i64 out = 0;
+    clamp i64 prev = -1;
+    for (panic i64 k, clamp i64 v in big) {
+        if (v < prev) { out = out + 1; }
+        prev = v;
+    }
+    print(`${big.len} ${entries(big)} ${out} ${big.has(7919)} ${big.has(0)}\n`);
+
+    map<clamp i8, Point> ps = { -3: pt(1, 2), 100: pt(3, 4) };
+    ps.set(-128, pt(5, 6));
+    for (clamp i8 k, Point p in ps) { print(`${k}=(${p.x},${p.y}) `); }
+    Point q = match (ps.remove(100)) { some v => v.value, none => pt(0, 0), };
+    print(`${q.x} ${ps.len}\n`);
+
+    map<bool, f64> fs = { true: 1.5 };
+    fs.set(false, 2.25);
+    fs.set(true, 3.0);
+    for (bool k, f64 v in fs) {
+        panic i64 w = round(v * 100.0, zero);
+        print(`${k}=${w} `);
+    }
+    print("\n");
+}

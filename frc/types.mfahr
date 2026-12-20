@@ -323,6 +323,7 @@ void say_plain_type(i64 in 0..TYPES type) {
     if (f == F_STR) { say("str"); }
     if (f == F_UNDEFINED) { say("Undefined"); }
     if (f == F_LIST) { say("list<...>"); }
+    if (f == F_MAP) { say("map<...>"); }
     t = type;
     for (i64 i = 0; i < TYPES; i++) {
         if (ty_form[t] != F_ARRAY) { ret; }
@@ -337,6 +338,12 @@ void say_plain_type(i64 in 0..TYPES type) {
 void say_type(i64 in 0..TYPES t) {
     if (ty_form[t] == F_LIST) {
         say("list<");
+        say_plain_type(ty_elem[t]);
+        put('>');
+    } else if (ty_form[t] == F_MAP) {
+        say("map<");
+        say_plain_type(key_type(t));
+        say(", ");
         say_plain_type(ty_elem[t]);
         put('>');
     } else {

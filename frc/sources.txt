@@ -21,6 +21,7 @@ gen.mfahr
 wide.mfahr
 strgen.mfahr
 lists.mfahr
+maps.mfahr
 code.mfahr
 modules.mfahr
 main.mfahr

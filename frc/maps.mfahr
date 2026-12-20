@@ -1,0 +1,512 @@
+// map<K,V>: its type, its methods, a loop over it, and the code for them, with the entries in memory after the globals, as a list's nodes are.
+//
+// A map is five words where its variable is: its first entry, its last, how many there are, its table of buckets, and the log2 of how many buckets that has. The
+// first three are a list's, and the entries are linked in the order they were put in, so a loop walks them in that order and what a program writes never depends on
+// the seed. An entry is the next, the one before, the next in its bucket, the key's hash, the key as a word, and then the value. A key is hashed with SipHash-1-3.
+// The table starts with 8 buckets when the first entry goes in, and doubles when there are more entries than buckets.
+
+@MM_GET (9)
+@MM_SET (10)
+@MM_REMOVE (11)
+@MM_HAS (12)
+
+@N_HASH (33)        // SipHash-1-3 of the word in r2, in r0
+@N_FIND (34)        // the entry of map r1 with key r2 and hash r3 in r0, or 0
+@N_PLACE (35)       // entry r0, linked last in map r1, goes into its bucket, and the table grows if it has to
+@N_UNCHAIN (36)     // entry r0 comes out of its bucket in map r1
+
+@BLOCK_LISTS (528)  // where the first table let go of each size is, after the nodes'
+@VALUE_AT (40)      // where the value is in an entry
+
+// ---- The type ----
+
+// The key type of a map, which is kept where an array keeps its length.
+i64 in 0..TYPES key_type(i64 in 0..TYPES t) {
+    i64 k = ty_len[t];
+    if (k in 0..TYPES) { ret k; }
+    ret 0;
+}
+
+// map<K, V>, at m
+i64 in 0..TYPES make_map(i64 in 0..NODES m, i64 in 0..NODES args) {
+    i64 in 0..NODES a = node_next[node_child[args]];
+    i64 in 0..NODES comma = node_next[a];
+    if (sort_of(comma) != K_COMMA or sort_of(node_next[node_next[comma]]) != K_MORE) {
+        complain(m, "map has two types: map<K, V>");
+        ret 0;
+    }
+    i64 in 0..NODES b = node_next[comma];
+    i64 in 0..TYPES k = type_arg(a);
+    if (failed) { ret 0; }
+    i64 in 0..TYPES v = type_arg(b);
+    if (failed) { ret 0; }
+    bool plain = ty_form[k] == F_BOOL or ty_form[k] == F_INT and not packed(k) and not is_wide(k);
+    if (not plain) {
+        not_yet(a, "a map whose keys are not integers of 64 bits or less, or bool");
+        ret 0;
+    }
+    if (holds_text(v)) {
+        not_yet(b, "a map of str, or of what holds one");
+        ret 0;
+    }
+    if (packed(v)) {
+        not_yet(b, "a map of i4 or u4");
+        ret 0;
+    }
+    ret make_type(F_MAP, 0, M_NONE, false, 0, 0, v, k, false, 0);
+}
+
+// Whether a type is kept in memory after the globals: a list or a map.
+bool heaped(i64 in 0..TYPES t) { ret ty_form[t] == F_LIST or ty_form[t] == F_MAP; }
+
+// map<K, V> m = { k: v, ... }; or = 0 for none.
+void check_map_start(i64 in 0..NODES name, i64 in 0..NODES value, i64 in 0..TYPES t) {
+    if (word_is(value, "0")) { ret; }
+    if (value == 0 or not is_rule(value, R_PRIMARY) or sort_of(node_child[value]) != K_LBRACE) {
+        complain(name, "a map starts with its entries, as in = { 1: 2 }, or = 0 for none");
+        ret;
+    }
+    if (node_next[value] != 0) {
+        complain(node_next[value], "a map's first entries need no else");
+        ret;
+    }
+    i64 in 0..NODES a = first_entry(value);
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or failed) { ret; }
+        check_given(a, key_type(t));
+        if (failed) { ret; }
+        check_given(entry_value(a), ty_elem[t]);
+        a = next_entry(a);
+    }
+}
+
+// The entries a map starts with: the first key, the value after a key, and the key after that.
+i64 in 0..NODES first_entry(i64 in 0..NODES value) {
+    if (word_is(value, "0")) { ret 0; }
+    i64 in 0..NODES a = node_next[node_child[value]];
+    if (sort_of(a) == K_RBRACE) { ret 0; }
+    ret a;
+}
+
+i64 in 0..NODES entry_value(i64 in 0..NODES key) { ret node_next[node_next[key]]; }
+
+i64 in 0..NODES next_entry(i64 in 0..NODES key) {
+    i64 in 0..NODES c = node_next[entry_value(key)];
+    if (sort_of(c) == K_COMMA) { ret node_next[c]; }
+    ret 0;
+}
+
+// ---- Methods ----
+
+u8 map_op(i64 in 0..NAMES name) {
+    if (name_is(name, "get")) { ret MM_GET; }
+    if (name_is(name, "set")) { ret MM_SET; }
+    if (name_is(name, "remove")) { ret MM_REMOVE; }
+    if (name_is(name, "has")) { ret MM_HAS; }
+    ret 0;
+}
+
+// get and remove are a list's too.
+void map_methods() {
+    name_method[name_of("set", 0, 3)] = true;
+    name_method[name_of("has", 0, 3)] = true;
+}
+
+// The method f of map type t, made the first time it is used.
+i64 in 0..SYMS map_method(i64 in 0..NODES f, i64 in 0..TYPES t) {
+    i64 in 0..NAMES name = name_at_node(f);
+    u8 which = map_op(name);
+    if (which == 0) {
+        if (wrong(f)) {
+            say_type(t);
+            say(" has no method ");
+            say_name(name);
+            put('\n');
+        }
+        ret 0;
+    }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sym_kind[s] == S_BUILTIN and sym_owner[s] == t and sym_op[s] == which) { ret s; }
+    }
+    i64 in 0..TYPES v = ty_elem[t];
+    i64 in 0..TYPES gives = t_void;
+    if (which == MM_GET or which == MM_REMOVE) { gives = built_enum(f, 1, v, 0); }
+    if (which == MM_HAS) { gives = t_bool; }
+    if (failed) { ret 0; }
+    if (syms >= SYMS - 1 or parts >= PARTS - 4) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS s = syms;
+    sym_kind[s] = S_BUILTIN;
+    sym_name[s] = name;
+    sym_node[s] = f;
+    sym_type[s] = gives;
+    sym_owner[s] = t;
+    sym_op[s] = which;
+    sym_throws[s] = 0;
+    sym_first[s] = parts;
+    sym_count[s] = 0;
+    u8 pass = P_EDIT;
+    if (which == MM_GET or which == MM_HAS) { pass = P_READ; }
+    list_part(s, t, pass);
+    list_part(s, key_type(t), P_COPY);
+    if (which == MM_SET) { list_part(s, v, P_COPY); }
+    ret s;
+}
+
+// for (K k, V v in m): the two variables, after the types they are given.
+void check_map_each(i64 in 0..NODES l, i64 in 0..NODES p, i64 in 0..NODES name, bool edits) {
+    i64 in 0..NODES q = node_next[node_next[name]];
+    i64 in 0..NODES second = node_next[q];
+    i64 in 0..NODES e = each_walks(l);
+    if (edits) {
+        not_yet(p, "for (edit ...) over a map");
+        ret;
+    }
+    i64 in 0..TYPES tk = read_type(p, false);
+    if (failed) { ret; }
+    i64 in 0..TYPES tv = read_type(q, false);
+    if (failed) { ret; }
+    i64 in 0..TYPES c = type_expression(e);
+    if (failed) { ret; }
+    if (ty_form[c] != F_MAP) {
+        if (wrong(e)) {
+            say("for (K k, V v in m) walks a map, and this is ");
+            say_type(c);
+            put('\n');
+        }
+        ret;
+    }
+    send(e, c);
+    list_walked(l, e);
+    if (key_type(c) != tk or ty_elem[c] != tv) {
+        if (wrong(p)) {
+            say("the keys and values are ");
+            say_type(key_type(c));
+            say(" and ");
+            say_type(ty_elem[c]);
+            say(", and these are ");
+            say_type(tk);
+            say(" and ");
+            say_type(tv);
+            put('\n');
+        }
+        ret;
+    }
+    node_over[l] = c;
+    i64 in 0..SYMS s = declare_local(name, tk);
+    if (s != 0) { sym_each[s] = true; }
+    i64 in 0..SYMS s2 = declare_local(second, tv);
+    if (s2 != 0) { sym_each[s2] = true; }
+}
+
+// What a for ... in walks, after in.
+i64 in 0..NODES each_walks(i64 in 0..NODES l) {
+    i64 in 0..NODES k = kid(l, 2);
+    for (i64 i = 0; i < 8; i++) {
+        if (k == 0) { ret 0; }
+        if (sort_of(k) == K_IN) { ret node_next[k]; }
+        k = node_next[k];
+    }
+    ret 0;
+}
+
+// The second variable of a for ... in, which only a loop over a map has, or 0.
+i64 in 0..NODES each_second(i64 in 0..NODES l) {
+    i64 in 0..NODES p = kid(l, 2);
+    if (sort_of(p) == K_EDIT) { p = node_next[p]; }
+    i64 in 0..NODES c = node_next[node_next[p]];
+    if (sort_of(c) != K_COMMA) { ret 0; }
+    ret node_next[node_next[c]];
+}
+
+// ---- The code ----
+
+// The bytes of an entry.
+i64 in 0..MEM entry_bytes(i64 in 0..TYPES t, i64 in 0..NODES at) {
+    i64 in 0..MEM size = plus(VALUE_AT, round_up(bytes_of(ty_elem[t]), 8));
+    if (size > NODE_MOST) {
+        not_yet(at, "a map whose values are over 472 bytes");
+        ret VALUE_AT;
+    }
+    ret size;
+}
+
+// The value in temp goes into the entry in r0, as t.
+void into_entry(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    if (is_big(t)) {
+        move(2, taken(temp, SB));
+        li(1, VALUE_AT);
+        op3("add", 1, 0, 1);
+        copy_bytes(bytes_of(t));
+    } else {
+        store(t, taken(temp, SA), 0, VALUE_AT, false);
+    }
+}
+
+// The map whose address is in temp is kept at place, and the key in key at kslot as a whole word. Its hash goes to hslot, and its entry, or 0, to r0.
+void look_up_key(i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..DEEP key, i64 in 0..MEM place, i64 in 0..MEM kslot, i64 in 0..MEM hslot) {
+    mem("store64", taken(temp, SA), SP, place);
+    store(key_type(t), taken(key, SB), SP, kslot, false);
+    load(key_type(t), 2, SP, kslot);
+    mem("store64", 2, SP, kslot);
+    call_routine(N_HASH);
+    mem("store64", 0, SP, hslot);
+    mem("load64", 1, SP, place);
+    mem("load64", 2, SP, kslot);
+    move(3, 0);
+    call_routine(N_FIND);
+}
+
+// m.set(k, v), or an entry m starts with: the value of an entry found, or a new entry, last.
+void put_entry(i64 in 0..TYPES t, i64 in 0..NODES at, i64 in 0..DEEP temp, i64 in 0..DEEP key, i64 in 0..DEEP value) {
+    i64 in 0..MEM place = room_for(8);
+    i64 in 0..MEM kslot = room_for(8);
+    i64 in 0..MEM hslot = room_for(8);
+    i64 in 0..MEM fresh = new_label();
+    i64 in 0..MEM end = new_label();
+    look_up_key(t, temp, key, place, kslot, hslot);
+    jump_if_not(0, fresh);
+    into_entry(ty_elem[t], value);
+    jump(end);
+    put_label(fresh);
+    li(2, entry_bytes(t, at));
+    call_routine(N_ALLOC);
+    mem("load64", 3, SP, hslot);
+    mem("store64", 3, 0, 24);
+    mem("load64", 3, SP, kslot);
+    mem("store64", 3, 0, 32);
+    mem("store64", 0, SP, hslot);
+    into_entry(ty_elem[t], value);
+    mem("load64", 0, SP, hslot);
+    mem("load64", 1, SP, place);
+    move(3, ZR);
+    call_routine(N_LINK);
+    mem("load64", 1, SP, place);
+    call_routine(N_PLACE);
+    put_label(end);
+}
+
+// map<K, V> m = { k: v, ... };
+void code_map_start(i64 in 0..SYMS s, i64 in 0..NODES value) {
+    i64 in 0..TYPES t = sym_type[s];
+    sym_slot[s] = room_for(40);
+    for (i64 i = 0; i < 5; i++) { mem("store64", ZR, SP, plus(sym_slot[s], i * 8)); }
+    i64 in 0..NODES a = first_entry(value);
+    for (i64 i = 0; i < NODES; i++) {
+        if (a == 0 or failed) { ret; }
+        evaluate_given(a, key_type(t), 1);
+        evaluate_given(entry_value(a), ty_elem[t], 2);
+        i64 in 0..16 r = into(0, SA);
+        frame_address(r, sym_slot[s]);
+        hold(0, r);
+        put_entry(t, a, 0, 1, 2);
+        a = next_entry(a);
+    }
+}
+
+// A method of a map, called at call, whose arguments are in temp and above it.
+void map_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS s = node_sym[call];
+    i64 in 0..TYPES t = sym_owner[s];
+    i64 in 0..TYPES v = ty_elem[t];
+    u8 which = sym_op[s];
+    i64 in 0..DEEP second = above(temp);
+    i64 in 0..DEEP third = above(second);
+    if (which == MM_SET) {
+        put_entry(t, call, temp, second, third);
+        ret;
+    }
+    i64 in 0..MEM place = room_for(8);
+    i64 in 0..MEM kslot = room_for(8);
+    i64 in 0..MEM hslot = room_for(8);
+    look_up_key(t, temp, second, place, kslot, hslot);
+    if (which == MM_HAS) {
+        i64 in 0..16 r = into(temp, SA);
+        op3("ltu", r, ZR, 0);
+        hold(temp, r);
+        ret;
+    }
+    // get and remove give an option: none, or some with the value, whose entry remove lets go.
+    i64 in 0..SYMS o = ty_struct[sym_type[s]];
+    i64 in 0..SYMS some = case_in(o, name_of("some", 0, 4));
+    i64 in 0..SYMS none = case_in(o, name_of("none", 0, 4));
+    i64 in 0..MEM area = room_for(sym_size[o]);
+    i64 in 0..MEM off = plus(plus(area, sym_payload[o]), part_at[sym_first[some]]);
+    i64 in 0..MEM got = new_label();
+    i64 in 0..MEM end = new_label();
+    jump_if(0, got);
+    li(SA, sym_tag[none]);
+    store(sym_tag_type[o], SA, SP, area, true);
+    jump(end);
+    put_label(got);
+    mem("store64", 0, SP, hslot);
+    li(SA, sym_tag[some]);
+    store(sym_tag_type[o], SA, SP, area, true);
+    if (is_big(v)) {
+        li(2, VALUE_AT);
+        op3("add", 2, 0, 2);
+        frame_address(1, off);
+        copy_bytes(bytes_of(v));
+    } else {
+        load(v, 2, 0, VALUE_AT);
+        store(v, 2, SP, off, true);
+    }
+    if (which == MM_REMOVE) {
+        mem("load64", 0, SP, hslot);
+        mem("load64", 1, SP, place);
+        call_routine(N_UNCHAIN);
+        call_routine(N_UNLINK);
+        move(1, 0);
+        li(2, entry_bytes(t, call));
+        call_routine(N_FREE);
+    }
+    put_label(end);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// for (K k, V v in m): the entry the loop is at is kept in the word at base. Each turn starts by checking that there is one, and then puts k and v where they are.
+void code_map_each(i64 in 0..SYMS s, i64 in 0..SYMS s2, i64 in 0..MEM base, i64 in 0..MEM end) {
+    i64 in 0..TYPES t = sym_type[s2];
+    i64 in 0..16 a = into(1, SA);
+    mem("load64", a, SP, base);
+    jump_if_not(a, end);
+    i64 in 0..16 k = into(2, SA);
+    mem("load64", k, a, 32);
+    mem("store64", k, SP, sym_slot[s]);
+    if (is_big(t)) {
+        li(2, VALUE_AT);
+        op3("add", 2, a, 2);
+        frame_address(1, sym_slot[s2]);
+        copy_bytes(bytes_of(t));
+    } else {
+        i64 in 0..16 v = into(2, SA);
+        load(t, v, a, VALUE_AT);
+        mem("store64", v, SP, sym_slot[s2]);
+    }
+}
+
+// ---- The routines ----
+
+// A constant of 64 bits whose two halves are each below 2^31.
+void sip_constant(read u8[] reg, i64 in 0..2147483648 high, i64 in 0..2147483648 low) {
+    say("    li ");
+    say(reg);
+    say(", ");
+    say_value(high);
+    say("\n    li r12, 32\n    shl ");
+    say(reg);
+    say(", ");
+    say(reg);
+    say(", r12\n    li r12, ");
+    say_value(low);
+    say("\n    or ");
+    say(reg);
+    say(", ");
+    say(reg);
+    say(", r12\n");
+}
+
+// reg := reg rotated left by by.
+void sip_rotate(read u8[] reg, i64 in 1..64 by) {
+    say_at("    li r12, ", by);
+    say("    shl r13, ");
+    say(reg);
+    say(", r12\n");
+    say_at("    li r12, ", 64 - by);
+    say("    shr ");
+    say(reg);
+    say(", ");
+    say(reg);
+    say(", r12\n    or ");
+    say(reg);
+    say(", ");
+    say(reg);
+    say(", r13\n");
+}
+
+// One SipRound, with v0 to v3 in r0, r3, r4 and r5.
+void sip_round() {
+    say("    add r0, r0, r3\n");
+    sip_rotate("r3", 13);
+    say("    xor r3, r3, r0\n");
+    sip_rotate("r0", 32);
+    say("    add r4, r4, r5\n");
+    sip_rotate("r5", 16);
+    say("    xor r5, r5, r4\n    add r0, r0, r5\n");
+    sip_rotate("r5", 21);
+    say("    xor r5, r5, r0\n    add r4, r4, r3\n");
+    sip_rotate("r3", 17);
+    say("    xor r3, r3, r4\n");
+    sip_rotate("r4", 32);
+}
+
+// The slot of the table at r4 for the hash in reg, of map r1, in r5. r12 is lost.
+void bucket_of(read u8[] reg) {
+    say("    load64 r5, r1, 32\n    li r12, 1\n    shl r5, r12, r5\n    sub r5, r5, r12\n    and r5, ");
+    say(reg);
+    say(", r5\n    li r12, 3\n    shl r5, r5, r12\n    add r5, r5, r4\n");
+}
+
+// The key, with the seed, is the eight bytes of the word, and the seed is 0 until the host gives one.
+void map_routines() {
+    if (needs[N_HASH]) {
+        say("N33:\n");
+        sip_constant("r0", 1936682341, 1886610805);
+        sip_constant("r3", 1685025377, 1852075885);
+        sip_constant("r4", 1819895653, 1852142177);
+        sip_constant("r5", 1952801890, 2037671283);
+        say("    xor r5, r5, r2\n");
+        sip_round();
+        say("    xor r0, r0, r2\n    li r2, 8\n    li r12, 56\n    shl r2, r2, r12\n    xor r5, r5, r2\n");
+        sip_round();
+        say("    xor r0, r0, r2\n    li r12, 255\n    xor r4, r4, r12\n");
+        sip_round();
+        sip_round();
+        sip_round();
+        say("    xor r0, r0, r3\n    xor r0, r0, r4\n    xor r0, r0, r5\n    jr r15\n");
+    }
+    if (needs[N_FIND]) {
+        say("N34:\n    load64 r4, r1, 24\n    mov r0, r11\n    bnz r4, N34a\n    jr r15\nN34a:\n");
+        bucket_of("r3");
+        say("    load64 r0, r5, 0\nN34b:\n    bnz r0, N34c\n    jr r15\nN34c:\n    load64 r12, r0, 32\n    eq r12, r12, r2\n    bnz r12, N34d\n");
+        say("    load64 r0, r0, 16\n    jmp N34b\nN34d:\n    jr r15\n");
+    }
+    if (needs[N_PLACE]) {
+        // Into its bucket, if there is a table with room
+        say("N35:\n    load64 r4, r1, 24\n    bnz r4, N35a\n    jmp N35g\nN35a:\n    load64 r5, r1, 32\n    li r12, 1\n    shl r5, r12, r5\n");
+        say("    load64 r13, r1, 16\n    ltu r13, r5, r13\n    bnz r13, N35g\n    load64 r2, r0, 24\n");
+        bucket_of("r2");
+        say("    load64 r13, r5, 0\n    store64 r13, r0, 16\n    store64 r0, r5, 0\n    jr r15\n");
+        // A table twice as big, or of 8, from those let go or after what is used
+        say("N35g:\n    load64 r3, r1, 24\n    load64 r4, r1, 32\n    li r5, 1\n    add r4, r4, r5\n    bnz r3, N35h\n    li r4, 3\nN35h:\n");
+        say_at("    li r12, ", plus(heap_at, BLOCK_LISTS));
+        say("    li r5, 3\n    shl r13, r4, r5\n    add r12, r12, r13\n    load64 r0, r12, 0\n    bnz r0, N35i\n");
+        say_at("    li r12, ", heap_at);
+        say("    load64 r0, r12, 0\n    li r5, 8\n    shl r5, r5, r4\n    add r13, r0, r5\n");
+        say_at("    li r2, ", HEAP_SIZE);
+        say("    ltu r2, r2, r13\n    bnz r2, N35z\n    store64 r13, r12, 0\n");
+        say_at("    li r2, ", HEAP_TABLE);
+        say("    add r0, r0, r2\n    add r0, r0, r12\n    jmp N35j\n");
+        say("N35i:\n    load64 r13, r0, 0\n    store64 r13, r12, 0\n    li r5, 8\n    shl r5, r5, r4\n    mov r2, r0\n    add r13, r0, r5\n");
+        say("N35k:\n    eq r12, r2, r13\n    bnz r12, N35j\n    store64 r11, r2, 0\n    li r12, 8\n    add r2, r2, r12\n    jmp N35k\n");
+        // The old table is let go, and every entry goes into the new one, in order.
+        say("N35j:\n    bnz r3, N35f\n    jmp N35m\nN35f:\n    li r5, 1\n    sub r5, r4, r5\n    li r12, 3\n    shl r5, r5, r12\n");
+        say_at("    li r12, ", plus(heap_at, BLOCK_LISTS));
+        say("    add r12, r12, r5\n    load64 r13, r12, 0\n    store64 r13, r3, 0\n    store64 r3, r12, 0\n");
+        say("N35m:\n    store64 r0, r1, 24\n    store64 r4, r1, 32\n    li r5, 1\n    shl r5, r5, r4\n    li r12, 1\n    sub r5, r5, r12\n    load64 r2, r1, 0\n");
+        say("N35n:\n    bnz r2, N35o\n    jr r15\nN35o:\n    load64 r12, r2, 24\n    and r12, r12, r5\n    li r13, 3\n    shl r12, r12, r13\n    add r12, r12, r0\n");
+        say("    load64 r13, r12, 0\n    store64 r13, r2, 16\n    store64 r2, r12, 0\n    load64 r2, r2, 0\n    jmp N35n\nN35z:\n    li r1, 125\n    halt r1\n");
+    }
+    if (needs[N_UNCHAIN]) {
+        say("N36:\n    load64 r4, r1, 24\n    load64 r3, r0, 24\n");
+        bucket_of("r3");
+        say("    mov r4, r5\nN36a:\n    load64 r5, r4, 0\n    eq r12, r5, r0\n    bnz r12, N36b\n    li r12, 16\n    add r4, r5, r12\n    jmp N36a\n");
+        say("N36b:\n    load64 r5, r0, 16\n    store64 r5, r4, 0\n    jr r15\n");
+    }
+}

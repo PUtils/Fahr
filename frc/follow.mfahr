@@ -393,7 +393,7 @@ i64 in 0..NODES follow_loop(i64 in 0..NODES n) {
         i64 in 0..NODES p = kid(l, 2);
         if (sort_of(p) == K_EDIT) { p = node_next[p]; }
         i64 in 0..NODES name = node_next[p];
-        prove(node_next[node_next[name]], node_over[l]);
+        prove(each_walks(l), node_over[l]);
         show_invariants(l);
         forget_written(l);
         i64 in 0..TRAIL before = trail;
@@ -406,6 +406,12 @@ i64 in 0..NODES follow_loop(i64 in 0..NODES n) {
             set_fact(v, not can_be_undefined(t), lowest(t), highest(t), 0, true);
         } else {
             set_fact(v, true, 0, 0, 0, true);
+        }
+        i64 in 0..NODES second = each_second(l);
+        if (second != 0) {
+            i64 in 0..SYMS w = node_sym[second];
+            i64 in 0..TYPES tw = sym_type[w];
+            if (ty_form[tw] == F_INT) { set_fact(w, not can_be_undefined(tw), lowest(tw), highest(tw), 0, true); } else { set_fact(w, true, 0, 0, 0, true); }
         }
         follow_open(after, Q_LOOP, 0);
         open_before[deep] = before;
@@ -462,6 +468,18 @@ i64 in 0..NODES follow_declaration(i64 in 0..NODES n) {
     i64 in 0..NODES name = node_next[node_child[n]];
     i64 in 0..NODES value = node_next[node_next[name]];
     i64 in 0..SYMS s = node_sym[name];
+    if (ty_form[sym_type[s]] == F_MAP) {
+        // The entries it starts with
+        i64 in 0..NODES a = first_entry(value);
+        for (i64 i = 0; i < NODES; i++) {
+            if (a == 0 or failed) { break; }
+            prove_given(a, key_type(sym_type[s]));
+            prove_given(entry_value(a), ty_elem[sym_type[s]]);
+            a = next_entry(a);
+        }
+        has_value(s);
+        ret 0;
+    }
     if (ty_form[sym_type[s]] == F_LIST) {
         // The elements it starts with
         i64 in 0..NODES a = first_element(value);
