@@ -1,0 +1,589 @@
+// Threads and channels: chan<T>, thread<T>, channel(n), spawn f(...), send, recv and join.
+//
+// For now every thread runs in the one machine, and a thread runs until it waits: for room in a channel, for a value from one, or for another thread to end. Then the
+// next in a ring of threads goes on. A receive always waits until there is a value, and nothing can ask whether one is there, so what a program does never depends on
+// the order the threads run in. A thread shares nothing with the others but its channels: it is given only words, and nothing it calls uses a global.
+//
+// A channel is a block in memory after the globals: how many values it holds at once, at least 1, how many were sent, how many received, the capacity it was made with,
+// and then the values. With capacity 0, a send waits until its value is received. A thread is a block too: the next thread in the ring, where its stack was when it
+// last waited, whether it has ended, and what it gave back. Its stack is the rest of the block, from the top down.
+//
+// When every thread waits, none of them can go on, and the program ends with 124, saying nothing. When main ends, the program ends, and so do the other threads.
+
+@CH_SEND (13)
+@CH_RECV (14)
+@TH_JOIN (15)
+
+@N_BLOCK (37)       // a block of 8 << r4 bytes in r0, from those let go of that size or after what is used
+@N_YIELD (38)       // the next thread in the ring goes on, and this one waits until its turn comes again. Every register is kept
+@N_WAIT (39)        // N_YIELD, for a thread that cannot go on. When all of them could not since the last change, the program ends with 124
+@N_SEND (40)        // value r2 goes into channel r1
+@N_RECV (41)        // the next value of channel r1 in r0
+@N_JOIN (42)        // what thread r1 gave back, in r0, once it has ended
+@N_ENDED (43)       // the thread that runs has ended, giving r0
+
+@THREAD_VARS (784)  // after the free lists: the thread that runs, how many there are, how many have waited since the last change, and main's block
+@SAVED (128)        // the registers a thread keeps below its stack while it waits
+@THREAD_HEAD (32)   // the words of a thread's block before its stack
+@THREAD_ROOM (320)  // what a thread's stack needs besides its function's: the registers it keeps, and the words N_SEND and the like keep
+@MOST_GIVEN (14)    // the most words a thread's function is given, which go where its kept registers are when it starts
+
+// ---- The types ----
+
+// Whether t is a word that a channel can carry, or a thread give back: an integer of 64 bits or less, bool, or a float.
+bool word_value(i64 in 0..TYPES t) {
+    if (ty_form[t] == F_BOOL or ty_form[t] == F_FLOAT) { ret true; }
+    ret ty_form[t] == F_INT and not packed(t) and not is_wide(t);
+}
+
+// A future is a word too, though it goes only where it is made.
+bool handle_type(i64 in 0..TYPES t) { ret ty_form[t] == F_CHAN or ty_form[t] == F_THREAD or ty_form[t] == F_FUTURE; }
+
+// chan<T> or thread<T>, at m, by form.
+i64 in 0..TYPES make_handle(i64 in 0..NODES m, i64 in 0..NODES args, u8 form) {
+    i64 in 0..NODES a = node_next[node_child[args]];
+    if (sort_of(node_next[a]) != K_MORE) {
+        if (form == F_CHAN) { complain(m, "chan has one type: chan<T>"); } else { complain(m, "thread has one type: thread<T>"); }
+        ret 0;
+    }
+    if (form == F_THREAD and sort_of(a) == K_VOID) { ret make_type(F_THREAD, 0, M_NONE, false, 0, 0, t_void, 0, false, 0); }
+    i64 in 0..TYPES e = type_arg(a);
+    if (failed) { ret 0; }
+    if (not word_value(e)) {
+        if (form == F_CHAN) {
+            not_yet(a, "a channel of what is not a word: integers of 64 bits or less, bool and floats can be sent");
+        } else {
+            not_yet(a, "a thread that gives back what is not a word: integers of 64 bits or less, bool and floats");
+        }
+        ret 0;
+    }
+    ret make_type(form, 0, M_NONE, false, 0, 0, e, 0, false, 0);
+}
+
+// The thread type of a function that gives t.
+i64 in 0..TYPES thread_of(i64 in 0..TYPES t) { ret make_type(F_THREAD, 0, M_NONE, false, 0, 0, t, 0, false, 0); }
+
+// Whether the program has a channel or a thread.
+bool threads_used() {
+    for (i64 t = 1; t < TYPES; t++) {
+        if (t > types) { ret false; }
+        if (handle_type(t)) { ret true; }
+    }
+    ret false;
+}
+
+// ---- channel(n) ----
+
+// The capacity channel(n) at value asks for, which is known when the program is compiled.
+i64 in 0..65537 capacity_of(i64 in 0..NODES value) {
+    i64 in 0..NODES a = first_argument(value);
+    if (a == 0) { ret 0; }
+    i64 v = node_value[a];
+    if (node_type[a] == t_number and node_known[a] and v in 0..65537) { ret v; }
+    ret 0;
+}
+
+// Whether a declaration's value makes a channel or a thread, rather than being one that is there already.
+bool makes_handle(i64 in 0..NODES value) {
+    if (value == 0) { ret true; }
+    if (is_rule(value, R_SPAWN)) { ret true; }
+    i64 in 0..NODES f = node_child[value];
+    ret node_rule[value] != 0 and sort_of(f) == K_NAME and name_at_node(f) == name_of("channel", 0, 7);
+}
+
+// chan<T> c = channel(n), where n is a number from 0 to 65536 written there, and channel() has capacity 0.
+void check_chan_start(i64 in 0..NODES name, i64 in 0..NODES value) {
+    i64 in 0..NODES f = node_child[value];
+    bool made = value != 0 and sort_of(f) == K_NAME and name_at_node(f) == name_of("channel", 0, 7) and is_rule(node_next[f], R_CALL_ARGS);
+    if (not made) {
+        complain(name, "a channel starts as channel(n), which holds n values, or channel(), which holds none");
+        ret;
+    }
+    if (node_next[value] != 0) {
+        complain(node_next[value], "making a channel cannot fail, so it needs no else");
+        ret;
+    }
+    i64 in 0..NODES a = first_argument(value);
+    if (a == 0) { ret; }
+    if (next_argument(a) != 0) {
+        complain(node_next[f], "channel takes one number, how many values it holds");
+        ret;
+    }
+    i64 in 0..TYPES t = type_expression(a);
+    if (failed) { ret; }
+    if (t != t_number or not node_known[a] or not (node_value[a] in 0..65537)) {
+        not_yet(a, "a channel whose capacity is not a number from 0 to 65536 written there");
+    }
+}
+
+// ---- spawn f(...) ----
+
+// The function a spawn starts, its name and its first argument.
+i64 in 0..NODES spawned_name(i64 in 0..NODES n) { ret node_next[node_child[n]]; }
+
+i64 in 0..NODES spawn_first(i64 in 0..NODES n) {
+    i64 in 0..NODES args = node_next[spawned_name(n)];
+    if (not is_rule(args, R_CALL_ARGS)) { ret 0; }
+    i64 in 0..NODES a = node_next[node_child[args]];
+    if (sort_of(a) == K_RPAREN) { ret 0; }
+    ret a;
+}
+
+// A global that function f, or one it calls, uses by its name, or 0. The marks it leaves are taken away, as the search for recursion uses them too.
+i64 in 0..SYMS global_in_thread(i64 in 0..SYMS f) {
+    i64 in 0..SYMS g = global_reached(f);
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end) { break; }
+        sym_colour[s] = 0;
+    }
+    ret g;
+}
+
+i64 in 0..SYMS global_reached(i64 in 0..SYMS f) {
+    i64 in 0..SYMS top = 1;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end) { break; }
+        sym_colour[s] = 0;
+    }
+    sym_stack[1] = f;
+    sym_colour[f] = 1;
+    for (i64 i = 0; i < LOG; i++) {
+        if (top < 1) { ret 0; }
+        i64 in 0..SYMS s = sym_stack[top];
+        top = top - 1;
+        i64 in 0..NODES end = node_end[sym_node[s]];
+        for (i64 k = sym_node[s]; k < NODES; k++) {
+            if (k >= end) { break; }
+            i64 in 0..SYMS g = node_sym[k];
+            if (node_rule[k] == 0 and g != 0 and sym_kind[g] == S_GLOBAL and sort_of(k) == K_NAME) { ret g; }
+            if (is_call(k) and g != 0 and sym_kind[g] == S_FUNCTION and sym_colour[g] == 0 and top < SYMS - 1) {
+                sym_colour[g] = 1;
+                top = top + 1;
+                sym_stack[top] = g;
+            }
+        }
+    }
+    ret 0;
+}
+
+// spawn f(...) at n. want is the thread type it is given to, or 0 when the thread is not kept.
+void check_spawn(i64 in 0..NODES n, i64 in 0..TYPES want) {
+    if (n == 0 or not is_rule(n, R_SPAWN)) {
+        complain(n, "a thread starts as spawn f(...)");
+        ret;
+    }
+    if (node_next[n] != 0 and sort_of(node_next[n]) != K_SEMI) {
+        complain(node_next[n], "starting a thread cannot fail, so it needs no else");
+        ret;
+    }
+    i64 in 0..NODES f = spawned_name(n);
+    if (sort_of(f) != K_NAME) {
+        not_yet(f, "spawn with a closure");
+        ret;
+    }
+    i64 in 0..SYMS s = name_sym[name_at_node(f)];
+    if (s == 0) {
+        if (wrong(f)) {
+            say("this function is not declared: ");
+            say_name(name_at_node(f));
+            put('\n');
+        }
+        ret;
+    }
+    if (sym_kind[s] == S_GENERIC) {
+        not_yet(f, "spawning a generic function");
+        ret;
+    }
+    if (sym_kind[s] != S_FUNCTION) {
+        complain(f, "spawn starts a function of the program");
+        ret;
+    }
+    if (sym_async[s] != 0) {
+        complain(f, "spawn starts a function that is not async: an async function gives a future, which the function that makes it awaits");
+        ret;
+    }
+    if (is_rule(node_child[node_next[f]], R_TYPE_ARGS)) {
+        complain(node_next[f], "this function is not generic, so it takes no types");
+        ret;
+    }
+    if (sym_throws[s] != 0) {
+        not_yet(f, "spawning a function that throws");
+        ret;
+    }
+    if (sym_count[s] > MOST_GIVEN) {
+        not_yet(f, "spawning a function that takes more than 14 values");
+        ret;
+    }
+    i64 in 0..NODES a = spawn_first(n);
+    i64 in 0..PARTS from = sym_first[s];
+    for (i64 p = from; p < PARTS; p++) {
+        if (p - from >= sym_count[s] or failed) { break; }
+        i64 in 0..TYPES t = part_type[p];
+        if (part_pass[p] != P_COPY or not word_value(t) and not handle_type(t)) {
+            not_yet(f, "giving a thread more than words: a thread is given integers, bool, floats, channels and threads, by value");
+            ret;
+        }
+        if (a == 0) { break; }
+        if (is_rule(a, R_ARG)) {
+            not_yet(a, "an argument with a name");
+            ret;
+        }
+        check_given(a, t);
+        a = next_argument(a);
+    }
+    if (failed) { ret; }
+    i64 in 0..PARTS count = 0;
+    i64 in 0..NODES b = spawn_first(n);
+    for (i64 i = 0; i < PARTS; i++) {
+        if (b == 0) { break; }
+        if (count < PARTS - 1) { count = count + 1; }
+        b = next_argument(b);
+    }
+    if (count != sym_count[s]) {
+        if (wrong(f)) {
+            say_name(sym_name[s]);
+            say(" takes ");
+            say_value(sym_count[s]);
+            if (sym_count[s] == 1) { say(" argument, and is given "); } else { say(" arguments, and is given "); }
+            say_value(count);
+            put('\n');
+        }
+        ret;
+    }
+    i64 in 0..TYPES gives = sym_type[s];
+    if (gives != t_void and not word_value(gives)) {
+        not_yet(f, "a thread that gives back what is not a word: integers of 64 bits or less, bool and floats");
+        ret;
+    }
+    if (want != 0 and ty_elem[want] != gives) {
+        if (wrong(f)) {
+            say_name(sym_name[s]);
+            say(" gives ");
+            say_type(gives);
+            say(", and the thread is ");
+            say_type(want);
+            put('\n');
+        }
+        ret;
+    }
+    i64 in 0..SYMS g = global_in_thread(s);
+    if (g != 0 and wrong(f)) {
+        say("a thread shares nothing but its channels, and ");
+        say_name(sym_name[s]);
+        say(" or what it calls uses the global ");
+        say_name(sym_name[g]);
+        put('\n');
+        ret;
+    }
+    sym_spawned[s] = true;
+    node_sym[n] = s;
+    node_type[n] = thread_of(gives);
+}
+
+// ---- send, recv and join ----
+
+u8 chan_op(i64 in 0..NAMES name) {
+    if (name_is(name, "send")) { ret CH_SEND; }
+    if (name_is(name, "recv")) { ret CH_RECV; }
+    ret 0;
+}
+
+void chan_methods() {
+    name_method[name_of("send", 0, 4)] = true;
+    name_method[name_of("recv", 0, 4)] = true;
+}
+
+// A method of channel type t, or join of thread type t, made the first time it is used.
+i64 in 0..SYMS handle_method(i64 in 0..NODES f, i64 in 0..TYPES t, u8 which) {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sym_kind[s] == S_BUILTIN and sym_owner[s] == t and sym_op[s] == which) { ret s; }
+    }
+    i64 in 0..TYPES e = ty_elem[t];
+    i64 in 0..TYPES gives = t_void;
+    if (which == CH_RECV) { gives = e; }
+    if (which == TH_JOIN and e == t_void) { gives = built_enum(f, 2, 0, t_i64); }
+    if (which == TH_JOIN and e != t_void) { gives = built_enum(f, 2, e, t_i64); }
+    if (failed) { ret 0; }
+    if (syms >= SYMS - 1 or parts >= PARTS - 4) {
+        too_big("too many names declared");
+        ret 0;
+    }
+    syms = syms + 1;
+    i64 in 0..SYMS s = syms;
+    sym_kind[s] = S_BUILTIN;
+    sym_name[s] = name_at_node(f);
+    sym_node[s] = f;
+    sym_type[s] = gives;
+    sym_owner[s] = t;
+    sym_op[s] = which;
+    sym_throws[s] = 0;
+    sym_first[s] = parts;
+    sym_count[s] = 0;
+    list_part(s, t, P_COPY);
+    if (which == CH_SEND) { list_part(s, e, P_COPY); }
+    ret s;
+}
+
+i64 in 0..SYMS chan_method(i64 in 0..NODES f, i64 in 0..TYPES t) {
+    u8 which = chan_op(name_at_node(f));
+    if (which == 0) {
+        if (wrong(f)) {
+            say_type(t);
+            say(" has no method ");
+            say_name(name_at_node(f));
+            put('\n');
+        }
+        ret 0;
+    }
+    ret handle_method(f, t, which);
+}
+
+// join(w), at call n: gives result<T, i64>.
+i64 in 0..SYMS join_method(i64 in 0..NODES n, i64 in 0..NODES f) {
+    i64 in 0..NODES a = first_argument(n);
+    if (a == 0 or next_argument(a) != 0) {
+        complain(f, "join takes one thread");
+        ret 0;
+    }
+    i64 in 0..TYPES t = node_type[a];
+    if (ty_form[t] != F_THREAD) {
+        if (wrong(a)) {
+            say("join waits for a thread, and this is ");
+            say_type(t);
+            put('\n');
+        }
+        ret 0;
+    }
+    ret handle_method(f, t, TH_JOIN);
+}
+
+// ---- The code ----
+
+// The log2 of the smallest block of 8 << k bytes with room for bytes.
+i64 in 0..32 block_log(i64 in 0..MEM bytes) {
+    for (i64 k = 0; k < 31; k++) {
+        if (times(8, shifted(k)) >= bytes) { ret k; }
+    }
+    ret 31;
+}
+
+// 1 << k
+i64 in 0..MEM shifted(i64 in 0..32 k) {
+    i64 in 0..MEM v = 1;
+    for (i64 i = 0; i < 32; i++) {
+        if (i >= k) { break; }
+        v = times(v, 2);
+    }
+    ret v;
+}
+
+// chan<T> c = channel(n): a new channel, in temp 0.
+void code_chan_start(i64 in 0..NODES value) {
+    i64 in 0..65537 cap = capacity_of(value);
+    i64 in 0..65537 held_most = cap;
+    if (held_most < 1) { held_most = 1; }
+    li(4, block_log(plus(32, times(held_most, 8))));
+    call_routine(N_BLOCK);
+    li(SA, held_most);
+    mem("store64", SA, 0, 0);
+    mem("store64", ZR, 0, 8);
+    mem("store64", ZR, 0, 16);
+    li(SA, cap);
+    mem("store64", SA, 0, 24);
+    i64 in 0..16 r = into(0, SA);
+    move(r, 0);
+    hold(0, r);
+}
+
+// spawn f(...) at n: a new thread, which goes on after the one that runs, in temp 0. Its function is given its words where a call would put them, below the top of its
+// stack, and the registers it starts with are below those, with where it starts: Y_s, which calls the function, and ends the thread with what it gives back.
+void code_spawn(i64 in 0..NODES n) {
+    i64 in 0..SYMS s = node_sym[n];
+    i64 in 0..MEM[MOST_GIVEN] slot = 0;
+    i64 in 0..NODES a = spawn_first(n);
+    i64 in 0..PARTS from = sym_first[s];
+    i64 in 0..15 count = 0;
+    for (i64 p = from; p < PARTS; p++) {
+        if (a == 0 or count >= MOST_GIVEN or failed) { break; }
+        evaluate_given(a, part_type[p], 0);
+        slot[count] = room_for(8);
+        mem("store64", taken(0, SA), SP, slot[count]);
+        count = count + 1;
+        a = next_argument(a);
+    }
+    i64 in 0..32 k = block_log(plus(plus(THREAD_HEAD, THREAD_ROOM), sym_need[s]));
+    li(4, k);
+    call_routine(N_BLOCK);
+    mem("store64", ZR, 0, 16);
+    li(SA, times(8, shifted(k)));
+    op3("add", 1, 0, SA);
+    for (i64 i = 0; i < MOST_GIVEN; i++) {
+        if (i >= count) { break; }
+        mem("load64", 2, SP, slot[i]);
+        mem("store64", 2, 1, 0 - 8 * (i + 1));
+    }
+    say("    jal r3, Y");
+    say_value(s);
+    say("g\n");
+    mem("store64", 2, 1, 8 - SAVED);
+    li(SA, SAVED);
+    op3("sub", 2, 1, SA);
+    mem("store64", 2, 0, 8);
+    // Into the ring, after the thread that runs
+    li(SA, plus(heap_at, THREAD_VARS));
+    mem("load64", 2, SA, 0);
+    mem("load64", 3, 2, 0);
+    mem("store64", 3, 0, 0);
+    mem("store64", 0, 2, 0);
+    mem("load64", 3, SA, 8);
+    li(SB, 1);
+    op3("add", 3, 3, SB);
+    mem("store64", 3, SA, 8);
+    mem("store64", ZR, SA, 16);
+    i64 in 0..16 r = into(0, SA);
+    move(r, 0);
+    hold(0, r);
+}
+
+// c.send(v), c.recv() and join(w), at call, whose arguments are in temp and above it.
+void handle_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS s = node_sym[call];
+    u8 which = sym_op[s];
+    i64 in 0..DEEP second = above(temp);
+    move(1, taken(temp, SA));
+    if (which == CH_SEND) {
+        move(2, taken(second, SB));
+        call_routine(N_SEND);
+        ret;
+    }
+    if (which == CH_RECV) {
+        call_routine(N_RECV);
+        i64 in 0..16 r = into(temp, SA);
+        move(r, 0);
+        hold(temp, r);
+        ret;
+    }
+    call_routine(N_JOIN);
+    // ok, with what the thread gave back
+    i64 in 0..SYMS o = ty_struct[sym_type[s]];
+    i64 in 0..SYMS ok = case_in(o, name_of("ok", 0, 2));
+    i64 in 0..MEM area = room_for(sym_size[o]);
+    li(SA, sym_tag[ok]);
+    store(sym_tag_type[o], SA, SP, area, true);
+    i64 in 0..TYPES e = ty_elem[sym_owner[s]];
+    if (e != t_void) { store(e, 0, SP, plus(plus(area, sym_payload[o]), part_at[sym_first[ok]]), true); }
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// At the start of the program: main is the only thread, in a ring of its own.
+void start_threads() {
+    if (not threads_used()) { ret; }
+    say_at("    li r12, ", plus(plus(heap_at, THREAD_VARS), 24));
+    say_at("    li r13, ", plus(heap_at, THREAD_VARS));
+    say("    store64 r12, r13, 0\n    store64 r12, r12, 0\n    li r12, 1\n    store64 r12, r13, 8\n");
+}
+
+// Where each spawned function starts: Y_sg gives Y_ss's place in r2 and goes back to r3.
+void thread_starts() {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s >= globals_end) { ret; }
+        if (sym_kind[s] == S_FUNCTION and sym_spawned[s]) {
+            say("Y");
+            say_value(s);
+            say("g:\n    jal r2, Y");
+            say_value(s);
+            say("j\nY");
+            say_value(s);
+            say("s:\n    jal r15, F");
+            say_value(s);
+            say("\n    jmp N43\nY");
+            say_value(s);
+            say("j:\n    jr r3\n");
+        }
+    }
+}
+
+void thread_routines() {
+    if (not threads_used() and not futures_used()) { ret; }
+    i64 in 0..MEM vars = plus(heap_at, THREAD_VARS);
+    thread_starts();
+    // A block from the list of those let go of its size, or after what is used
+    say("N37:\n");
+    say_at("    li r12, ", plus(heap_at, BLOCK_LISTS));
+    say("    li r5, 3\n    shl r13, r4, r5\n    add r12, r12, r13\n    load64 r0, r12, 0\n    bnz r0, N37a\n");
+    say_at("    li r12, ", heap_at);
+    say("    load64 r0, r12, 0\n    li r5, 8\n    shl r5, r5, r4\n    add r13, r0, r5\n");
+    say_at("    li r2, ", HEAP_SIZE);
+    say("    ltu r2, r2, r13\n    bnz r2, N37z\n    store64 r13, r12, 0\n");
+    say_at("    li r2, ", HEAP_TABLE);
+    say("    add r0, r0, r2\n    add r0, r0, r12\n    jr r15\nN37a:\n    load64 r13, r0, 0\n    store64 r13, r12, 0\n    jr r15\nN37z:\n    li r1, 125\n    halt r1\n");
+    // The registers go below the stack, and the next thread's come back from below its stack.
+    say("N38:\n");
+    for (i64 r = 0; r < 14; r++) {
+        if (r != ZR) {
+            say("    store64 ");
+            say_reg(r);
+            say_at(", r14, -", 8 * (r + 1));
+        }
+    }
+    say("    store64 r15, r14, -120\n    li r12, 128\n    sub r14, r14, r12\n");
+    say_at("    li r12, ", vars);
+    say("    load64 r0, r12, 0\n    store64 r14, r0, 8\n    load64 r0, r0, 0\n    store64 r0, r12, 0\n    load64 r14, r0, 8\n");
+    say("N38r:\n    li r12, 128\n    add r14, r14, r12\n");
+    for (i64 r = 0; r < 14; r++) {
+        if (r != ZR) {
+            say("    load64 ");
+            say_reg(r);
+            say_at(", r14, -", 8 * (r + 1));
+        }
+    }
+    say("    load64 r15, r14, -120\n    jr r15\n");
+    // Waiting: one more that could not go on
+    say("N39:\n");
+    say_at("    li r12, ", vars);
+    say("    load64 r13, r12, 16\n    li r12, 1\n    add r13, r13, r12\n");
+    say_at("    li r12, ", vars);
+    say("    store64 r13, r12, 16\n    load64 r12, r12, 8\n    ltu r12, r12, r13\n    bnz r12, N39z\n    jmp N38\nN39z:\n    li r1, 124\n    halt r1\n");
+    // send: wait for room, put the value in, and with capacity 0 wait until it is received
+    say("N40:\n    li r12, 8\n    sub r14, r14, r12\n    store64 r15, r14, 0\n");
+    say("N40a:\n    load64 r3, r1, 8\n    load64 r4, r1, 16\n    sub r5, r3, r4\n    load64 r12, r1, 0\n    ltu r13, r5, r12\n    bnz r13, N40b\n    jal r15, N39\n    jmp N40a\n");
+    say("N40b:\n    remu r5, r3, r12\n    li r13, 3\n    shl r5, r5, r13\n    add r5, r5, r1\n    store64 r2, r5, 32\n    li r13, 1\n    add r13, r3, r13\n    store64 r13, r1, 8\n");
+    say_at("    li r12, ", vars);
+    say("    store64 r11, r12, 16\n    load64 r12, r1, 24\n    bnz r12, N40d\n");
+    say("N40c:\n    load64 r4, r1, 16\n    ltu r13, r3, r4\n    bnz r13, N40d\n    jal r15, N39\n    jmp N40c\n");
+    say("N40d:\n    load64 r15, r14, 0\n    li r12, 8\n    add r14, r14, r12\n    jr r15\n");
+    // recv: wait for a value, and take it
+    say("N41:\n    li r12, 8\n    sub r14, r14, r12\n    store64 r15, r14, 0\n");
+    say("N41a:\n    load64 r3, r1, 8\n    load64 r4, r1, 16\n    eq r13, r3, r4\n    bnz r13, N41w\n    load64 r12, r1, 0\n    remu r5, r4, r12\n    li r13, 3\n    shl r5, r5, r13\n");
+    say("    add r5, r5, r1\n    load64 r0, r5, 32\n    li r13, 1\n    add r4, r4, r13\n    store64 r4, r1, 16\n");
+    say_at("    li r12, ", vars);
+    say("    store64 r11, r12, 16\n    load64 r15, r14, 0\n    li r12, 8\n    add r14, r14, r12\n    jr r15\nN41w:\n    jal r15, N39\n    jmp N41a\n");
+    // join: wait for the thread to end
+    say("N42:\n    li r12, 8\n    sub r14, r14, r12\n    store64 r15, r14, 0\n");
+    say("N42a:\n    load64 r13, r1, 16\n    bnz r13, N42b\n    jal r15, N39\n    jmp N42a\n");
+    say("N42b:\n    load64 r0, r1, 24\n    load64 r15, r14, 0\n    li r12, 8\n    add r14, r14, r12\n    jr r15\n");
+    // A thread ends: what it gives back is kept, it leaves the ring, and the next one goes on.
+    say("N43:\n");
+    say_at("    li r12, ", vars);
+    say("    load64 r1, r12, 0\n    store64 r0, r1, 24\n    li r13, 1\n    store64 r13, r1, 16\n    mov r2, r1\n");
+    say("N43a:\n    load64 r3, r2, 0\n    eq r13, r3, r1\n    bnz r13, N43b\n    mov r2, r3\n    jmp N43a\n");
+    say("N43b:\n    load64 r3, r1, 0\n    store64 r3, r2, 0\n    store64 r3, r12, 0\n    load64 r13, r12, 8\n    li r4, 1\n    sub r13, r13, r4\n    store64 r13, r12, 8\n");
+    say("    store64 r11, r12, 16\n    load64 r14, r3, 8\n    jmp N38r\n");
+}
+
+// ---- What is proved ----
+
+// What a thread is given has the types of its function's parameters.
+void prove_spawn(i64 in 0..NODES n) {
+    i64 in 0..SYMS s = node_sym[n];
+    i64 in 0..NODES a = spawn_first(n);
+    i64 in 0..PARTS from = sym_first[s];
+    for (i64 p = from; p < PARTS; p++) {
+        if (a == 0 or failed) { ret; }
+        prove_given(a, part_type[p]);
+        a = next_argument(a);
+    }
+}

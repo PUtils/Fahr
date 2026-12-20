@@ -1,0 +1,637 @@
+// async, await and future<T>.
+//
+// A call to an async function does not run it: it makes a future, which goes into the queue of the thread that makes it. Each await runs that thread's queue, the
+// oldest future first, until it is empty, and then takes the value of the future it waits for. A future runs on a stack of its own, in its block, so one that awaits
+// in turn runs the queue from there. Nothing runs a future but an await, so what a program does is the same every time.
+//
+// A future is kept only in a variable of the function that makes it, and that function awaits it once, in the block it is made in. So a future cannot be awaited
+// while it runs, and every future is awaited.
+//
+// What an async function throws is kept in its future. With wait async it comes out where that future is awaited. With err async it comes out at the first await
+// of anything in the function that made it, from the time the future has run, and again where it is awaited.
+//
+// A future's block: the next in the queue, whether it has run (0 not yet, 1 it runs, 2 it has), the thread it belongs to, what it gave back, what it threw and
+// its value, whether that came out, where its runner is, the log2 of the block's size, the stack of whoever ran it, and the values it is given. Its stack is the
+// rest of the block, from the top down.
+
+@A_PLAIN (1)
+@A_WAIT (2)
+@A_ERR (3)
+
+@N_FUTURES (44)     // runs the futures of the thread that runs, the oldest first, until there are none
+@FUTURE_QUEUE (56)  // after the thread variables: the newest future that has not run
+@FUTURE_HEAD (192)  // the words of a future's block before its stack
+@MOST_ALL (16)      // the most futures one all(...) waits for
+
+// ---- The types ----
+
+bool future_type(i64 in 0..TYPES t) { ret ty_form[t] == F_FUTURE; }
+
+i64 in 0..TYPES future_of(i64 in 0..TYPES t) { ret make_type(F_FUTURE, 0, M_NONE, false, 0, 0, t, 0, false, 0); }
+
+// future<T>, at m
+i64 in 0..TYPES make_future(i64 in 0..NODES m, i64 in 0..NODES args) {
+    i64 in 0..NODES a = node_next[node_child[args]];
+    if (sort_of(node_next[a]) != K_MORE) {
+        complain(m, "future has one type: future<T>");
+        ret 0;
+    }
+    if (sort_of(a) == K_VOID) { ret future_of(t_void); }
+    i64 in 0..TYPES e = type_arg(a);
+    if (failed) { ret 0; }
+    if (not word_value(e)) {
+        not_yet(a, "a future of what is not a word: integers of 64 bits or less, bool and floats");
+        ret 0;
+    }
+    ret future_of(e);
+}
+
+bool futures_used() {
+    for (i64 t = 1; t < TYPES; t++) {
+        if (t > types) { ret false; }
+        if (future_type(t)) { ret true; }
+    }
+    ret false;
+}
+
+// ---- async in front of a function ----
+
+// The kind of async word w is, or 0: async, wait async or err async.
+u8 async_word(i64 in 0..NODES w) {
+    if (sort_of(w) == K_ASYNC and node_rule[w] == 0) { ret A_PLAIN; }
+    if (not is_rule(w, R_WORD)) { ret 0; }
+    i64 in 0..NODES first = node_child[w];
+    if (sort_of(first) == K_ASYNC) { ret A_PLAIN; }
+    if (sort_of(node_next[first]) != K_ASYNC) { ret 0; }
+    if (word_is(first, "wait")) { ret A_WAIT; }
+    if (word_is(first, "err")) { ret A_ERR; }
+    ret 0;
+}
+
+// What an async function s, whose word is w, can be: what it is given and gives are words, and it says wait or err exactly when it throws.
+void check_async_head(i64 in 0..SYMS s, i64 in 0..NODES w) {
+    u8 mode = sym_async[s];
+    if (sym_name[s] == name_of("main", 0, 4)) {
+        complain(w, "main is not async: the program ends when main does");
+        ret;
+    }
+    if (sym_owner[s] != 0) {
+        not_yet(w, "an async method");
+        ret;
+    }
+    if (sym_throws[s] > 0 and mode == A_PLAIN) {
+        complain(w, "an async function that throws says wait async, which keeps a throw until its future is awaited, or err async, which brings it out at the next await");
+        ret;
+    }
+    if (sym_throws[s] == 0 and mode != A_PLAIN) {
+        complain(w, "wait and err say where a throw comes out, and this function throws nothing: say async alone");
+        ret;
+    }
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= sym_throws[s]) { break; }
+        if (not word_value(thrown_by(s, i))) {
+            not_yet(w, "an async function that throws what is not a word: integers of 64 bits or less, bool and floats");
+            ret;
+        }
+    }
+    i64 in 0..TYPES gives = sym_type[s];
+    if (gives != t_void and not word_value(gives)) {
+        not_yet(w, "an async function that gives what is not a word: integers of 64 bits or less, bool and floats");
+        ret;
+    }
+    if (sym_count[s] > MOST_GIVEN) {
+        not_yet(w, "an async function that takes more than 14 values");
+        ret;
+    }
+    i64 in 0..PARTS from = sym_first[s];
+    for (i64 p = from; p < PARTS; p++) {
+        if (p - from >= sym_count[s]) { break; }
+        i64 in 0..TYPES t = part_type[p];
+        if (part_pass[p] != P_COPY or not word_value(t) and ty_form[t] != F_CHAN and ty_form[t] != F_THREAD) {
+            not_yet(w, "an async function given more than words: it is given integers, bool, floats, channels and threads, by value");
+            ret;
+        }
+    }
+}
+
+// ---- await ----
+
+// Whether block k is the body of a try, which a future can be awaited in.
+bool try_body(i64 in 0..NODES k) {
+    for (i64 j = k - 1; j > 0; j--) {
+        if (j < k - 3) { ret false; }
+        if (is_rule(j, R_TRY) and node_next[node_child[j]] == k) { ret true; }
+    }
+    ret false;
+}
+
+// The innermost block that node x is in, a try's own block left out.
+i64 in 0..NODES block_of(i64 in 0..NODES x) {
+    for (i64 k = x - 1; k > 0; k--) {
+        if (is_rule(k, R_BLOCK) and node_end[k] > x and not try_body(k)) { ret k; }
+    }
+    ret 0;
+}
+
+// The async function a future comes from: the one a call to it is to, or the one that made a future variable.
+i64 in 0..SYMS future_from(i64 in 0..NODES x) {
+    i64 in 0..SYMS s = node_sym[x];
+    if (node_rule[x] == 0 and s != 0 and sym_kind[s] == S_LOCAL) { ret sym_from[s]; }
+    ret s;
+}
+
+// Whether future v, an err async one, is made before await a and awaited there or after it, so what it throws can come out at a.
+bool err_live(i64 in 0..SYMS v, i64 in 0..NODES a) {
+    if (sym_kind[v] != S_LOCAL or not future_type(sym_type[v])) { ret false; }
+    if (sym_async[sym_from[v]] != A_ERR) { ret false; }
+    ret sym_node[v] < a and (sym_awaited[v] == 0 or sym_awaited[v] >= a);
+}
+
+// A future that await a waits for, at x: a future variable, made in this block and not awaited yet, or a call to an async function. Gives the async function.
+i64 in 0..SYMS check_awaited(i64 in 0..NODES a, i64 in 0..NODES x) {
+    if (node_rule[x] == 0 and sort_of(x) == K_NAME) {
+        i64 in 0..NAMES nm = name_at_node(x);
+        i64 in 0..SYMS s = name_sym[nm];
+        if (s == 0 or sym_kind[s] != S_LOCAL or not future_type(sym_type[s])) {
+            // The name is already the subject of an error up the block: say no more about it.
+            if (spoiled[nm]) { hush(); ret 0; }
+            complain(x, "await waits for a future: a future<T> variable, or a call to an async function");
+            ret 0;
+        }
+        if (sym_awaited[s] != 0) {
+            complain(x, "this future is awaited already, and a future is awaited once");
+            ret 0;
+        }
+        if (block_of(x) != block_of(sym_node[s])) {
+            complain(x, "a future is awaited in the block it is made in, not in a loop, an if or a block inside it, so it is awaited once");
+            ret 0;
+        }
+        sym_awaited[s] = a;
+        node_sym[x] = s;
+        node_type[x] = sym_type[s];
+        send(x, sym_type[s]);
+        ret sym_from[s];
+    }
+    if (call_form(x)) {
+        i64 in 0..SYMS g = node_sym[x];
+        if (g == 0 or sym_kind[g] != S_FUNCTION or sym_async[g] == 0) {
+            complain(x, "await waits for a future, and this is not a call to an async function");
+            ret 0;
+        }
+        ret g;
+    }
+    complain(x, "await waits for a future: a future<T> variable, or a call to an async function");
+    ret 0;
+}
+
+// Whether n is a call, f(...)
+bool call_form(i64 in 0..NODES n) {
+    if (not is_rule(n, R_PRIMARY) and not is_rule(n, R_CALL)) { ret false; }
+    i64 in 0..NODES f = node_child[n];
+    ret sort_of(f) == K_NAME and is_rule(node_next[f], R_CALL_ARGS);
+}
+
+// Whether x is all(...)
+bool is_all(i64 in 0..NODES x) {
+    ret call_form(x) and word_is(node_child[x], "all");
+}
+
+// The calls that await x waits for are typed as the parts of the expression it is in, before it. A future variable is not: it is only awaited.
+void visit_awaited(i64 in 0..NODES x, edit i64 in 0..FRAMES waiting) {
+    if (is_all(x)) {
+        i64 in 0..NODES k = first_argument(x);
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { ret; }
+            if (call_form(k)) { to_visit(k, waiting); }
+            k = next_argument(k);
+        }
+        ret;
+    }
+    if (call_form(x)) { to_visit(x, waiting); }
+}
+
+// Each call that await x waits for goes as the future it gives.
+void want_awaited(i64 in 0..NODES x) {
+    if (is_all(x)) {
+        i64 in 0..NODES k = first_argument(x);
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { ret; }
+            if (call_form(k)) { node_want[k] = node_type[k]; }
+            k = next_argument(k);
+        }
+        ret;
+    }
+    if (call_form(x)) { node_want[x] = node_type[x]; }
+}
+
+// What is given to each call that await x waits for is proved, as for any call.
+void prove_awaited(i64 in 0..NODES x, edit i64 in 0..FRAMES waiting) {
+    if (is_all(x)) {
+        i64 in 0..NODES k = first_argument(x);
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { ret; }
+            if (call_form(k)) { visit(k, node_type[k], waiting); }
+            k = next_argument(k);
+        }
+        ret;
+    }
+    if (call_form(x)) { visit(x, node_type[x], waiting); }
+}
+
+// await x as a statement: what each of its calls is given is proved.
+void follow_await(i64 in 0..NODES x) {
+    if (is_all(x)) {
+        i64 in 0..NODES k = first_argument(x);
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0 or failed) { ret; }
+            if (call_form(k)) { prove(k, node_type[k]); }
+            k = next_argument(k);
+        }
+        ret;
+    }
+    if (call_form(x)) { prove(x, node_type[x]); }
+}
+
+// await x as a statement: its calls are typed one by one, as each is an expression of its own.
+void type_awaited_calls(i64 in 0..NODES x) {
+    if (is_all(x)) {
+        i64 in 0..NODES k = first_argument(x);
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0 or failed) { ret; }
+            if (call_form(k)) {
+                type_expression(k);
+                if (not failed) { send(k, node_type[k]); }
+            }
+            k = next_argument(k);
+        }
+        ret;
+    }
+    if (call_form(x)) {
+        type_expression(x);
+        if (not failed) { send(x, node_type[x]); }
+    }
+}
+
+// What can be thrown at await a, whose futures come from g: what g throws, and what each err async future that can come out here throws.
+void check_await_throws(i64 in 0..NODES a, i64 in 0..SYMS g) {
+    if (g != 0 and sym_async[g] != A_PLAIN) {
+        for (i64 i = 0; i < PARTS; i++) {
+            if (i >= sym_throws[g] or failed) { break; }
+            check_caught(a, thrown_by(g, i));
+        }
+    }
+    for (i64 v = sym_locals[fn]; v < SYMS; v++) {
+        if (v > syms or failed) { break; }
+        if (err_live(v, a)) {
+            i64 in 0..SYMS h = sym_from[v];
+            for (i64 i = 0; i < PARTS; i++) {
+                if (i >= sym_throws[h] or failed) { break; }
+                check_caught(a, thrown_by(h, i));
+            }
+        }
+    }
+}
+
+// await x at a, as a value unless alone is set. Gives the type of its value.
+i64 in 0..TYPES type_await(i64 in 0..NODES a, i64 in 0..NODES x, bool alone) {
+    if (is_all(x)) { ret type_await_all(a, x, alone); }
+    i64 in 0..SYMS g = check_awaited(a, x);
+    if (failed) { ret 0; }
+    check_await_throws(a, g);
+    if (failed) { ret 0; }
+    i64 in 0..TYPES t = sym_type[g];
+    if (t == t_void and not alone) {
+        complain(a, "this future gives nothing");
+        ret 0;
+    }
+    ret t;
+}
+
+// await all(x, y, ...): the futures in the order written, each awaited, whose values make an array.
+i64 in 0..TYPES type_await_all(i64 in 0..NODES a, i64 in 0..NODES x, bool alone) {
+    // all is a word here, not a function or a variable.
+    node_sym[x] = 0;
+    node_sym[node_child[x]] = 0;
+    node_type[x] = 0;
+    i64 in 0..NODES k = first_argument(x);
+    if (k == 0) {
+        complain(x, "all waits for one future or more");
+        ret 0;
+    }
+    i64 in 0..TYPES t = 0;
+    i64 in 0..LONG count = 0;
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or failed) { break; }
+        i64 in 0..SYMS g = check_awaited(a, k);
+        if (failed) { ret 0; }
+        check_await_throws(a, g);
+        if (failed) { ret 0; }
+        if (count == 0) { t = sym_type[g]; }
+        if (sym_type[g] != t and not alone) {
+            if (wrong(k)) {
+                say("all gives an array, so its futures give one type, and this gives ");
+                say_type(sym_type[g]);
+                say(" after ");
+                say_type(t);
+                put('\n');
+            }
+            ret 0;
+        }
+        if (count < LONG - 1) { count = count + 1; }
+        k = next_argument(k);
+    }
+    if (count > MOST_ALL) {
+        not_yet(x, "all(...) of more than 16 futures");
+        ret 0;
+    }
+    if (alone) { ret t_void; }
+    if (t == t_void) {
+        complain(a, "these futures give nothing");
+        ret 0;
+    }
+    i64 in 0..TYPES r = array_type(t, count, false);
+    node_over[x] = r;
+    ret r;
+}
+
+// Each future variable of function s is awaited.
+void check_awaited_all(i64 in 0..SYMS s) {
+    for (i64 v = sym_locals[s]; v < SYMS; v++) {
+        if (v > syms or failed) { ret; }
+        if (sym_kind[v] == S_LOCAL and future_type(sym_type[v]) and sym_awaited[v] == 0) {
+            complain(sym_node[v], "this future is never awaited: await it in the block it is made in");
+        }
+    }
+}
+
+// future<T> x = f(...), where f is async.
+void check_future_start(i64 in 0..NODES name, i64 in 0..NODES value, i64 in 0..TYPES t) {
+    if (value == 0 or not call_form(value)) {
+        complain(name, "a future starts as a call to an async function: future<T> x = f(...)");
+        ret;
+    }
+    if (node_next[value] != 0 and sort_of(node_next[value]) != K_SEMI) {
+        complain(node_next[value], "making a future cannot fail, so it needs no else");
+        ret;
+    }
+    check_given(value, t);
+    if (failed) { ret; }
+    i64 in 0..SYMS g = node_sym[value];
+    if (g == 0 or sym_kind[g] != S_FUNCTION or sym_async[g] == 0) {
+        complain(value, "a future starts as a call to an async function: future<T> x = f(...)");
+        ret;
+    }
+    i64 in 0..SYMS v = declare_local(name, t);
+    if (v == 0) { ret; }
+    sym_from[v] = g;
+    sym_awaited[v] = 0;
+}
+
+// ---- The code ----
+
+// The log2 of the size of the block of a future of g.
+i64 in 0..32 future_log(i64 in 0..SYMS g) {
+    ret block_log(plus(plus(FUTURE_HEAD, 16), plus(THREAD_ROOM, sym_need[g])));
+}
+
+// A call to async function g, at call, whose arguments are in temp and after: a new future in the queue, in temp.
+void future_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS g = node_sym[call];
+    sym_queued[g] = true;
+    i64 in 0..MEM[MOST_GIVEN] slot = 0;
+    i64 in 0..DEEP at = temp;
+    for (i64 i = 0; i < MOST_GIVEN; i++) {
+        if (i >= sym_count[g]) { break; }
+        slot[i] = room_for(8);
+        mem("store64", taken(at, SB), SP, slot[i]);
+        at = above(at);
+    }
+    i64 in 0..32 k = future_log(g);
+    li(4, k);
+    call_routine(N_BLOCK);
+    i64 in 0..MEM vars = plus(heap_at, THREAD_VARS);
+    mem("store64", ZR, 0, 8);
+    li(SA, vars);
+    mem("load64", 2, SA, 0);
+    mem("store64", 2, 0, 16);
+    mem("store64", ZR, 0, 32);
+    mem("store64", ZR, 0, 48);
+    li(2, k);
+    mem("store64", 2, 0, 64);
+    say("    jal r3, Z");
+    say_value(g);
+    say("g\n");
+    mem("store64", 2, 0, 56);
+    for (i64 i = 0; i < MOST_GIVEN; i++) {
+        if (i >= sym_count[g]) { break; }
+        mem("load64", 2, SP, slot[i]);
+        mem("store64", 2, 0, plus(80, 8 * i));
+    }
+    // Into the queue, as the newest
+    li(SA, vars);
+    mem("load64", 2, SA, FUTURE_QUEUE);
+    mem("store64", 2, 0, 0);
+    mem("store64", 0, SA, FUTURE_QUEUE);
+    i64 in 0..16 r = into(temp, SA);
+    move(r, 0);
+    hold(temp, r);
+}
+
+// The queue runs: what is kept in registers is put away, as for a call, and is there again after it.
+void run_queue(i64 in 0..DEEP temp) {
+    for (i64 i = 0; i < 5; i++) {
+        if (i < temp and temp_in[i] == 0) { mem("store64", i + 6, SP, 8 + i * 8); }
+    }
+    calls_out = true;
+    call_weight = more_used(call_weight);
+    keep_over_call(false);
+    needs[N_FUTURES] = true;
+    say("    jal r15, N44\n");
+    keep_over_call(true);
+    for (i64 i = 0; i < 5; i++) {
+        if (i < temp and temp_in[i] == 0) { mem("load64", i + 6, SP, 8 + i * 8); }
+    }
+    forget_kept();
+}
+
+// What the future in register r threw, if anything, is thrown here, as by a call to g.
+void throw_kept(i64 in 0..SYMS g, i64 in 0..16 r) {
+    mem("load64", 4, r, 32);
+    mem("store64", 4, ZR, err_at);
+    mem("load64", 4, r, 40);
+    mem("store64", 4, ZR, plus(err_at, 8));
+    after_throwing(g);
+}
+
+// What each err async future that has run and thrown, and is not awaited here, threw comes out at await a, the first made first.
+void err_come_out(i64 in 0..NODES a, i64 in 0..NODES x) {
+    for (i64 v = sym_locals[fn]; v < SYMS; v++) {
+        if (v > last_local) { ret; }
+        if (err_live(v, a) and sym_awaited[v] != a) {
+            i64 in 0..MEM past = new_label();
+            i64 in 0..16 r = local_in(v, 1);
+            move(1, r);
+            mem("load64", 4, 1, 48);
+            op3("eq", 4, 4, ZR);
+            jump_if_not(4, past);
+            mem("load64", 4, 1, 32);
+            jump_if_not(4, past);
+            li(4, 1);
+            mem("store64", 4, 1, 48);
+            throw_kept(sym_from[v], 1);
+            put_label(past);
+        }
+    }
+}
+
+// The future in register 1 goes back to the blocks let go of its size.
+void let_future_go() {
+    mem("load64", 4, 1, 64);
+    li(5, 3);
+    op3("shl", 4, 4, 5);
+    li(5, plus(heap_at, BLOCK_LISTS));
+    op3("add", 4, 4, 5);
+    mem("load64", 5, 4, 0);
+    mem("store64", 5, 1, 0);
+    mem("store64", 1, 4, 0);
+}
+
+// await x at a, with its value in temp: what it waits for is worked out first, each future in a temp of its own, and then V_AWAIT awaits them.
+void start_await(i64 in 0..NODES a, i64 in 0..NODES x, i64 in 0..DEEP temp) {
+    do_next(V_AWAIT, a, x, 0, temp, 0);
+    if (not is_all(x)) {
+        do_next(V_VALUE, x, 0, node_type[x], temp, 0);
+        ret;
+    }
+    i64 in 0..NODES[MOST_ALL] k = 0;
+    i64 in 0..17 count = 0;
+    i64 in 0..NODES f = first_argument(x);
+    for (i64 i = 0; i < MOST_ALL; i++) {
+        if (f == 0) { break; }
+        k[i] = f;
+        count = i + 1;
+        f = next_argument(f);
+    }
+    for (i64 i = MOST_ALL - 1; i >= 0; i--) {
+        if (i < count) {
+            i64 at = temp + i;
+            if (at in 0..DEEP) { do_next(V_VALUE, k[i], 0, node_type[k[i]], at, 0); }
+        }
+    }
+}
+
+// await x at a as a statement.
+void evaluate_await(i64 in 0..NODES a, i64 in 0..NODES x) {
+    todo = 0;
+    start_await(a, x, 0);
+    work();
+}
+
+// The futures of await x at a are in temp and after. Each is kept in the frame, the queue runs, what is thrown comes out, and then the values: one in temp, or for
+// all(...) an array whose address is in temp.
+void code_await(i64 in 0..NODES a, i64 in 0..NODES x, i64 in 0..DEEP temp) {
+    i64 in 0..MEM first = 0;
+    i64 in 0..17 count = 0;
+    bool many = is_all(x);
+    i64 in 0..NODES k = x;
+    if (many) { k = first_argument(x); }
+    i64 in 0..DEEP at = temp;
+    for (i64 i = 0; i < MOST_ALL; i++) {
+        if (k == 0 or failed) { break; }
+        i64 in 0..MEM slot = room_for(8);
+        if (i == 0) { first = slot; }
+        mem("store64", taken(at, SA), SP, slot);
+        at = above(at);
+        count = i + 1;
+        if (many) { k = next_argument(k); } else { k = 0; }
+    }
+    run_queue(temp);
+    err_come_out(a, x);
+    k = x;
+    if (many) { k = first_argument(x); }
+    for (i64 i = 0; i < MOST_ALL; i++) {
+        if (k == 0 or failed) { break; }
+        i64 in 0..SYMS g = future_from(k);
+        if (sym_throws[g] > 0) {
+            mem("load64", 1, SP, plus(first, 8 * i));
+            throw_kept(g, 1);
+        }
+        if (many) { k = next_argument(k); } else { k = 0; }
+    }
+    i64 in 0..TYPES t = 0;
+    if (many) { t = node_over[x]; }
+    i64 in 0..MEM area = 0;
+    i64 in 0..MEM size = 0;
+    if (t != 0) {
+        size = bytes_of(ty_elem[t]);
+        area = room_for(bytes_of(t));
+    }
+    i64 in 0..16 r = into(temp, SA);
+    for (i64 i = 0; i < MOST_ALL; i++) {
+        if (i >= count) { break; }
+        mem("load64", 1, SP, plus(first, 8 * i));
+        if (t != 0) {
+            mem("load64", 2, 1, 24);
+            store(ty_elem[t], 2, SP, plus(area, times(i, size)), true);
+        } else if (not many) {
+            mem("load64", r, 1, 24);
+        }
+        let_future_go();
+    }
+    if (t != 0) { frame_address(r, area); }
+    hold(temp, r);
+}
+
+// Where each async function that a future is made of runs: Z_gg gives Z_gs's place in r2 and goes back to r3, as Y_sg does for a thread. Z_gs is given the future in r1. It moves to the
+// future's stack, gives the function its values, calls it, and keeps what it gives back and what it throws.
+void future_starts() {
+    for (i64 g = 1; g < SYMS; g++) {
+        if (g >= globals_end) { ret; }
+        if (sym_kind[g] == S_FUNCTION and sym_queued[g]) {
+            say("Z");
+            say_value(g);
+            say("g:\n    jal r2, Z");
+            say_value(g);
+            say("j\nZ");
+            say_value(g);
+            say("s:\n    store64 r14, r1, 72\n");
+            say_at("    li r12, ", times(8, shifted(future_log(g))));
+            say("    add r14, r1, r12\n    store64 r15, r14, -8\n    store64 r1, r14, -16\n    li r12, 16\n    sub r14, r14, r12\n");
+            for (i64 i = 0; i < MOST_GIVEN; i++) {
+                if (i >= sym_count[g]) { break; }
+                mem("load64", 2, 1, plus(80, 8 * i));
+                mem("store64", 2, SP, 0 - 8 * (i + 1));
+            }
+            say("    jal r15, F");
+            say_value(g);
+            say("\n    load64 r1, r14, 0\n    store64 r0, r1, 24\n    li r2, 2\n    store64 r2, r1, 8\n");
+            if (sym_throws[g] > 0) {
+                mem("load64", 2, ZR, err_at);
+                mem("store64", 2, 1, 32);
+                mem("load64", 2, ZR, plus(err_at, 8));
+                mem("store64", 2, 1, 40);
+                mem("store64", ZR, ZR, err_at);
+            }
+            say("    load64 r15, r14, 8\n    load64 r14, r1, 72\n    jr r15\nZ");
+            say_value(g);
+            say("j:\n    jr r3\n");
+        }
+    }
+}
+
+void future_routines() {
+    if (not futures_used()) { ret; }
+    i64 in 0..MEM vars = plus(heap_at, THREAD_VARS);
+    future_starts();
+    // The oldest future of the thread that runs is the last of its in the queue. It leaves the queue, and runs, and then the queue is looked at again.
+    say("N44:\n    li r12, 8\n    sub r14, r14, r12\n    store64 r15, r14, 0\nN44a:\n");
+    say_at("    li r12, ", vars);
+    say_at("    load64 r3, r12, ", 0);
+    say_at("    li r13, ", FUTURE_QUEUE);
+    say("    add r2, r12, r13\n    li r1, 0\n    li r5, 0\n");
+    say("N44b:\n    load64 r4, r2, 0\n    eq r13, r4, r11\n    bnz r13, N44c\n    load64 r13, r4, 16\n    eq r13, r13, r3\n    bnz r13, N44m\n    mov r2, r4\n    jmp N44b\n");
+    say("N44m:\n    mov r1, r4\n    mov r5, r2\n    mov r2, r4\n    jmp N44b\n");
+    say("N44c:\n    eq r13, r1, r11\n    bnz r13, N44z\n    load64 r4, r1, 0\n    store64 r4, r5, 0\n    li r13, 1\n    store64 r13, r1, 8\n    load64 r5, r1, 56\n");
+    say("    jal r15, N44j\n    jmp N44a\nN44j:\n    jr r5\n");
+    say("N44z:\n    load64 r15, r14, 0\n    li r12, 8\n    add r14, r14, r12\n    jr r15\n");
+}

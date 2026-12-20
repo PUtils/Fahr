@@ -366,6 +366,24 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   gives `K` and `V` their types. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
   keys that are not integers of 64 bits or less or `bool`, values of `str`, `for (edit ...)`, a map given by value, given back, in a struct, in an array, as a
   global or put in another with `=`, `hash(x, method)`, and maps in HOL4's form.
+- **Threads.** `chan<T> c = channel(n)` makes a channel that holds `n` values, and `channel()` one that holds none, so a send waits until its value is
+  received. `c.send(v)` waits for room and `c.recv()` for a value. `thread<T> w = spawn f(...)` starts a thread, or `spawn f(...);` one that is not kept,
+  and `join(w)` waits for it to end and gives `result<T, i64>`. For now every thread runs in the one machine, and a thread runs until it waits, when the
+  next in a ring goes on. A receive always waits, and nothing can ask whether a value is there, so the output never depends on the order threads run in.
+  A thread is given only integers, `bool`, floats, channels and threads, by value, and nothing it calls may use a global, so it shares nothing but its
+  channels. Channels and threads are blocks in the same memory as a list's nodes, and a thread's stack is the rest of its block, as big as its function needs.
+  When every thread waits, none can go on, and the program ends with 124, saying nothing, which is not decided yet. When `main` ends, so does the program.
+  Not yet: a thread's own machine, protocols and `c.other()`, sending what is not a word, `share()`, a capacity that is not written there, `spawn` with a
+  closure or of a function that throws or is generic, a channel or thread in a struct, an array, a global or given back, `join` giving an `err`, as a panic in
+  a thread ends the whole program, letting a thread's memory go, and threads in HOL4's form.
+- **`async` and `await`.** A call to an `async` function gives a `future<T>`, kept as `future<T> x = f(...)` or awaited straight away, `await f(...)`.
+  The call only puts the future in the queue of its thread. Each `await` runs that queue, the oldest future first, on a stack of the future's own, and then
+  takes the value, so nothing runs a future but an await and the output is the same every time. `await all(x, y)` awaits them in the order written and gives
+  an array of their values. A future is kept only in a variable of the function that makes it, which awaits it once, in the block it was made in, and one
+  never awaited is a compile error. What `wait async` throws comes out where its future is awaited; what `err async` throws, at the next await of anything in
+  the function that made it, and again at its own await. An async function that throws says one of the two, and one that does not says neither. Not yet:
+  futures of what is not a word, an async function given more than words or throwing what is not a word, an async method, `race` and `select`, `nondet`,
+  `sleep`, and I/O that waits, such as `readFileAsync`.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
@@ -396,6 +414,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`strgen.mfahr`](strgen.mfahr) | The code for `str`, and the calls to the library |
 | [`lists.mfahr`](lists.mfahr) | `list<T>`: its type, its methods, a loop over it, their code, and the routines for its nodes |
 | [`maps.mfahr`](maps.mfahr) | `map<K,V>`: its type, its methods, a loop over it, their code, SipHash-1-3, and the routines for its table |
+| [`threads.mfahr`](threads.mfahr) | Channels and threads: their types, `spawn`, `send`, `recv` and `join`, and the routines that run the threads in turn |
+| [`futures.mfahr`](futures.mfahr) | `async`, `await` and `future<T>`: the checks, the queue each thread runs at an await, and where what is thrown comes out |
 | [`strcode.mfahr`](strcode.mfahr) | The library, as `lib/make.py` writes it. Not to be changed by hand |
 
 ## Debug info
@@ -424,7 +444,7 @@ the bytecode level, and with it the source level switches on. The format is [`de
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
 way and shows that there is only one reading. It does so for each example in the grammar, each program in [examples](../examples), a list of odd numbers, texts and
 signs, and programs made up from the rules at random, some with a token left out, doubled, changed or moved. What the grammar refuses, frc has to refuse. Common
-mistakes have a message of their own, and each is checked too, as are 200 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 88 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
+mistakes have a message of their own, and each is checked too, as are 258 small programs about names and types, 63 about proofs, and 103 about contracts and loops, wrong ones and right ones that look wrong, 88 about `fahr.config` and recursion, and 23 about separate compilation, each with the signature tables a project would feed in, as well as the [`examples/modules`](../examples/modules) project checked through the launcher on disk.
 
 **The definition runs what frc prints.** [`programs.py`](../hol/programs.py) has frc print five programs in HOL4's form, and [a theory](../hol/fahrProgramsScript.sml) runs each by the
 definition. Life, the fire, `sum_to` and [`shared.fahr`](../tests/shared.fahr) have to give what microFahr's compiler makes of the same source, byte for byte.
@@ -484,5 +504,5 @@ The last is 11 ms a frame. microFahr's runner has to be built with the prepared 
 ## What comes next
 
 1. The rest of the language, compiled before it is proved:
-   pointers and `gc`, modules, threads.
+   pointers and `gc`.
 2. Then each is proved, one at a time: its meaning in [the definition](../hol/README.md), `frc prove` for it, and the code against the definition.

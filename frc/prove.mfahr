@@ -739,6 +739,10 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         visit(last_kid(n), node_want[last_kid(n)], waiting);
         ret;
     }
+    if (is_rule(n, R_UNARY) and sort_of(first) == K_AWAIT) {
+        prove_awaited(last_kid(n), waiting);
+        ret;
+    }
     if (is_rule(n, R_COMPARISON)) { way = node_over[n]; }
     i64 in 0..NODES k = last_kid(n);
     for (i64 i = 0; i < NODES; i++) {
@@ -1088,6 +1092,9 @@ void do_part(i64 in 0..NODES n) {
             keep(n);
         } else if (sort_of(first) == K_TILDE) {
             of_type(n, part_in[n]);
+        } else if (sort_of(first) == K_AWAIT and ty_form[node_type[n]] == F_INT) {
+            // Whatever the async function gives
+            of_type(n, node_type[n]);
         }
     } else if (is_rule(n, R_CHOICE)) {
         i64 in 0..NODES a = kid(n, 2);

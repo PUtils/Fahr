@@ -1,0 +1,136 @@
+host void print(read str text) = 1;
+
+// Each await runs the queue of the thread, the oldest future first.
+async ngc void note(panic i64 x) { print(`note ${x}\n`); }
+
+async ngc panic i64 inner(panic i64 x) {
+    print(`inner ${x}\n`);
+    ret x + 100;
+}
+
+async ngc panic i64 quiet(panic i64 x) { ret x + 100; }
+
+async ngc panic i64 outer(panic i64 x) {
+    print(`outer ${x} starts\n`);
+    future<panic i64> f = inner(x);
+    panic i64 v = await f;
+    print(`outer ${x} got ${v}\n`);
+    ret v * 2;
+}
+
+async ngc bool odd(i64 in 0..100 x) { ret x % 2 == 1; }
+async ngc f64 half(f64 x) { ret x / 2.0; }
+
+// A future's block is let go of when it is awaited, so a loop can make as many as it likes.
+ngc panic i64 total(i64 in 0..1000 n) {
+    panic i64 s = 0;
+    for (i64 in 0..1000 i = 0; i < n; i++) {
+        future<panic i64> f = quiet(i);
+        s = s + await f;
+    }
+    ret s;
+}
+
+// What is thrown comes out at an await: with wait, where that future is awaited, and with err, at the next await of anything.
+wait async ngc throws(panic i64) panic i64 load(i64 in 0..100 x) {
+    print(`load ${x}\n`);
+    if (x > 5) { throw x * 10; }
+    ret x + 1;
+}
+
+err async ngc throws(bool) void check(i64 in 0..100 x) {
+    print(`check ${x}\n`);
+    if (x == 0) { throw true; }
+}
+
+async ngc void tick(i64 in 0..100 x) { print(`tick ${x}\n`); }
+
+ngc throws(panic i64) panic i64 both(i64 in 0..100 x) {
+    future<panic i64> a = load(x);
+    ret await a;
+}
+
+// A future in a thread is that thread's, and can wait for a channel.
+async ngc panic i64 take(chan<panic i64> c) {
+    panic i64 v = c.recv();
+    ret v * 2;
+}
+
+ngc panic i64 worker(chan<panic i64> c, i64 in 0..10 n) {
+    panic i64 s = 0;
+    for (i64 in 0..10 i = 0; i < n; i++) {
+        future<panic i64> a = take(c);
+        future<panic i64> b = quiet(i);
+        panic i64[2] r = await all(a, b);
+        s = s + r[0] + r[1];
+    }
+    ret s;
+}
+
+ngc void main() {
+    future<void> n = note(1);
+    future<panic i64> a = outer(1);
+    future<panic i64> b = outer(2);
+    await n;
+    panic i64 x = await b;
+    panic i64 y = await a;
+    print(`x ${x} y ${y}\n`);
+    panic i64[3] r = await all(inner(1), inner(2), inner(3));
+    print(`all ${r[0]} ${r[1]} ${r[2]}\n`);
+    await all(note(7), note(8));
+    bool o = await odd(3);
+    f64 h = await half(3.0);
+    if (o and h == 1.5) { print("odd and half\n"); }
+    print(`total ${total(100)}\n`);
+
+    try {
+        panic i64 v = await load(3);
+        print(`v ${v}\n`);
+        panic i64 w = await load(7);
+        print(`w ${w}\n`);
+    } catch (panic i64 e) {
+        print(`caught ${e}\n`);
+    }
+    try {
+        future<void> c = check(0);
+        future<panic i64> l = load(2);
+        print("before\n");
+        await tick(1);
+        print("not here\n");
+        await c;
+        panic i64 v = await l;
+    } catch (bool e) {
+        print(`check threw ${e}\n`);
+    } catch (panic i64 e) {
+        print(`load threw ${e}\n`);
+    }
+    try {
+        future<void> c = check(1);
+        future<panic i64> l = load(9);
+        await tick(2);
+        print("tick done\n");
+        await c;
+        print("check done\n");
+        panic i64 v = await l;
+        print("not here\n");
+    } catch (bool e) {
+        print(`check threw ${e}\n`);
+    } catch (panic i64 e) {
+        print(`load threw ${e}\n`);
+    }
+    try {
+        panic i64 q = both(8);
+    } catch (panic i64 e) {
+        print(`both threw ${e}\n`);
+    }
+
+    chan<panic i64> ch = channel();
+    thread<panic i64> t = spawn worker(ch, 5);
+    future<panic i64> p = quiet(3);
+    for (i64 in 0..10 i = 0; i < 5; i++) { ch.send(i); }
+    panic i64 z = await p;
+    match (join(t)) {
+        ok v => { print(`worker ${v.value} main ${z}\n`); }
+        err e => { print("failed\n"); }
+    }
+}

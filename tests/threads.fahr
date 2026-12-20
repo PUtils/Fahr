@@ -1,0 +1,97 @@
+host void print(read str text) = 1;
+
+ngc panic i64 sum(i64 in 0..100 from, i64 in 0..100 to) {
+    panic i64 s = 0;
+    for (i64 in 0..100 i = from; i < to; i++) { s = s + i; }
+    ret s;
+}
+
+ngc void ping(chan<panic i64> in_, chan<panic i64> out, i64 in 0..10 n) {
+    for (i64 in 0..10 i = 0; i < n; i++) {
+        panic i64 v = in_.recv();
+        print(`ping ${v}\n`);
+        out.send(v + 1);
+    }
+}
+
+ngc bool even(i64 in 0..100 n) { ret n % 2 == 0; }
+
+ngc void flags(chan<bool> c, chan<f64> f) {
+    c.send(even(4));
+    c.send(even(5));
+    f.send(1.5);
+}
+
+ngc void main() {
+    thread<panic i64> a = spawn sum(0, 10);
+    thread<panic i64> b = spawn sum(10, 20);
+    panic i64 total = 0;
+    match (join(a)) {
+        ok v => { total = total + v.value; }
+        err e => { print(`a failed ${e.value}\n`); }
+    }
+    match (join(b)) {
+        ok v => { total = total + v.value; }
+        err e => { print(`b failed ${e.value}\n`); }
+    }
+    print(`total ${total}\n`);
+
+    chan<panic i64> there = channel();
+    chan<panic i64> back = channel();
+    spawn ping(there, back, 3);
+    panic i64 x = 0;
+    for (panic i64 i = 0; i < 3; i++) {
+        print(`main sends ${x}\n`);
+        there.send(x);
+        x = back.recv() * 10;
+    }
+    print(`x ${x}\n`);
+
+    chan<bool> c = channel(2);
+    chan<f64> f = channel(1);
+    thread<void> w = spawn flags(c, f);
+    bool p = c.recv();
+    bool q = c.recv();
+    f64 r = f.recv();
+    print(`${p} ${q} ${round(r, zero)}\n`);
+
+    chan<panic i64> many = channel(0);
+    for (panic i64 i = 0; i < 50; i++) { spawn ping(many, many, 0); }
+    pipeline();
+}
+
+ngc void stage(chan<panic i64> left, chan<panic i64> right) {
+    for (i64 in 0..10 i = 0; i < 5; i++) {
+        panic i64 v = left.recv();
+        right.send(v + 1);
+    }
+}
+
+ngc panic i64 fanout(i64 in 0..20 n) {
+    chan<panic i64> c = channel(20);
+    for (i64 in 0..20 i = 0; i < n; i++) { spawn leaf(c, i); }
+    panic i64 s = 0;
+    for (i64 in 0..20 i = 0; i < n; i++) { s = s + c.recv(); }
+    ret s;
+}
+
+ngc void leaf(chan<panic i64> c, i64 in 0..20 i) { c.send(i * i); }
+
+ngc void pipeline() {
+    chan<panic i64> first = channel(1);
+    chan<panic i64> left = first;
+    for (i64 in 0..200 i = 0; i < 100; i++) {
+        chan<panic i64> right = channel(1);
+        spawn stage(left, right);
+        left = right;
+    }
+    for (i64 in 0..10 i = 0; i < 5; i++) {
+        first.send(i * 1000);
+        print(`${left.recv()} `);
+    }
+    thread<panic i64> t = spawn fanout(10);
+    match (join(t)) {
+        ok v => { print(`\nsquares ${v.value}\n`); }
+        err e => { print("failed\n"); }
+    }
+}

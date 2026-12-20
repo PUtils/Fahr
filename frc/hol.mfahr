@@ -1213,7 +1213,7 @@ void hol_program() {
         if (s > declared or failed) { break; }
         if (sym_kind[s] == S_ENUM) { not_yet(sym_node[s], "enums, in HOL4's form"); }
         if (sym_kind[s] == S_GENERIC) { not_yet(sym_node[s], "generics, in HOL4's form"); }
-        if (sym_kind[s] == S_BUILTIN or heaped(sym_type[s])) { not_yet(sym_node[s], "lists and maps, in HOL4's form"); }
+        if (sym_kind[s] == S_BUILTIN or heaped(sym_type[s]) or handle_type(sym_type[s])) { not_yet(sym_node[s], "lists, maps, channels, threads and futures, in HOL4's form"); }
         if (sym_kind[s] == S_FUNCTION and sym_throws[s] > 0) { not_yet(sym_node[s], "throws, in HOL4's form"); }
         if (sym_kind[s] == S_FUNCTION and sym_owner[s] != 0) { not_yet(sym_node[s], "methods, in HOL4's form"); }
         if (sym_kind[s] == S_STRUCT) {
