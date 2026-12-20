@@ -1,0 +1,13 @@
+host void print(read str text) = 1;
+host modulo i64 monotonic() = 7;   // capability 7, nanoseconds from an arbitrary origin
+host modulo i64 realtime() = 8;    // capability 8, nanoseconds since the Unix epoch
+
+ngc panic i64 main() {
+    modulo i64 t0 = monotonic();
+    modulo i64 t1 = monotonic();
+    bool mono_ok = t1 >= t0;                   // monotonic never goes backwards
+    modulo i64 w = realtime();
+    bool wall_ok = w > 1700000000000000000;    // after 2023-11, so a real wall clock
+    print(`mono_ok=${mono_ok} wall_ok=${wall_ok}\n`);
+    ret 0;
+}
