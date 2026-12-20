@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 120 |
-| **Pending** | Decided; its page is not yet written | 123 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 134 |
+| **Pending** | Decided; its page is not yet written | 109 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -227,24 +227,24 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `fahr.config` | Pending | Optional instructions for the compiler, at the project's root, listing only what differs from [the defaults](../default.md). Needs its page: [the project config](../design.md#the-project-config) |
-| `recursion` | Pending | The statement in `fahr.config` that enables recursion, for every function or those marked `recursive`, in the project or the files listed. Off by default. Needs its page: [recursion](../design.md#recursion) |
-| `default` in `fahr.config` | Pending | `default channel(1) all;` sets the capacity of `channel()`. Needs its page: [threads](../design.md#threads-and-async) |
-| `express` | Pending | The statement in `fahr.config` that says whether an overflow mode applies after each operation, the default, or once at the end. Needs its page: [overflow modes](../design.md#overflow-modes) |
-| The order of a function's words | Pending | `order (recursive unbound gc) all;`. [The words in front of a function](../design.md#the-words-in-front-of-a-function) |
+| [`fahr.config`](fahr-config.md) | Written | Optional instructions for the compiler, at the project's root, listing only what differs from [the defaults](../default.md). [The project config](../design.md#the-project-config) |
+| [`recursion`](recursion-config.md) | Written | The statement in `fahr.config` that enables recursion, for every function or those marked `recursive`, in the project or the files listed. Off by default. [Recursion](../design.md#recursion) |
+| [`default` in `fahr.config`](default-config.md) | Written | `default channel(1) all;` sets the capacity of `channel()`; `default array[0] all;` the array start, `default round(way) all;` the rounding. [The project config](../design.md#the-project-config) |
+| [`express`](express-config.md) | Written | The statement in `fahr.config` that says whether an overflow mode applies after each operation, the default, or once at the end. [Overflow modes](../design.md#overflow-modes) |
+| [The order of a function's words](order-config.md) | Written | `order (recursive unbound gc) all;`. [The words in front of a function](../design.md#the-words-in-front-of-a-function) |
 | [`access`](access.md) | Written | The block in `fahr.config` stating the paths and addresses a project needs; the host then grants those or fewer |
 | [`fileerror`](fileerror.md) | Written | The statement in `fahr.config` that picks how much a refused file access tells the program: `obstruct`, the default, `reveal` or `both` |
-| `cbit` | Pending | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. Needs its page: [the project config](../design.md#the-project-config) |
-| Memory and library options | Pending | `memory ngc strict all;` and [`libs { }`](../design.md#packages). [Memory](../design.md#memory) |
-| `libs` | Pending | The block in `fahr.config` that lists dependencies, from a folder or git first, with a lock file. Needs its page: [packages](../design.md#packages) |
+| [`cbit`](cbit-config.md) | Written | Swaps `&&`, `\|\|` with `&`, `\|`: `cbit all;`, `cbit file { ... }`, `cbit exclude file { ... }`. [The project config](../design.md#the-project-config) |
+| [Memory and library options](memory-config.md) | Written | `memory ngc strict all;` and [`libs { }`](libs-config.md). [Memory](../design.md#memory) |
+| [`libs`](libs-config.md) | Written | The block in `fahr.config` that lists dependencies, from a folder or git first, with a lock file. [Packages](../design.md#packages) |
 | `modules` | Pending | `modules "./lib", "./vendor";` in `fahr.config`: the folders where modules are looked for, in order. A module in two is a compile error. Needs its page: [modules](../design.md#modules-and-host-calls) |
-| `version` | Pending | `geometry version "1.4.2";`, an exact version. Needs its page: [packages](../design.md#packages) |
-| `latest` | Pending | The newest version, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
-| `first` | Pending | The earliest available version, for compatibility, resolved at `lock` or `build`. Needs its page: [packages](../design.md#packages) |
-| `lock` | Pending | Resolve `latest` or `first` at `frc update`, and pin it in the lock file. Needs its page: [packages](../design.md#packages) |
-| `build` in `libs` | Pending | Resolve `latest` or `first` at every compile, which is not reproducible. Needs its page: [packages](../design.md#packages) |
+| [`version`](version-config.md) | Written | `geometry version "1.4.2";`, an exact version. [Packages](../design.md#packages) |
+| [`latest`](version-config.md) | Written | The newest version, resolved at `lock` or `build`. [Packages](../design.md#packages) |
+| [`first`](version-config.md) | Written | The earliest available version, for compatibility, resolved at `lock` or `build`. [Packages](../design.md#packages) |
+| [`lock`](version-config.md) | Written | Resolve `latest` or `first` at `frc update`, and pin it in the lock file. [Packages](../design.md#packages) |
+| [`build` in `libs`](libs-config.md) | Written | Resolve `latest` or `first` at every compile, which is not reproducible. [Packages](../design.md#packages) |
 | `window`, `draw`, `sound` | Pending | The packages for windows and their events, fahrdraw's drawing, and sound out with mixing. Needs their pages: [windows, drawing and sound](../design.md#windows-drawing-and-sound) |
-| `report` | Pending | `report long;`, the default, or `report short;`: how frc writes errors and warnings. `report short "logs" "frc.log";` also writes them to a log. `--concise` is `report short` for one run. Needs its page: [the compiler and the prover](../design.md#the-compiler-and-the-prover) |
+| [`report`](report-config.md) | Written | `report long;`, the default, or `report short;`: how frc writes errors and warnings. `report short "logs" "frc.log";` also writes them to a log. `--concise` is `report short` for one run. [The compiler and the prover](../design.md#the-compiler-and-the-prover) |
 | Hot reload option | Pending | `hot all;` or `hot file { }`. [Language](../design.md#language) |
 
 ## Modules
