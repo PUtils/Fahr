@@ -81,10 +81,12 @@ i64 in 0..NODES code_declaration(i64 in 0..NODES n, i64 in 0..NODES after) {
     i64 in 0..TYPES t = sym_type[s];
     if (ty_form[t] == F_MAP) {
         code_map_start(s, value);
+        own_value(name, s);
         ret 0;
     }
     if (ty_form[t] == F_LIST) {
         code_list_start(s, value);
+        own_value(name, s);
         ret 0;
     }
     if (handle_type(t) and makes_handle(value)) {

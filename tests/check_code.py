@@ -43,6 +43,7 @@ GIVES = {
     "pointers.fahr": (0, "global 80 2\nsum 55\nfreed\nagain\nlinked 5\nword 21\narena 78000\nmerged 255\nsame true true true\nsmall 11 55 -1\nblocks 51 1 true true\ntext hello there .\njumps 2001\ncaught 6000\ntoo big\n"),
     "gc.fahr": (0, "count 101 total 151500\nwide 2449965000\nworker 3 21003\nworker 2 21002\nworker 1 21001\n"),
     "defrag.fahr": (0, "list 20100 20100 12216 0\ntable 3267 34 3267 34 3267 34 0 100\nbig 2415 2415 2415 2415\n"),
+    "owned.fahr": (0, "1001000 5 5 8\n"),
     "maps.fahr": (0, "1:10 3:30 (2)\n1:11 3:30 2:20 (3)\n30 -1 true false\n3:31 2:20 9:0 (3)\n0 false 0\n20000 199990000\n10000 10000 0 true false\n-3=(1,2) 100=(3,4) -128=(5,6) 3 2\ntrue=300 false=225 \n"),
     "methods.fahr": (0, "9 27 30 14 37 11 10\n"),
     "numbered.fahr": (0, "2 404 418 true -1 no no fine\n"),

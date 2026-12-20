@@ -357,15 +357,15 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   gives `false` and changes nothing if `i` is past the end, and `pop`, `popFront`, `remove(i)` and `get(i)` give an `option`. Each method is a function frc makes
   for each list type, so its arguments are checked and proved as any call's are, and its code is written where it is called. `for (T x in xs)` walks the nodes,
   and nothing in the loop may change how many there are: a call that could, or that is given `xs` to edit, is refused. A generic parameter `list<T>` gives `T`
-  its type. Not yet: a list given by value, given back, in a struct, in an array, of `str`, of lists, as a global or put in another with `=`, `sort`, and
-  lists in HOL4's form.
+  its type. A list in a block lets its nodes go when the code leaves the block, as an arena is reset, and a global list keeps them. Not yet: a list given by
+  value, given back, in a struct, in an array, of `str`, of lists, or put in another with `=`, `sort`, and lists in HOL4's form.
 - **`map<K,V>`** is five words: a list's three, its table of buckets, and the log2 of how many there are. An entry is linked in the order it was put in, so
   `for (K k, V v in m)` walks them in that order, and is in its bucket's chain too. A key is hashed with SipHash-1-3, and the table starts with 8 buckets and
   doubles when there are more entries than buckets. Entries and tables come from the same memory as a list's nodes. A map starts as `{ k: v, ... }`, or `= 0`
   for none. `set(k, v)` puts a value in or replaces it, `get(k)` and `remove(k)` give an `option`, and `has(k)` a `bool`. A generic parameter `map<K, V>`
-  gives `K` and `V` their types. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
-  keys that are not integers of 64 bits or less or `bool`, values of `str`, `for (edit ...)`, a map given by value, given back, in a struct, in an array, as a
-  global or put in another with `=`, `hash(x, method)`, and maps in HOL4's form.
+  gives `K` and `V` their types. A map lets its entries and table go as a list does. The seed is 0, since nanoFahr's runner has no `entropy` capability yet, and `seed` in `fahr.config` changes nothing. Not yet:
+  keys that are not integers of 64 bits or less or `bool`, values of `str`, `for (edit ...)`, a map given by value, given back, in a struct, in an array, or put
+  in another with `=`, `hash(x, method)`, and maps in HOL4's form.
 - **Threads.** `chan<T> c = channel(n)` makes a channel that holds `n` values, and `channel()` one that holds none, so a send waits until its value is
   received. `c.send(v)` waits for room and `c.recv()` for a value. `thread<T> w = spawn f(...)` starts a thread, or `spawn f(...);` one that is not kept,
   and `join(w)` waits for it to end and gives `result<T, i64>`. For now every thread runs in the one machine, and a thread runs until it waits, when the
