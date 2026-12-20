@@ -1828,7 +1828,7 @@ void check_body(i64 in 0..SYMS s) {
         if (c == 0 or failed) { break; }
         if (is_rule(c, R_CONTRACT) and sort_of(node_child[c]) != K_DECREASES) {
             read_clause(c);
-            if (failed) {
+            if (failed and copy_wanted == 0) {
                 sym_broken[s] = true;
                 if (not set_aside(c)) { ret; }
             }
@@ -1838,7 +1838,7 @@ void check_body(i64 in 0..SYMS s) {
     i64 in 0..NODES m = sym_measure[s];
     if (m != 0 and not failed) {
         type_expression(m);
-        if (failed) {
+        if (failed and copy_wanted == 0) {
             sym_broken[s] = true;
             if (not set_aside(m)) { ret; }
         }
@@ -1868,7 +1868,7 @@ void check_body(i64 in 0..SYMS s) {
             // After an error, the next statement: or the one inside this, where it has opened a block.
             i64 in 0..NODES was = n;
             n = check_statement(n);
-            if (failed) {
+            if (failed and copy_wanted == 0) {
                 sym_broken[s] = true;
                 if (not set_aside(was)) { break; }
                 if (n == 0) { n = node_next[was]; }
