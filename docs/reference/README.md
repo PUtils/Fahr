@@ -5,9 +5,9 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 73 |
-| **Pending** | Decided; its page is not yet written | 167 |
-| | Total | 240 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 77 |
+| **Pending** | Decided; its page is not yet written | 164 |
+| | Total | 241 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes. Every example is checked by a test: an example compiles and does what
@@ -29,7 +29,7 @@ A new page is written once its feature is designed.
 | [`u16`](u16.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
 | [`u32`](u32.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
 | [`u64`](u64.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
-| `f64` | Pending |  |
+| [`f64`](f64.md) | Written | IEEE 754 binary64, no overflow mode: a result past its range is an infinity. A literal is read exactly. [Number widths](../design.md#number-widths) |
 | [`bool`](bool.md) | Written |  |
 | `void` | Pending |  |
 | Arrays | Pending |  |
@@ -44,7 +44,7 @@ A new page is written once its feature is designed.
 | `f8p` | Pending | 8-bit float, OCP E4M3: range ±448, no infinity, NaN only. Needs its page: [number widths](../design.md#number-widths) |
 | `f8r` | Pending | 8-bit float, OCP E5M2: range ±57344, ±infinity and NaN. Needs its page: [number widths](../design.md#number-widths) |
 | `f16` | Pending | IEEE 754 binary16, computed in `f64` and rounded once. Needs its page: [number widths](../design.md#number-widths) |
-| `f32` | Pending | IEEE 754 binary32, computed in `f64` and rounded once, as nanoFahr does. Needs its page: [number widths](../design.md#number-widths) |
+| [`f32`](f32.md) | Written | IEEE 754 binary32, computed in `f64` and rounded once, as nanoFahr does. [Number widths](../design.md#number-widths) |
 | `f128` | Pending | IEEE 754 binary128, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `f256` | Pending | IEEE 754 binary256, several words. Needs its page: [number widths](../design.md#number-widths) |
 | `infi` | Pending | An integer that grows as needed, in base 10^18 digits, freed at the end of its scope; no overflow modes. Needs its page: [infinite numbers](../design.md#infinite-numbers-infi-and-inff) |
@@ -52,7 +52,8 @@ A new page is written once its feature is designed.
 | [`i4`](i4.md) | Written | Signed 4-bit integer with the overflow modes, packed two to a byte in arrays: [number widths](../design.md#number-widths) |
 | [`u4`](u4.md) | Written | Unsigned 4-bit integer with the overflow modes, packed two to a byte in arrays: [number widths](../design.md#number-widths) |
 | `bitSize`, `byteSize`, `byteBits` | Pending | The bits and bytes a type or value takes in memory, padding included, and the bits in a byte, 8 everywhere. On `infi` and `inff`, the handle and the digits allocated now. Needs its page: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
-| `as bits` | Pending | A bit cast between plain-bits types of the same `bitSize`. Needs its page: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
+| [`as bits`](as-bits.md) | Written | A bit cast between plain-bits types of the same `bitSize`, floats included: a float's IEEE bits as the same-size integer. [Sizes](../design.md#sizes-bit-casts-and-no-unions) |
+| [`round`](round.md) | Written | Makes a float whole: `round(x, way)`, with six ways, giving an integer or a float. The way is always named. [Number widths](../design.md#number-widths) |
 | `union` | Pending | `enum` with payloads instead. [Sizes and no unions](../design.md#sizes-bit-casts-and-no-unions) |
 | `main` and `entry` | Pending | The program starts at `main` in `main.fahr`, or where `entry("file", name);` in `fahr.config` says. Any signature: the parameters are the arguments, by name or position; the return type picks the exit code. Needs its page: [the entry point](../design.md#the-entry-point) |
 | [`enum`](enum.md) | Written | A sum type: cases with payloads, `circle(modulo i64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`. Case names are `Shape.circle`, short where the type is known: [sum types](../design.md#sum-types-match-and-switch) |
