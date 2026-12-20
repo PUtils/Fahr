@@ -227,13 +227,13 @@ f32 y = (b + 1) as bits f32;    // the next f32 after 1.5
 
 **Sizes.** A byte is 8 bits on every target.
 
-- **`bitSize(x)`** is the number of bits a value takes in memory, padding and an `enum`'s tag included. It takes a type or a
-  value: `bitSize(i64)` is 64, `bitSize(i4)` is 4, and `bitSize(i4[10])` is 40, as arrays pack them.
-- **`byteSize(x)`** is `bitSize(x)` divided by `byteBits()`, rounded up, so `byteSize(i4)` is 1.
+- **`bitSize(x)`** is the number of bits a value takes in memory, padding and an `enum`'s tag included. It takes a value:
+  for an `i64` it is 64, for an `i4` it is 4, and for an `i4[10]` it is 40, as arrays pack them.
+- **`byteSize(x)`** is `bitSize(x)` divided by `byteBits()`, rounded up, so for an `i4` it is 1.
 - **`byteBits()`** is 8, the bits in a byte. It never changes, and the compiler folds it to a constant; it is there so code says
   why it divides.
 - **On `infi` and `inff`** the size counts the handle and the digits allocated now, so it is known only at runtime and changes as
-  the value grows. An array or a struct counts all its digits too. On the type alone, `bitSize(infi)` is the handle's size.
+  the value grows. An array or a struct counts all its digits too.
 
 ```
 i64 bytes = (bitSize(header) + byteBits() - 1) / byteBits();

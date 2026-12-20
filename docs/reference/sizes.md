@@ -20,7 +20,7 @@ These queries give how much memory a value takes.
 
 Each gives a plain number, so it can be stored in an integer or used in arithmetic. How the compiler lays out a struct is its own choice and may change between versions, so a program should not store the `bitSize` of a struct.
 
-The design gives these queries over a type as well, as `bitSize(i64)`. frc does not accept that yet: it takes a *value*, not a type name. See the note below.
+These queries take a *value*, not a type name: `bitSize(i64)` with a type name is refused. See the note below.
 
 ## Example
 
@@ -64,7 +64,7 @@ stdout:
 40
 ```
 
-A type name is not accepted in place of a value yet, so `bitSize(i64)` is refused.
+A type name is not accepted in place of a value, so `bitSize(i64)` is refused.
 
 ```fahr-refused
 ngc panic i64 main() {
