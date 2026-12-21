@@ -114,7 +114,7 @@ A new page is written once its feature is designed.
 | [`throw`](throw.md) | Written | An error that unwinds through callers to the nearest `catch`. A throw nothing catches is a compile error; under `ngc`, what the left functions own is freed: [errors](../design.md#errors) |
 | [`throws`](throws.md) | Written | The descriptor beside `gc` or `ngc` on a function that throws, `ngc throws(str) i64 toInt(...)`. A call to one must be in `try` or in a function that `throws`: [errors](../design.md#errors) |
 | `many` | Pending | Before the last parameter's type, for any number of arguments: `i64 sum(many i64 xs)`, an array with its length. Needs its page: [any number of arguments](../design.md#any-number-of-arguments) |
-| [`for (T x in xs)`](for-each.md) | Written | A loop over the elements of an array, or the code points of a `str`; `edit` writes elements in place. Lists and maps still to come: [lists and maps](../design.md#lists-and-maps) |
+| [`for (T x in xs)`](for-each.md) | Written | A loop over the elements of an array or list, a map's pairs, or the code points of a `str`; `edit` writes elements in place. [lists and maps](../design.md#lists-and-maps) |
 | [`unbound`](unbound.md) | Written | Written in front of a loop or a recursive function meant to run forever, and of a `ret if` that leaves out its `else`: [loops](../design.md#loops-and-contracts), [recursion](../design.md#recursion) |
 | [`recursive`](recursive.md) | Written | Marks a function that may call itself, where `fahr.config` asks for the mark: [recursion](../design.md#recursion) |
 | `lang nano` | Pending | Inline nanoFahr, as C's `asm volatile`, with what it reads and writes named in front. [Language](../design.md#language) |
