@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 142 |
-| **Pending** | Decided; its page is not yet written | 101 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 145 |
+| **Pending** | Decided; its page is not yet written | 98 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -157,9 +157,9 @@ A new page is written once its feature is designed.
 | [`with`](with.md) | Written | `x with #n = v`, a copy of `x` with one bit set: [bit operations](../design.md#bit-operations) |
 | [`?:`](conditional.md) | Written | `c ? a : b`, as in C: [conditional values](../design.md#conditional-values-and-returns) |
 | [`=>`](arrow.md) | Written | Only in `match` and `switch` arms. Not implication, as `=>` sits too close to `>=`: [match](../design.md#sum-types-match-and-switch) |
-| `<=>` | Pending | Not used. Equivalence is `iff` or `<==>`, as `<=>` sits too close to `<=`: [implication](../design.md#implication-and-equivalence) |
-| `implies`, `==>` | Pending | Implication, two spellings of the same operator. Needs its page: [implication](../design.md#implication-and-equivalence) |
-| `iff`, `<==>` | Pending | Equivalence, two spellings of the same operator. Needs its page: [implication](../design.md#implication-and-equivalence) |
+| [`<=>`](equivalence-arrow.md) | Written | Not used. Equivalence is `iff` or `<==>`, as `<=>` sits too close to `<=`: [implication](../design.md#implication-and-equivalence) |
+| [`implies`, `==>`](implies.md) | Written | Implication, two spellings of the same operator. [implication](../design.md#implication-and-equivalence) |
+| [`iff`, `<==>`](iff.md) | Written | Equivalence, two spellings of the same operator. [implication](../design.md#implication-and-equivalence) |
 
 ## Built in
 
