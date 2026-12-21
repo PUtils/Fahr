@@ -5,9 +5,9 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 156 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 155 |
 | **Pending** | Decided; its page is not yet written | 87 |
-| | Total | 243 |
+| | Total | 242 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes. Every example is checked by a test: an example compiles and does what
@@ -55,7 +55,6 @@ A new page is written once its feature is designed.
 | [`as bits`](as-bits.md) | Written | A bit cast between plain-bits types of the same `bitSize`, floats included: a float's IEEE bits as the same-size integer. [Sizes](../design.md#sizes-bit-casts-and-no-unions) |
 | [`round`](round.md) | Written | Makes a float whole: `round(x, way)`, with six ways, giving an integer or a float. The way is always named. [Number widths](../design.md#number-widths) |
 | [`union`](union.md) | Written | `enum` with payloads instead. [Sizes and no unions](../design.md#sizes-bit-casts-and-no-unions) |
-| [`main` and `entry`](entry-point.md) | Written | The program starts at `main` in `main.fahr`, or where `entry("file", name);` in `fahr.config` says. Any signature: the parameters are the arguments, by name or position; the return type picks the exit code. [the entry point](../design.md#the-entry-point) |
 | [`enum`](enum.md) | Written | A sum type: cases with payloads, `circle(modulo i64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`. Case names are `Shape.circle`, short where the type is known: [sum types](../design.md#sum-types-match-and-switch) |
 | [`result`](result.md) | Written | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`: [sum types](../design.md#sum-types-match-and-switch) |
 | [`option`](option.md) | Written | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent: [sum types](../design.md#sum-types-match-and-switch) |
@@ -199,7 +198,7 @@ A new page is written once its feature is designed.
 | Sort methods | Pending | `bubble`, `quick`, `merge`, `select`, `insert`, `bucket`, `radix`, `count`, with the keys each takes. Needs its page: [sort](../design.md#sort) |
 | [`alloc`](alloc.md) | Written | In a `gc` function it gives collected memory. It can take an arena: [memory](../design.md#memory) |
 | [`free`](free.md) | Written | Only in `ngc` code. [Memory](../design.md#memory) |
-| [`main`](main.md) | Written | Like every function, it needs `gc` or `ngc`; the return type picks the exit code, 0 to 255, and a possibly-`Undefined` result is refused: [Memory](../design.md#memory) |
+| [`main` and `entry`](main.md) | Written | The program starts at `main` in `main.fahr`, or where `entry("file", name);` in `fahr.config` says. It needs `gc` or `ngc`; the parameters are the arguments, by name or position; the return type picks the exit code, 0 to 255, and a possibly-`Undefined` result is refused: [the entry point](../design.md#the-entry-point) |
 
 ## Memory
 
