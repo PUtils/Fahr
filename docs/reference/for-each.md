@@ -15,6 +15,8 @@ A for-each loop walks the elements of an array or the code points of a [`str`](s
 
 Written `for (T x in e)`, `x` is a copy, and changing it does not touch what is in `e`. Written `for (edit T x in e)`, `x` stands for the element itself, and assigning to it writes back in place; this form is for an array, not a `str`, which is immutable. A for-each loop always ends, since it runs once per element.
 
+It also walks a [`list<T>`](list.md), front to back, and a [`map<K,V>`](map.md), whose pairs come in insertion order and bind two names at once, `for (K k, V v in m)`. A list or map cannot change size inside the loop either, so the loop still always ends.
+
 ## Example
 
 ```fahr
@@ -39,6 +41,31 @@ exit 0
 stdout:
 60
 104 233 
+```
+
+Over a `list`, and over a `map` two names at a time, in insertion order.
+
+```fahr
+host void print(read str text) = 1;
+ngc panic i64 main() {
+    list<panic i64> xs = [3, 1, 2];
+    panic i64 sum = 0;
+    for (panic i64 x in xs) { sum = sum + x; }
+    print(`sum ${sum}\n`);
+    map<str, panic i64> m = { "x": 1, "y": 2 };
+    for (str k, panic i64 v in m) { print(`${k}=${v}\n`); }
+    ret 0;
+}
+```
+
+Result:
+
+```text
+exit 0
+stdout:
+sum 6
+x=1
+y=2
 ```
 
 ## In HOL4
