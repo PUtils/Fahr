@@ -1686,6 +1686,22 @@ void sort_with_memory(i64 in 0..32 k, i64 in 0..TYPES c) {
     call_routine(46);  // free, N_BFREE
 }
 
+// The most stack a sort routine takes below its caller's frame: its own frame, and then a comparator call (its reservation of 64 and
+// the function's own need) or the str comparator's scratch, which NS_less keeps 136 below the stack. The frame-scratch a sort takes for
+// its working memory is already counted in the caller's frame, through room_for in code_sort_at, so it is not added again here. The
+// caller reaches a sort at the deepest point of its own stack, so this is added to the program's stack once, after the needs are known.
+i64 in 0..MEM sort_depth() {
+    i64 in 0..MEM most = 0;
+    for (i64 k = 0; k < 32; k++) {
+        if (k >= sorts) { break; }
+        i64 in 0..MEM d = 128;
+        if (sort_list[k]) { d = 176; } else if (sort_takes_memory(sort_method[k])) { d = 192; }
+        if (sort_fn[k] != 0) { d = plus(d, plus(64, sym_need[sort_fn[k]])); } else if (is_text(sort_key[k])) { d = plus(d, 136); }
+        if (d > most) { most = d; }
+    }
+    ret most;
+}
+
 // reg is the address of element idx of the array at base. r13 changes.
 void el_at(i64 in 0..32 k, i64 in 0..16 reg, i64 in 0..16 idx, i64 in 0..16 base) {
     say_at("    li r13, ", bytes_of(sort_elem[k]));
