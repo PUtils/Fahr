@@ -1,5 +1,7 @@
 <h1><img src="docs/logo/fahr.svg" alt="Fahr" height="64"></h1>
 
+> **Work in progress — not finished.** Fahr is under active development: its syntax, standard library, and proofs are still changing, there are known gaps, and it is not ready for production use. It is public so the work can be followed and built on as it develops, not because it is complete.
+
 Fahr is a systems language that compiles to the [nanoFahr](https://github.com/PUtils/nanoFahr) bytecode VM and runs inside its sandbox, so a bug in a program or in its compiler can make a wrong program, but not an escape.
 
 Fahr is formally proven where it matters most. The core virtual machine and its Arm64 and x86-64 native backends are machine-checked in HOL4, and each proved track embeds a build-time no-cheat gate: the theory cannot build unless it is free of cheats, axioms, and non-`DISK_THM` oracles. The rest of the toolchain — further compiler passes and the other backends — is built on that proven core and tested against it, with machine-checked proofs landing release by release. Homomorphic lowering has no cheats or axioms and a continuous gate is being added, and is machine-checked relative to standard TFHE cryptographic assumptions. Throughout, "proven" means machine-checked; where something is tested but not yet proved, it says so.
