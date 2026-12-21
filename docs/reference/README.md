@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 154 |
-| **Pending** | Decided; its page is not yet written | 89 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 156 |
+| **Pending** | Decided; its page is not yet written | 87 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -197,8 +197,8 @@ A new page is written once its feature is designed.
 | [`sortBy`, `sortedBy`](sort-by.md) | Written | By a field or a comparison function. [sort](../design.md#sort) |
 | [`sortDesc`](sort-desc.md) | Written | Descending. [sort](../design.md#sort) |
 | Sort methods | Pending | `bubble`, `quick`, `merge`, `select`, `insert`, `bucket`, `radix`, `count`, with the keys each takes. Needs its page: [sort](../design.md#sort) |
-| `alloc` | Pending | In a `gc` function it gives collected memory. It can take an arena: [memory](../design.md#memory) |
-| `free` | Pending | Only in `ngc` code. [Memory](../design.md#memory) |
+| [`alloc`](alloc.md) | Written | In a `gc` function it gives collected memory. It can take an arena: [memory](../design.md#memory) |
+| [`free`](free.md) | Written | Only in `ngc` code. [Memory](../design.md#memory) |
 | [`main`](main.md) | Written | Like every function, it needs `gc` or `ngc`; the return type picks the exit code, 0 to 255, and a possibly-`Undefined` result is refused: [Memory](../design.md#memory) |
 
 ## Memory
