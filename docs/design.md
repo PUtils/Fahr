@@ -980,9 +980,9 @@ panic i64 y = add(1);           // 6
 The shape of a list, whose names are under [what was left](#lists-and-maps), below:
 
 ```
-list<i64> xs = [3, 1, 2];
+list<panic i64> xs = [3, 1, 2];
 xs.push(4);
-for (i64 x in xs) { ... }
+for (panic i64 x in xs) { ... }
 ```
 
 **Maps iterate in insertion order,** so what a program outputs never depends on the seed.
@@ -997,7 +997,9 @@ differ.
 **What was left** (decided 2026-12-02):
 
 - **A literal** is `[3, 1, 2]` for a list or an array, and `{ "a": 1 }` for a map.
-- **A list has** `push`, `pop`, `pushFront`, `popFront`, `insert`, `remove`, `get`, `clear` and `.len`. `pop` and `get` give an `option`.
+- **A list has** `push`, `pop`, `pushFront`, `popFront`, `insert`, `remove`, `get`, `clear` and `.len`. `pop`, `popFront` and `get` give an `option`.
+- **A list has no `[]`** (decided 2026-12-21). `xs[0]` on a list is a compile error, and `xs.get(0)` reads the element. Brackets are for arrays, where the
+  index is proved in range and reaching any element is one step; a list is walked to the element.
 - **A map has** `get`, `set`, `remove`, `has` and `.len`. `get` gives an `option`.
 - **A loop over elements** is `for (T x in xs)`, and `for (K k, V v in m)` over a map. It always ends, because `xs` cannot change size inside it. `x` is a
   copy, and `for (edit T x in xs)` changes the elements in place:
