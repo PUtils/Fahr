@@ -66,6 +66,8 @@ frc/frc check examples/fire.fahr   # names, types and proofs, builds nothing
 
 `./life` prints each generation as a grid of `#` and `.` and exits 0. `frc check` prints any errors and warnings it finds, or nothing when everything checks out, as with `fire.fahr` here. When a program carries contracts it cannot settle on its own — such as the loop invariants in `examples/life.fahr` and `examples/sum_to.fahr` — `frc check` reports them as warnings, and `frc prove` discharges them with the machine-checked prover (this needs HOL4; see Prerequisites).
 
+Programs run sandboxed. File access is confined to the directory named by the `MFRUN_FS_ROOT` environment variable; with none set, the runtime grants no file access, so a program that opens a file does not start. (The examples above use no files.)
+
 ## Next steps
 
 - [The reference](reference/README.md): a page for every keyword, type, operator and host call.

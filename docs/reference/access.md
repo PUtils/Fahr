@@ -50,6 +50,8 @@ How much a refusal tells the program is set by [`fileerror`](fileerror.md).
 
 A program's filesystem reach is confined by a proved host boundary, so it cannot touch a path outside what it is granted. Which paths and rights are reachable is a small, host-side default-deny allowlist, stated here and granted by the host or narrowed further.
 
+At run time the host confines all file access to one directory, named by the `MFRUN_FS_ROOT` environment variable. A path that would climb out of it — through `..`, a leading slash, or a symbolic link — is refused. With no `MFRUN_FS_ROOT` set, the runtime grants no file access at all, and a program that uses the files capability does not start, whatever its `access` block holds.
+
 ## Example
 
 An `access` block granting read on one folder, write on another without `create`, and read-write on a third, with handle limits. The program itself only returns, since the file-operation library is not yet present; the config parses and is applied by the build.
