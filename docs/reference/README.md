@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 145 |
-| **Pending** | Decided; its page is not yet written | 98 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 147 |
+| **Pending** | Decided; its page is not yet written | 96 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -61,8 +61,8 @@ A new page is written once its feature is designed.
 | [`option`](option.md) | Written | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent: [sum types](../design.md#sum-types-match-and-switch) |
 | [`str`](str.md) | Written | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes, [`count()`](count.md) its length in code points |
 | C strings | Pending | An array of `i8` ending in 0, written `c"hello"`, as `panic i8[6] c = c"hello";`: [strings](../design.md#strings) |
-| `list<T>` | Pending | A built-in linked list, which `sort` and loops take as they take arrays. Needs its page: [lists and maps](../design.md#lists-and-maps) |
-| `map<K,V>` | Pending | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. Needs its page: [lists and maps](../design.md#lists-and-maps) |
+| [`list<T>`](list.md) | Written | A built-in linked list, which `sort` and loops take as they take arrays. [lists and maps](../design.md#lists-and-maps) |
+| [`map<K,V>`](map.md) | Written | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. [lists and maps](../design.md#lists-and-maps) |
 | Function pointers and closures | Pending | `panic i64 fn(panic i64) f = (panic i64 x) => x + n;`. A closure keeps a copy of what it uses. [Methods and traits](../design.md#methods-and-traits) |
 | Generics | Pending | `struct Pair<A, B>`, `T max<T>(T a, T b)`: types after the name, worked out at a call or written, with an optional trait as a bound. A bound can take types, as in `T : Into<str>`. No numbers. Needs its page: [generics](../design.md#generics) |
 | Methods and traits | Pending | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. Needs its page: [methods and traits](../design.md#methods-and-traits) |
