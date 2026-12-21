@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 147 |
-| **Pending** | Decided; its page is not yet written | 96 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 152 |
+| **Pending** | Decided; its page is not yet written | 91 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -191,11 +191,11 @@ A new page is written once its feature is designed.
 | [`count()` on a `str`](count.md) | Written | Its length in code points, beside `s.len` in bytes |
 | [`keep`](keep.md) | Written | Copies a string out of its scope's arena under `ngc`, so it outlives the block |
 | `split`, `join` | Pending | Split a string on a separator, and join an array with one: [strings](../design.md#strings) |
-| `sort` | Pending | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. Needs its page: [sort](../design.md#sort) |
-| `sorted` | Pending | A sorted copy, leaving the input as it was. Needs its page: [sort](../design.md#sort) |
-| `sortStable`, `sortedStable` | Pending | The stable version, or a compile error that says why. Needs its page: [sort](../design.md#sort) |
-| `sortBy`, `sortedBy` | Pending | By a field or a comparison function. Needs its page: [sort](../design.md#sort) |
-| `sortDesc` | Pending | Descending. Needs its page: [sort](../design.md#sort) |
+| [`sort`](sort.md) | Written | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. [sort](../design.md#sort) |
+| [`sorted`](sorted.md) | Written | A sorted copy, leaving the input as it was. [sort](../design.md#sort) |
+| [`sortStable`, `sortedStable`](sort-stable.md) | Written | The stable version, or a compile error that says why. [sort](../design.md#sort) |
+| [`sortBy`, `sortedBy`](sort-by.md) | Written | By a field or a comparison function. [sort](../design.md#sort) |
+| [`sortDesc`](sort-desc.md) | Written | Descending. [sort](../design.md#sort) |
 | Sort methods | Pending | `bubble`, `quick`, `merge`, `select`, `insert`, `bucket`, `radix`, `count`, with the keys each takes. Needs its page: [sort](../design.md#sort) |
 | `alloc` | Pending | In a `gc` function it gives collected memory. It can take an arena: [memory](../design.md#memory) |
 | `free` | Pending | Only in `ngc` code. [Memory](../design.md#memory) |
