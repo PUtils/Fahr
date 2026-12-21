@@ -262,6 +262,7 @@ WRONG = {
     "$ list<list<bool>> xs = []; }": "", "$ list<list<bool>> xs = []; for (list<bool> x in xs) { } }": "walk them with for (edit ...)",
     "$ list<bool, bool> xs = []; }": "list has one type: list<T>",
     "$ list<bool> xs = [1]; }": "goes to bool",
+    "$ list<panic i64> xs = [1, 2]; panic i64 x = xs[0]; }": "a list has no [], so read an element with get, as in xs.get(0)",
     "$ list<bool> xs = []; xs.push(1); }": "goes to bool",
     "$ list<bool> xs = []; for (panic i64 x in xs) { } }": "the elements are bool, and this is panic i64",
     "ngc void g(read list<bool> xs) { xs.clear(); }": "this was lent to read",
