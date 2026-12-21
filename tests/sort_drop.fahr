@@ -1,0 +1,29 @@
+host void print(read str text) = 1;
+
+// A comparison function: shorter strings come first.
+ngc bool shorter(read str a, read str b) { ret a.len < b.len; }
+
+// Sorting a str array and then reading one element, rather than iterating all of them, once over-ran the
+// stack: the sort routine's comparison call was not counted in the program's stack. Reading every element
+// happened to hide it, so this reads just the first, and also drops an array without reading it at all.
+ngc void str_drop() {
+    str[4] s = ["pear", "apple", "fig", "date"];
+    sort(s, merge);
+    print(s[0]); print(" ");
+    str[4] t = ["one", "two", "three", "four"];
+    sort(t, merge);
+}
+
+// Sorting by a comparison function, then dropping, exercises the same call from the sort routine.
+ngc void fn_drop() {
+    str[4] s = ["pear", "apple", "fig", "date"];
+    sort(s, by: shorter, insert);
+    print(s[0]); print("\n");
+}
+
+ngc panic i64 main() {
+    str_drop();
+    fn_drop();
+    print("done\n");
+    ret 0;
+}

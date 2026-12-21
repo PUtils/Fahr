@@ -2438,7 +2438,7 @@ void write_program(i64 in 0..NODES root) {
         print_at = at;
         at = round_up(plus(at, PRINT_ROOM), 8);
     }
-    i64 in 0..MEM top = plus(at, plus(sym_need[main_is], 64));
+    i64 in 0..MEM top = plus(at, plus(sym_need[main_is], plus(64, sort_depth())));
     if (threads_used() or futures_used()) { top = plus(top, THREAD_ROOM); }
     if (main_is == 0) { top = plus(at, 64); }
     memory_top = top;
