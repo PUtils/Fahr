@@ -51,7 +51,7 @@ See [Getting started](docs/getting-started.md) for the full setup, and [frc, the
 - The proven core VM, nanoFahr, with its semantics machine-checked in HOL4.
 - frc, the compiler and language reference, written in microFahr.
 - microFahr: the bootstrap compiler `mfc` and its host runner `mfrun`.
-- Capability surface: stdout/stdin, window, entropy, clocks, and args.
+- Capability surface: stdout/stdin, window, entropy, clocks, args, and files.
 - Standard library: lists and maps, modules, strings, threads and async, file I/O, pointers and arenas, and sorting.
 - Native backends: Arm64, and x86-64 (Backend B).
 - FHE: homomorphic lowering, with the proof status described above.
@@ -64,7 +64,6 @@ These are boundaries of this release, not defects:
 
 - More native backends: Thumb, MIPS64, RISC-V 32/64, Silver, 32-bit, and SIMD.
 - A network capability.
-- File I/O: the compiler lowers it, but the runtime handler is still landing.
 - `q64` rationals: currently trap as an unsupported module on native backends.
 - Wider GPU coverage: AMD and Intel are in progress.
 - The decrypting `reverse(){}` runtime.
