@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 152 |
-| **Pending** | Decided; its page is not yet written | 91 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 154 |
+| **Pending** | Decided; its page is not yet written | 89 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -54,8 +54,8 @@ A new page is written once its feature is designed.
 | [`bitSize`, `byteSize`, `byteBits`](sizes.md) | Written | The bits and bytes a type or value takes in memory, padding included, and the bits in a byte, 8 everywhere. On `infi` and `inff`, the handle and the digits allocated now: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
 | [`as bits`](as-bits.md) | Written | A bit cast between plain-bits types of the same `bitSize`, floats included: a float's IEEE bits as the same-size integer. [Sizes](../design.md#sizes-bit-casts-and-no-unions) |
 | [`round`](round.md) | Written | Makes a float whole: `round(x, way)`, with six ways, giving an integer or a float. The way is always named. [Number widths](../design.md#number-widths) |
-| `union` | Pending | `enum` with payloads instead. [Sizes and no unions](../design.md#sizes-bit-casts-and-no-unions) |
-| `main` and `entry` | Pending | The program starts at `main` in `main.fahr`, or where `entry("file", name);` in `fahr.config` says. Any signature: the parameters are the arguments, by name or position; the return type picks the exit code. Needs its page: [the entry point](../design.md#the-entry-point) |
+| [`union`](union.md) | Written | `enum` with payloads instead. [Sizes and no unions](../design.md#sizes-bit-casts-and-no-unions) |
+| [`main` and `entry`](entry-point.md) | Written | The program starts at `main` in `main.fahr`, or where `entry("file", name);` in `fahr.config` says. Any signature: the parameters are the arguments, by name or position; the return type picks the exit code. [the entry point](../design.md#the-entry-point) |
 | [`enum`](enum.md) | Written | A sum type: cases with payloads, `circle(modulo i64 r)`, or plain, `enum Color { red, green, blue }`. The smallest tag that fits, or one stated, `enum Http : u16`. Case names are `Shape.circle`, short where the type is known: [sum types](../design.md#sum-types-match-and-switch) |
 | [`result`](result.md) | Written | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`: [sum types](../design.md#sum-types-match-and-switch) |
 | [`option`](option.md) | Written | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent: [sum types](../design.md#sum-types-match-and-switch) |
