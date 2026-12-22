@@ -795,8 +795,12 @@ void type_place(i64 in 0..NODES n) {
             if (node_next[close] != 0) { not_yet(close, "calling an element"); }
             if (ty_form[t] != F_ARRAY) {
                 if (wrong(k)) {
-                    say("only an array has elements, and this is ");
-                    say_type(t);
+                    if (ty_form[t] == F_LIST) {
+                        say("a list has no [], so read an element with get, as in xs.get(0)");
+                    } else {
+                        say("only an array has elements, and this is ");
+                        say_type(t);
+                    }
                     put('\n');
                 }
                 ret;
