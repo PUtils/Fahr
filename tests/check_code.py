@@ -42,6 +42,7 @@ GIVES = {
     "stuck.fahr": (124, "waiting\n"),
     "threads.fahr": (0, "total 190\nmain sends 0\nping 0\nmain sends 10\nping 10\nmain sends 110\nping 110\nx 1110\ntrue false 1\n100 1100 2100 3100 4100 \nsquares 285\n"),
     "futures.fahr": (0, "note 1\nouter 1 starts\nouter 2 starts\ninner 1\ninner 2\nouter 2 got 102\nouter 1 got 101\nx 204 y 202\ninner 1\ninner 2\ninner 3\nall 101 102 103\nnote 7\nnote 8\nodd and half\ntotal 14950\nload 3\nv 4\nload 7\ncaught 70\nbefore\ncheck 0\nload 2\ntick 1\ncheck threw true\ncheck 1\nload 9\ntick 2\ntick done\ncheck done\nload threw 90\nload 8\nboth threw 80\nworker 530 main 103\n"),
+    "futures_gc.fahr": (0, "build 1\nbuild 2\ngot 101 102\nheavy 500 510\nv 4\ncaught 70\n"),
     "pointers.fahr": (0, "global 80 2\nsum 55\nfreed\nagain\nlinked 5\nword 21\narena 78000\nmerged 255\nsame true true true\nsmall 11 55 -1\nblocks 51 1 true true\ntext hello there .\njumps 2001\ncaught 6000\ntoo big\n"),
     "gc.fahr": (0, "count 101 total 151500\nwide 2449965000\nworker 3 21003\nworker 2 21002\nworker 1 21001\n"),
     "defrag.fahr": (0, "list 20100 20100 12216 0\ntable 3267 34 3267 34 3267 34 0 100\nbig 2415 2415 2415 2415\n"),
