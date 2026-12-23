@@ -21,6 +21,7 @@
 @N_WRAP (7)
 @N_ROUND (57)       // the f64 bits in r1, NaN, an infinity or whole past 2^63, as an exact number in r1 and r2 for put_exact: r3 0 clamp, 1 modulo over r4, 2 another mode
 @N_FMOD (56)        // x % y of the f64 bits in r1 and r2, as C's fmod, in r0
+@N_INDIRECT (53)    // a call through a function value: jumps to the code address in r12, so the callee goes back to r15 as from a jal
 @N_CLAMP (8)
 @N_PANIC (9)
 @N_ASSERT (10)
@@ -621,6 +622,7 @@ void exact_routines() {
         say("N0:\n    add r0, r1, r2\n    ltu r12, r0, r1\n    li r13, 63\n    sra r1, r1, r13\n    sra r2, r2, r13\n    add r2, r1, r2\n    add r2, r2, r12\n    mov r1, r0\n    jr r15\n");
     }
     if (needs[N_ADD_U]) { say("N1:\n    add r0, r1, r2\n    ltu r2, r0, r1\n    mov r1, r0\n    jr r15\n"); }
+    if (needs[N_INDIRECT]) { say("N53:\n    jr r12\n"); }
     if (needs[N_SUB_S]) {
         say("N2:\n    sub r0, r1, r2\n    ltu r12, r1, r2\n    li r13, 63\n    sra r1, r1, r13\n    sra r2, r2, r13\n    sub r2, r1, r2\n    sub r2, r2, r12\n    mov r1, r0\n    jr r15\n");
     }

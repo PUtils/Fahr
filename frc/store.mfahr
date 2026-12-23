@@ -17,6 +17,7 @@
 @GAINS (65536)
 @TYPES (4096)
 @PARTS (16384)      // parameters, and the fields of structs
+@FNPARTS (16384)    // the parameter types of function types (F_FN), kept apart from PARTS so reading a type never disturbs a header's parameters
 @DEEP (1024)        // statements inside each other
 @LOW (0 - 2305843009213693952)      // the numbers frc works out itself
 @HIGH (2305843009213693952)
@@ -52,6 +53,7 @@
 @F_FUTURE (16)      // future<T>, with T in ty_elem: a word, where the future is
 @F_PTR (17)         // T * or ptr<T>, with T in ty_elem: a word, the address with its block's generation above it
 @F_ARENA (18)       // arena: a word, the first block allocated in it
+@F_FN (19)          // a function value: R fn(P...), with R in ty_elem and the parameter types in fn_param from ty_pfirst, ty_len of them. A word: the address of an object whose first word is the code
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
@@ -235,6 +237,7 @@ global {
     i64 in 0..LONG[TYPES] ty_len;
     bool[TYPES] ty_open;                // an array whose length is left out
     i64 in 0..SYMS[TYPES] ty_struct;
+    i64 in 0..FNPARTS[TYPES] ty_pfirst; // F_FN: the first of its parameter types in fn_param (ty_len of them)
     i64 in 0..TYPES t_bool;
     i64 in 0..TYPES t_void;
     i64 in 0..TYPES t_number;
@@ -260,6 +263,8 @@ global {
     bool[SYMS] sym_clear;               // a struct that can be cleared with = 0
     bool[SYMS] sym_ranged;              // a struct with a range in it
     i64 in 0..PARTS parts;
+    i64 in 0..FNPARTS fn_params;             // how many entries of fn_param are used
+    i64 in 0..TYPES[FNPARTS] fn_param;       // the parameter types of function types, in order, each F_FN pointing at its first by ty_pfirst
     i64 in 0..NAMES[PARTS] part_name;
     i64 in 0..TYPES[PARTS] part_type;
     u8[PARTS] part_pass;
