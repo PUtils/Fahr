@@ -1,0 +1,48 @@
+host void print(read str text) = 1;
+
+// Async under gc: a future's block and the allocations it makes while it runs
+// are roots while the thread's queue drains. tests/futures.fahr is all ngc, so
+// this exercises the gc path for async: gc main, gc async functions, allocation
+// inside a future, await, await all, and a wait-async throw caught across gc.
+
+gc async panic i64 build(panic i64 x) {
+    str s = `build ${x}`;
+    print(`${s}\n`);
+    ret x + 100;
+}
+
+// Churn gc allocations inside a future while it runs.
+gc async panic i64 heavy(panic i64 x) {
+    panic i64 t = 0;
+    for (i64 in 0..1000 i = 0; i < 200; i++) {
+        str s = `${i}`;
+        t = t + s.len;
+    }
+    ret x + t;
+}
+
+wait async gc throws(panic i64) panic i64 may(i64 in 0..100 x) {
+    if (x > 5) { throw x * 10; }
+    ret x + 1;
+}
+
+gc panic i64 main() {
+    future<panic i64> a = build(1);
+    future<panic i64> b = build(2);
+    panic i64 r = await b;
+    panic i64 q = await a;
+    print(`got ${q} ${r}\n`);
+
+    panic i64[2] h = await all(heavy(10), heavy(20));
+    print(`heavy ${h[0]} ${h[1]}\n`);
+
+    try {
+        panic i64 v = await may(3);
+        print(`v ${v}\n`);
+        panic i64 w = await may(7);
+        print(`w ${w}\n`);
+    } catch (panic i64 e) {
+        print(`caught ${e}\n`);
+    }
+    ret 0;
+}
