@@ -1776,6 +1776,10 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         if (check_part(case_simple(n)) != 0) { not_yet(n, "else in a case after =>"); }
         ret after_case(n);
     }
+    if (is_rule(n, R_CRYPT)) {
+        not_yet(n, "crypt regions");
+        ret 0;
+    }
     if (is_rule(n, R_TRY)) {
         i64 in 0..NODES c = kid(n, 2);
         for (i64 i = 0; i < NODES; i++) {
