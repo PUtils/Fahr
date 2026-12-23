@@ -525,6 +525,35 @@ void code_free(i64 in 0..DEEP temp) {
     call_routine(N_BFREE);
 }
 
+// A function used as a value: a fresh one-word object whose only word is the function's code address. With nothing captured,
+// this is a function pointer; the closure form will add the captured copies after this word. The object follows the colour of
+// the function being compiled, as every other allocation does.
+void make_fnval(i64 in 0..SYMS s, i64 in 0..DEEP temp) {
+    bool collects = sym_gc[fn];
+    if (collects) { put_away(temp, false); }
+    li(1, 1);
+    li(2, 8);
+    li(5, type_id(t_i64));
+    li(3, 0);
+    if (collects) { li(4, 1); } else { li(4, 0); }
+    call_routine(N_BALLOC);
+    // The pointer is in r0. Its first word, reached past the generation, is set to the code address.
+    strip(2, 0);
+    say("    li r1, F");
+    say_value(s);
+    put('\n');
+    mem("store64", 1, 2, 0);
+    i64 in 0..16 r = into(temp, SA);
+    if (collects) {
+        mem("store64", 0, SP, 8 + temp * 8);
+        put_away(temp, true);
+        mem("load64", r, SP, 8 + temp * 8);
+    } else {
+        move(r, 0);
+    }
+    hold(temp, r);
+}
+
 // Whether the pointer in temp is not alive, as a bool in temp
 void dead_test(i64 in 0..DEEP temp) {
     move(1, taken(temp, SA));
@@ -921,7 +950,16 @@ i64 in 0..MEM low_end() {
 
 // Whether the program has alloc anywhere.
 // A sort can take memory from alloc too.
-bool allocs_used() { ret first_alloc() != 0 or sort_allocs; }
+// A function used as a value takes a one-word object from alloc, so a program that has one needs the alloc region too.
+bool fnvals_used() {
+    for (i64 n = 1; n < NODES; n++) {
+        if (n > nodes) { ret false; }
+        if (sort_of(n) == K_NAME and node_sym[n] != 0 and sym_kind[node_sym[n]] == S_FUNCTION and ty_form[node_type[n]] == F_FN) { ret true; }
+    }
+    ret false;
+}
+
+bool allocs_used() { ret first_alloc() != 0 or sort_allocs or fnvals_used(); }
 
 i64 in 0..NODES first_alloc() {
     for (i64 n = 1; n < NODES; n++) {

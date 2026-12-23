@@ -182,12 +182,77 @@ i64 in 0..TYPES plain_type(u8 form) {
     ret make_type(form, 0, M_NONE, false, 0, 0, 0, 0, false, 0);
 }
 
+// The function type of function s, used when its name stands as a value. Its parameter types are copied to the top of fn_param, so fn_type
+// can take them back if an equal type already exists.
+i64 in 0..TYPES fn_type_of(i64 in 0..SYMS s) {
+    i64 in 0..FNPARTS first = fn_params;
+    i64 in 0..FNPARTS n = 0;
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= sym_count[s]) { break; }
+        i64 fi = sym_first[s] + i;
+        if (fn_params >= FNPARTS - 1) {
+            too_big("too many function-type parameters");
+            ret 0;
+        }
+        if (fi in 0..PARTS) {
+            fn_param[fn_params] = part_type[fi];
+            fn_params = fn_params + 1;
+            if (n < FNPARTS - 1) { n = n + 1; }
+        }
+    }
+    ret fn_type(sym_type[s], first, n);
+}
+
 i64 in 0..TYPES int_type(i64 in 0..14 width, i64 in 0..7 mode) {
     ret make_type(F_INT, width, mode, false, 0, 0, 0, 0, false, 0);
 }
 
 i64 in 0..TYPES array_type(i64 in 0..TYPES elem, i64 in 0..LONG count, bool open) {
     ret make_type(F_ARRAY, 0, M_NONE, false, 0, 0, elem, count, open, 0);
+}
+
+// A function type ret fn(P...): the return type, and n parameter types already appended to fn_param from first. Dedups, and takes the
+// just-appended entries back when it finds an equal type. make_type cannot do this, since the parameter list is not one of its fields.
+i64 in 0..TYPES fn_type(i64 in 0..TYPES gives, i64 in 0..FNPARTS first, i64 in 0..FNPARTS n) {
+    for (i64 t = 1; t < TYPES; t++) {
+        if (t > types) { break; }
+        if (ty_form[t] == F_FN and ty_elem[t] == gives and ty_len[t] == n) {
+            bool same = true;
+            for (i64 i = 0; i < FNPARTS; i++) {
+                if (i >= n) { break; }
+                i64 ai = ty_pfirst[t] + i;
+                i64 bi = first + i;
+                if (ai in 0..FNPARTS and bi in 0..FNPARTS) {
+                    if (fn_param[ai] != fn_param[bi]) { same = false; break; }
+                } else {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) {
+                if (first + n == fn_params) { fn_params = first; }
+                ret t;
+            }
+        }
+    }
+    if (types >= TYPES - 1) {
+        too_big("too many types");
+        ret 0;
+    }
+    types = types + 1;
+    i64 in 0..TYPES t = types;
+    ty_form[t] = F_FN;
+    ty_int[t] = 0;
+    ty_mode[t] = M_NONE;
+    ty_ranged[t] = false;
+    ty_from[t] = 0;
+    ty_to[t] = 0;
+    ty_elem[t] = gives;
+    ty_len[t] = n;
+    ty_open[t] = false;
+    ty_struct[t] = 0;
+    ty_pfirst[t] = first;
+    ret t;
 }
 
 void make_types() {
@@ -396,6 +461,16 @@ void say_type(i64 in 0..TYPES t) {
         say(", ");
         say_plain_type(ty_elem[t]);
         put('>');
+    } else if (ty_form[t] == F_FN) {
+        say_plain_type(ty_elem[t]);
+        say(" fn(");
+        for (i64 i = 0; i < PARTS; i++) {
+            if (i >= ty_len[t]) { break; }
+            if (i > 0) { say(", "); }
+            i64 pi = ty_pfirst[t] + i;
+            if (pi in 0..FNPARTS) { say_plain_type(fn_param[pi]); }
+        }
+        put(')');
     } else {
         say_plain_type(t);
     }

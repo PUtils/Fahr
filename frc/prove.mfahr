@@ -509,7 +509,9 @@ i64 in 0..KINDS opposite(i64 in 0..KINDS o) {
 
 bool is_variable(i64 in 0..NODES n) {
     i64 in 0..KINDS k = sort_of(n);
-    ret k == K_NAME and node_case[n] == 0 and not sort_word[n] or (k == K_RET or k == K_RETURN) and node_sym[n] != 0;
+    // A function's name standing as a value is a constant, not a variable that needs a value on every way here.
+    bool fn_value = node_sym[n] != 0 and sym_kind[node_sym[n]] == S_FUNCTION;
+    ret k == K_NAME and node_case[n] == 0 and not sort_word[n] and not fn_value or (k == K_RET or k == K_RETURN) and node_sym[n] != 0;
 }
 
 // A clause that holds never works with Undefined, so what it compares is a number.

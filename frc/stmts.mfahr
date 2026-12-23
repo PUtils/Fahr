@@ -1174,7 +1174,10 @@ i64 in 0..TYPES check_target(i64 in 0..NODES n) {
     }
     i64 in 0..SYMS s = node_sym[n];
     written[variable_of(n)] = true;
-    if (s == 0) {
+    if (s != 0 and sym_kind[s] == S_FUNCTION) {
+        // A function's name may be read as a value, but it is not a variable that can be written to.
+        complain(n, "this is not a variable");
+    } else if (s == 0) {
         complain(n, "this is not a variable");
     } else if (sym_pass[s] == P_READ) {
         complain(n, "this was lent to read, so it cannot be written");

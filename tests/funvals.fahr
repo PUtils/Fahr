@@ -1,0 +1,22 @@
+// Function values: a function's name stands as a value, is bound to a variable, passed to a function, returned from one, and called.
+host void print(read str text) = 1;
+
+ngc panic i64 twice(panic i64 x) { ret x * 2; }
+
+ngc panic i64 inc(panic i64 x) { ret x + 1; }
+
+ngc panic i64 apply(panic i64 fn(panic i64) f, panic i64 n) { ret f(n); }
+
+ngc panic i64 fn(panic i64) pick(bool hi) {
+    if (hi) { ret twice; }
+    ret inc;
+}
+
+ngc void main() {
+    panic i64 fn(panic i64) g = twice;
+    print(`${g(21)}\n`);
+    print(`${apply(inc, 41)}\n`);
+    panic i64 fn(panic i64) h = pick(true);
+    print(`${h(20)}\n`);
+    print(`${apply(pick(false), 9)}\n`);
+}
