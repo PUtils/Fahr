@@ -238,6 +238,7 @@ global {
     bool[TYPES] ty_open;                // an array whose length is left out
     i64 in 0..SYMS[TYPES] ty_struct;
     i64 in 0..FNPARTS[TYPES] ty_pfirst; // F_FN: the first of its parameter types in fn_param (ty_len of them)
+    bool[TYPES] ty_secret;              // a secret value (the `secret` qualifier), orthogonal to mode and range: the secrecy half of a crypt region's certificate
     i64 in 0..TYPES t_bool;
     i64 in 0..TYPES t_void;
     i64 in 0..TYPES t_number;

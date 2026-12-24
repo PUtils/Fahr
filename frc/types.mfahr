@@ -153,7 +153,7 @@ void not_yet(i64 in 0..NODES n, read u8[] what) {
 i64 in 0..TYPES make_type(u8 form, i64 in 0..14 width, i64 in 0..7 mode, bool ranged, i64 in LOW..HIGH from, i64 in LOW..HIGH to, i64 in 0..TYPES elem, i64 in 0..LONG count, bool open, i64 in 0..SYMS strukt) {
     for (i64 t = 1; t < TYPES; t++) {
         if (t > types) { break; }
-        if (ty_form[t] == form and ty_int[t] == width and ty_mode[t] == mode and ty_elem[t] == elem and ty_len[t] == count and ty_struct[t] == strukt) {
+        if (not ty_secret[t] and ty_form[t] == form and ty_int[t] == width and ty_mode[t] == mode and ty_elem[t] == elem and ty_len[t] == count and ty_struct[t] == strukt) {
             bool same = ty_from[t] == from and ty_to[t] == to;
             if (ty_ranged[t] != ranged or ty_open[t] != open) { same = false; }
             if (same) { ret t; }
@@ -175,7 +175,44 @@ i64 in 0..TYPES make_type(u8 form, i64 in 0..14 width, i64 in 0..7 mode, bool ra
     ty_len[t] = count;
     ty_open[t] = open;
     ty_struct[t] = strukt;
+    ty_secret[t] = false;
     ret t;
+}
+
+// Whether type t carries the `secret` qualifier.
+bool is_secret(i64 in 0..TYPES t) {
+    ret ty_secret[t];
+}
+
+// The secret twin of type t: the same type in every other way, with the `secret` bit set. Deduplicated, so the two
+// twins (secret and public) of a type are each interned once. A type that is already secret is its own twin.
+i64 in 0..TYPES secret_type(i64 in 0..TYPES t) {
+    if (ty_secret[t]) { ret t; }
+    for (i64 s = 1; s < TYPES; s++) {
+        if (s > types) { break; }
+        if (ty_secret[s] and ty_form[s] == ty_form[t] and ty_int[s] == ty_int[t] and ty_mode[s] == ty_mode[t] and ty_elem[s] == ty_elem[t] and ty_len[s] == ty_len[t] and ty_struct[s] == ty_struct[t] and ty_pfirst[s] == ty_pfirst[t]) {
+            if (ty_ranged[s] == ty_ranged[t] and ty_from[s] == ty_from[t] and ty_to[s] == ty_to[t] and ty_open[s] == ty_open[t]) { ret s; }
+        }
+    }
+    if (types >= TYPES - 1) {
+        too_big("too many types");
+        ret 0;
+    }
+    types = types + 1;
+    i64 in 0..TYPES n = types;
+    ty_form[n] = ty_form[t];
+    ty_int[n] = ty_int[t];
+    ty_mode[n] = ty_mode[t];
+    ty_ranged[n] = ty_ranged[t];
+    ty_from[n] = ty_from[t];
+    ty_to[n] = ty_to[t];
+    ty_elem[n] = ty_elem[t];
+    ty_len[n] = ty_len[t];
+    ty_open[n] = ty_open[t];
+    ty_struct[n] = ty_struct[t];
+    ty_pfirst[n] = ty_pfirst[t];
+    ty_secret[n] = true;
+    ret n;
 }
 
 i64 in 0..TYPES plain_type(u8 form) {
@@ -216,7 +253,7 @@ i64 in 0..TYPES array_type(i64 in 0..TYPES elem, i64 in 0..LONG count, bool open
 i64 in 0..TYPES fn_type(i64 in 0..TYPES gives, i64 in 0..FNPARTS first, i64 in 0..FNPARTS n) {
     for (i64 t = 1; t < TYPES; t++) {
         if (t > types) { break; }
-        if (ty_form[t] == F_FN and ty_elem[t] == gives and ty_len[t] == n) {
+        if (not ty_secret[t] and ty_form[t] == F_FN and ty_elem[t] == gives and ty_len[t] == n) {
             bool same = true;
             for (i64 i = 0; i < FNPARTS; i++) {
                 if (i >= n) { break; }
@@ -447,6 +484,7 @@ void say_pointer(i64 in 0..TYPES type) {
 
 // A type, with the elements of a list, which are not a list themselves.
 void say_type(i64 in 0..TYPES t) {
+    if (ty_secret[t]) { say("secret "); }
     if (ty_form[t] == F_LIST) {
         say("list<");
         say_plain_type(ty_elem[t]);
