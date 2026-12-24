@@ -463,6 +463,11 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         throw_out(t, taken(temp, SA));
         ret after;
     }
+    if (is_rule(n, R_CRYPT)) {
+        // The region type-checks (secrecy rules); its oblivious lowering (if-conversion to sel, the cert and the region markers) comes next.
+        not_yet(n, "generating code for a crypt region");
+        ret after;
+    }
     i64 in 0..NODES inside = 0;
     if (is_rule(first, R_DECLARATION)) { inside = code_declaration(first, after); } else { inside = code_simple(first, after); }
     if (inside != 0) { ret node_next[node_child[inside]]; }

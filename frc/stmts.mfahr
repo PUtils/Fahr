@@ -1777,8 +1777,9 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         ret after_case(n);
     }
     if (is_rule(n, R_CRYPT)) {
-        not_yet(n, "crypt regions");
-        ret 0;
+        // crypt NAME block: check the block as a scope where the secrecy rules propagate (in_crypt). The NAME labels the region for the certificate and tooling.
+        open_up(after, W_CRYPT, mark);
+        ret node_next[node_child[last_kid(n)]];
     }
     if (is_rule(n, R_TRY)) {
         i64 in 0..NODES c = kid(n, 2);

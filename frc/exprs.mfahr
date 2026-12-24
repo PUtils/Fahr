@@ -568,18 +568,31 @@ i64 in 0..TYPES cast_type(i64 in 0..NODES n) {
     ret 0;
 }
 
-// True, after refusing, when a part of n is secret: an operation on a secret value lowers to oblivious host calls, which only a crypt region sets up, so frc refuses it elsewhere.
-bool secret_operand(i64 in 0..NODES n) {
+// True while the checker is inside a crypt region's block. Secret operations there lower to oblivious code, so the secrecy rules propagate secrecy instead of refusing it.
+bool in_crypt() {
+    for (i64 d = deep; d > 0; d--) {
+        if (open_kind[d] == W_CRYPT) { ret true; }
+    }
+    ret false;
+}
+
+// Whether any immediate part of n is a secret value.
+bool kid_secret(i64 in 0..NODES n) {
     i64 in 0..NODES k = node_child[n];
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0) { break; }
-        if (is_secret(node_type[k])) {
-            not_yet(n, "computing on a secret value outside a crypt region");
-            ret true;
-        }
+        if (is_secret(node_type[k])) { ret true; }
         k = node_next[k];
     }
     ret false;
+}
+
+// True, after refusing, when an operation works on a secret value outside a crypt region: such an operation lowers to oblivious host calls, which only a crypt region sets up. Inside one it is allowed, and the result is made secret where it lands.
+bool secret_operand(i64 in 0..NODES n) {
+    if (not kid_secret(n)) { ret false; }
+    if (in_crypt()) { ret false; }
+    not_yet(n, "computing on a secret value outside a crypt region");
+    ret true;
 }
 
 void type_unary(i64 in 0..NODES n) {
@@ -1378,7 +1391,8 @@ void type_part(i64 in 0..NODES n) {
     } else if (is_rule(n, R_CHOICE)) {
         i64 in 0..NODES a = kid(n, 2);
         i64 in 0..NODES b = kid(n, 4);
-        if (node_type[first] != t_bool) {
+        // Inside a crypt region a secret-bool condition is allowed: the choice becomes an oblivious select (sel), and the tail below makes its result secret.
+        if (node_type[first] != t_bool and not (in_crypt() and node_type[first] == secret_type(t_bool))) {
             complain(first, "this has to be a bool");
         } else if (node_type[a] == node_type[b] and node_type[a] != t_number) {
             node_type[n] = node_type[a];
@@ -1394,16 +1408,12 @@ void type_part(i64 in 0..NODES n) {
     } else {
         not_yet(n, "this kind of expression");
     }
-    // Secrecy never vanishes on its own. When a part of n is secret but n is not, the value was computed on or revealed, which only a crypt region may do; outside one frc refuses it, so no secret ever decides public control or an address.
-    if (not failed and not is_secret(node_type[n])) {
-        i64 in 0..NODES sc = node_child[n];
-        for (i64 si = 0; si < NODES; si++) {
-            if (sc == 0) { break; }
-            if (is_secret(node_type[sc])) {
-                not_yet(n, "computing on or revealing a secret value outside a crypt region");
-                break;
-            }
-            sc = node_next[sc];
+    // Secrecy never vanishes on its own. When a part of n is secret but n is not, the value was computed on or revealed. Inside a crypt region that is an oblivious operation, so the result becomes secret; outside one frc refuses it, so no secret ever decides public control or an address.
+    if (not failed and node_type[n] != 0 and not is_secret(node_type[n]) and kid_secret(n)) {
+        if (in_crypt()) {
+            node_type[n] = secret_type(node_type[n]);
+        } else {
+            not_yet(n, "computing on or revealing a secret value outside a crypt region");
         }
     }
 }
@@ -1839,7 +1849,8 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
     // Only the result has to be in a range, so a number inside arithmetic can be any of its type.
     if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_UNARY) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) { t = without_range(w); }
     if (is_rule(n, R_CHOICE)) {
-        node_want[k] = t_bool;
+        // In a crypt region a secret-bool condition stays secret (an oblivious select); elsewhere the condition is a public bool.
+        if (in_crypt() and is_secret(node_type[k])) { node_want[k] = node_type[k]; } else { node_want[k] = t_bool; }
         node_want[kid(n, 2)] = w;
         node_want[kid(n, 4)] = w;
         ret;
