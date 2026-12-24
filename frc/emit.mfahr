@@ -172,6 +172,33 @@ void jump_if_not(i64 in 0..16 r, i64 in 0..MEM l) {
     jump_if(SB, l);
 }
 
+// sel a, b, c, d: a becomes c when the condition b is not zero, and d when it is. A branchless choice, so it reveals nothing about b. The else value d rides the immediate, so it is a real register, which it always is here.
+void sel_ins(i64 in 0..16 a, i64 in 0..16 b, i64 in 0..16 c, i64 in 0..16 d) {
+    say("    sel ");
+    say_reg(a);
+    say(", ");
+    say_reg(b);
+    say(", ");
+    say_reg(c);
+    say(", ");
+    say_reg(d);
+    put('\n');
+    touched[a] = true;
+}
+
+// Inside a crypt region, register r holds a secret value whose certificate range is lo..hi (exclusive upper). A register the region reuses takes the widest range of all it holds.
+void note_secret(i64 in 0..16 r, i64 in LOW..HIGH lo, i64 in LOW..HIGH hi) {
+    if (not in_crypt_code) { ret; }
+    if (not crypt_secret[r]) {
+        crypt_secret[r] = true;
+        crypt_lo[r] = lo;
+        crypt_hi[r] = hi;
+        ret;
+    }
+    if (lo < crypt_lo[r]) { crypt_lo[r] = lo; }
+    if (hi > crypt_hi[r]) { crypt_hi[r] = hi; }
+}
+
 void call_routine(i64 in 0..64 which) {
     needs[which] = true;
     calls_out = true;

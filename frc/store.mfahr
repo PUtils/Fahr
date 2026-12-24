@@ -93,6 +93,7 @@
 // What a name is
 @X_TRY (8)          // what the code has open for a try's block, whose catches start at open_after, after X_ARM in code.mfahr
 @X_CATCH (9)        // a catch's block: on to the end of the try, in open_label
+@X_CRYPT (10)       // a crypt region's block: its oblivious code is bracketed by #@crypt / #@endcrypt and a per-register secret certificate
 @W_TRY (6)          // what the checker has open for a try's block, whose catches start at open_after, after W_MATCH in stmts.mfahr
 @W_CRYPT (7)        // a crypt { } region's block: secret operations inside lower to oblivious code, so the secrecy rules propagate secrecy rather than refuse it
 @S_GLOBAL (1)
@@ -552,6 +553,13 @@ global {
     i64 in 0..SYMS last_local;          // of the function being written
     i64 in 0..SYMS[SYMS] sym_last;      // a function's last local
     bool held_spoils;                   // whether its register was already written for something that does not last
+
+    // A crypt region's oblivious code: which registers hold a secret value, and the certificate range of each
+    bool in_crypt_code;                 // a crypt region is open in the code being written
+    bool[16] crypt_secret;              // this register holds a secret value in the region
+    i64 in LOW..HIGH[16] crypt_lo;      // the low bound of its certificate range
+    i64 in LOW..HIGH[16] crypt_hi;      // the first bound too large
+    i64 in 0..16 crypt_result;          // the register the region's result ends up in, revealed at its end
 
     // Addresses worth keeping: each a sum of variables times numbers, in a register of its own
     i64 in 0..17[2] keeper_reg;
