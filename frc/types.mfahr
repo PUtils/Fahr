@@ -565,6 +565,20 @@ i64 in LOW..HIGH too_large(i64 in 0..14 width) {
     ret HIGH - 1;
 }
 
+// The lowest value a secret value of type t may hold, for its certificate. A ranged integer gives its own bound; a plain integer gives the width's; anything else (a bool) is 0.
+i64 in LOW..HIGH cert_from(i64 in 0..TYPES t) {
+    if (ty_form[t] != F_INT) { ret 0; }
+    if (ty_ranged[t]) { ret ty_from[t]; }
+    ret smallest(ty_int[t]);
+}
+
+// The first value too large, the exclusive upper bound of the certificate range. A bool holds 0 or 1, so 2.
+i64 in LOW..HIGH cert_to(i64 in 0..TYPES t) {
+    if (ty_form[t] != F_INT) { ret 2; }
+    if (ty_ranged[t]) { ret ty_to[t]; }
+    ret too_large(ty_int[t]);
+}
+
 // A type without its range, as arithmetic on it has it. A range with no mode is proved where it is written, and in between it is panic.
 i64 in 0..TYPES without_range(i64 in 0..TYPES t) {
     if (ty_form[t] != F_INT or not ty_ranged[t]) { ret t; }

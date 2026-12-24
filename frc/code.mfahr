@@ -299,6 +299,35 @@ void code_leave(i64 in 0..NODES n, bool ends) {
     }
 }
 
+// A crypt region opens with its name, so tooling and the certificate can key on it, and starts a fresh certificate for the body.
+void crypt_begin(i64 in 0..NODES n) {
+    say("#@crypt ");
+    say_name(name_at_node(node_next[node_child[n]]));
+    put('\n');
+    in_crypt_code = true;
+    for (i64 in 0..17 i = 0; i < 16; i++) { crypt_secret[i] = false; }
+    crypt_result = 0;
+}
+
+// A crypt region closes with its certificate: one line per secret register with its range, then the register the region reveals.
+void crypt_end() {
+    for (i64 in 0..17 i = 0; i < 16; i++) {
+        if (crypt_secret[i]) {
+            say("#@secret ");
+            say_reg(i);
+            put(' ');
+            say_value(crypt_lo[i]);
+            say("..");
+            say_value(crypt_hi[i]);
+            put('\n');
+        }
+    }
+    say("#@endcrypt result=");
+    say_reg(crypt_result);
+    put('\n');
+    in_crypt_code = false;
+}
+
 i64 in 0..NODES code_statement(i64 in 0..NODES n) {
     i64 in 0..NODES after = node_next[n];
     i64 in 0..NODES first = node_child[n];
@@ -464,9 +493,10 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         ret after;
     }
     if (is_rule(n, R_CRYPT)) {
-        // The region type-checks (secrecy rules); its oblivious lowering (if-conversion to sel, the cert and the region markers) comes next.
-        not_yet(n, "generating code for a crypt region");
-        ret after;
+        // crypt NAME block: the body's secret operations lower to oblivious code, bracketed by the region markers and a per-register certificate that code_close writes when the block ends.
+        crypt_begin(n);
+        open_code(after, X_CRYPT, n, 0);
+        ret node_next[node_child[last_kid(n)]];
     }
     i64 in 0..NODES inside = 0;
     if (is_rule(first, R_DECLARATION)) { inside = code_declaration(first, after); } else { inside = code_simple(first, after); }
@@ -778,6 +808,7 @@ i64 in 0..NODES code_close() {
     i64 in 0..MEM at = open_label[d];
     if (d > 0) { deep = d - 1; }
     if (what == X_END) { put_label(at); }
+    if (what == X_CRYPT) { crypt_end(); }
     if (what == X_SWITCH) { put_label(open_each[d]); }
     if (what == X_CASE) { jump(open_each[d]); }
     if (what == X_TRY or what == X_CATCH) { jump(at); }

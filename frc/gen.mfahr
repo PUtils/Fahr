@@ -56,6 +56,7 @@
 @V_FREE (46)        // free(p), with p in temp
 @V_PIN (47)         // pin(p) or unpin(p) at n, with p in temp
 @V_SCATTER (48)     // scatter(), into temp
+@V_SEL (49)         // an oblivious select at n: the condition in temp, the then value above it, the else value above that, the result into temp
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
     i64 in 0..FRAMES top = todo;
@@ -1788,6 +1789,9 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
     } else if (k == K_NAME or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
         do_next(V_LOAD, n, 0, 0, temp, 0);
         do_indexes(n, temp);
+    } else if (in_crypt_code and is_secret(node_type[n]) and not is_rule(n, R_CHOICE)) {
+        // A crypt region lowers only a select of secret values so far. Any other secret operation (or a secret-valued call) would need its own faithful oblivious lowering, so refuse it rather than emit code that reveals the value.
+        not_yet(n, "this secret operation as code: a crypt region lowers only a select of secret values so far");
     } else if (is_call(n) and fallback_of(n) != 0) {
         i64 in 0..NODES fb = fallback_of(n);
         i64 in 0..NODES v = fallback_value(fb);
@@ -1882,6 +1886,16 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
             }
             b = part_before(n, b);
         }
+    } else if (is_rule(n, R_CHOICE) and in_crypt_code and is_secret(node_type[first])) {
+        // A secret condition cannot branch. Both arms and the condition are worked out, then one branchless sel chooses, revealing nothing. This is the proved if-conversion: GIf lowers to sel.
+        if (above(above(temp)) >= 5) { not_yet(n, "a crypt select nested this deeply, as code"); }
+        do_next(V_SEL, n, 0, 0, temp, 0);
+        do_next(V_VALUE, kid(n, 4), 0, way, above(above(temp)), 0);
+        do_next(V_VALUE, kid(n, 2), 0, way, above(temp), 0);
+        do_next(V_VALUE, first, 0, node_type[first], temp, 0);
+    } else if (is_rule(n, R_CHOICE) and in_crypt_code and is_secret(node_type[n])) {
+        // A public condition choosing between secret arms is oblivious, but its certificate is not worked out yet; refuse rather than emit secret registers the certificate would miss.
+        not_yet(n, "a crypt select on a public condition, as code, not yet");
     } else if (is_rule(n, R_CHOICE)) {
         i64 in 0..MEM other = new_label();
         i64 in 0..MEM end = new_label();
@@ -1970,6 +1984,22 @@ void do_is(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
     } else {
         li(r, 0);
     }
+    hold(temp, r);
+}
+
+// An oblivious select: the condition is in temp (0 or 1), the then value above it, the else value above that. One sel writes the chosen value into temp's register, reading all four registers before writing, so the result may reuse the condition's register. All four hold secret values, so each goes in the certificate; the result register is what the region reveals.
+void do_sel(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..16 cond = taken(temp, SA);
+    i64 in 0..16 yes = taken(above(temp), SB);
+    i64 in 0..16 no = taken(above(above(temp)), SB);
+    i64 in 0..16 r = into(temp, SA);
+    sel_ins(r, cond, yes, no);
+    note_secret(cond, cert_from(node_type[first]), cert_to(node_type[first]));
+    note_secret(yes, cert_from(node_type[n]), cert_to(node_type[n]));
+    note_secret(no, cert_from(node_type[n]), cert_to(node_type[n]));
+    note_secret(r, cert_from(node_type[n]), cert_to(node_type[n]));
+    crypt_result = r;
     hold(temp, r);
 }
 
@@ -2074,6 +2104,7 @@ void work() {
         if (what == V_DEREF) { code_deref(t, temp); }
         if (what == V_ALLOC) { code_alloc(n, temp); }
         if (what == V_PIN) { code_pin(n, temp); }
+        if (what == V_SEL) { do_sel(n, temp); }
         if (what == V_SCATTER) { code_scatter(temp); }
         if (what == V_FREE) { code_free(temp); }
         if (what == V_TELL) { tell_apart(n, of, temp); }
