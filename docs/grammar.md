@@ -43,9 +43,9 @@ ends, `// ...` to the line's end and `/* ... */` separate tokens and mean nothin
 
 **`>>` in types.** Where a type's arguments end, `>>` closes two of them, so `chan<Pair<A, B>>` needs no space.
 
-**Keywords:** `adr alloc and any arena as assert assertive async await bool break case catch clamp continue decreases default edit else ensures enum
+**Keywords:** `adr alloc and any arena as assert assertive async await bool break case catch clamp continue crypt decreases default edit else ensures enum
 exists fallthrough false fn for forall free gc global goto host if iff impl implies import in invariant is lang lazy match modulo ngc not or over
-panic parse protocol ptr read recursive requires ret return self skip spawn str strict struct switch throw throws trait true try unbound Undefined
+panic parse protocol ptr read recursive requires ret return secret self skip spawn str strict struct switch throw throws trait true try unbound Undefined
 void wassertive while with`, and the number types. `free` is called like a function, and cannot be another name. `const` is not a keyword.
 
 **Words in one place.** These have a meaning only where a rule names them, and are ordinary names elsewhere: `bits by csv err example fahrgpu have hot index
@@ -210,7 +210,7 @@ global {
 ## Types
 
 ```ebnf
-type = base-type { "[" [ expr ] "]" } { "*" | "ptr" | "fn" "(" [ type { "," type } ] ")" } ;
+type = [ "secret" ] base-type { "[" [ expr ] "]" } { "*" | "ptr" | "fn" "(" [ type { "," type } ] ")" } ;
 base-type = mode INTTYPE
           | [ mode ] INTTYPE "in" bound ".." bound
           | [ mode ] FLOATTYPE | BIGTYPE
@@ -308,6 +308,7 @@ statement = block
           | try
           | parse
           | nano
+          | crypt
           | pattern
           | "break" [ NAME | "switch" ] ";"
           | "continue" [ NAME ] ";"
@@ -335,6 +336,8 @@ return-word = "ret" | "return" ;
 
 try = "try" block catch { catch } ;
 catch = "catch" "(" ( type NAME | "Undefined" ) ")" block ;
+
+crypt = "crypt" NAME block ;
 
 declaration = type NAME [ "=" expr [ handler ] ] ;
 simple = target "=" expr [ handler ]
@@ -378,6 +381,20 @@ ngc void statements(edit clamp i16[8] xs, panic i64 n) {
 ngc panic i64 sign(panic i64 n) {
     unbound ret if (n is Undefined) 0;
     ret if (n > 0) 1 else if (n < 0) -1 else 0;
+}
+```
+
+A `crypt` block names a region whose secret data runs encrypted, and `secret` marks a type whose values are secret
+(see [the design](design.md) and nanoFahr's homomorphic-execution design):
+
+```fahr
+ngc panic i64 protect(secret panic u64 key, panic u64 in 0..16 idx) {
+    secret panic u64 acc = 0;
+    crypt guard {
+        secret panic u64 t = key;
+        acc = t;
+    }
+    ret 0;
 }
 ```
 
