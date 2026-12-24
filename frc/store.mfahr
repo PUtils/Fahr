@@ -94,6 +94,7 @@
 @X_TRY (8)          // what the code has open for a try's block, whose catches start at open_after, after X_ARM in code.mfahr
 @X_CATCH (9)        // a catch's block: on to the end of the try, in open_label
 @W_TRY (6)          // what the checker has open for a try's block, whose catches start at open_after, after W_MATCH in stmts.mfahr
+@W_CRYPT (7)        // a crypt { } region's block: secret operations inside lower to oblivious code, so the secrecy rules propagate secrecy rather than refuse it
 @S_GLOBAL (1)
 @S_FUNCTION (2)
 @S_HOST (3)
