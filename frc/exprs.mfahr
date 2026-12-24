@@ -1847,7 +1847,11 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
     }
     if (is_rule(n, R_COMPARISON)) { t = node_over[n]; }
     // Only the result has to be in a range, so a number inside arithmetic can be any of its type.
-    if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_UNARY) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) { t = without_range(w); }
+    if (is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_UNARY) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) {
+        t = without_range(w);
+        // without_range drops secrecy as well as the range; inside a crypt region a secret result keeps secret operands, so they are not asked to become public.
+        if (is_secret(w)) { t = secret_type(t); }
+    }
     if (is_rule(n, R_CHOICE)) {
         // In a crypt region a secret-bool condition stays secret (an oblivious select); elsewhere the condition is a public bool.
         if (in_crypt() and is_secret(node_type[k])) { node_want[k] = node_type[k]; } else { node_want[k] = t_bool; }
