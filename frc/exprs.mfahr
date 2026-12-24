@@ -568,7 +568,22 @@ i64 in 0..TYPES cast_type(i64 in 0..NODES n) {
     ret 0;
 }
 
+// True, after refusing, when a part of n is secret: an operation on a secret value lowers to oblivious host calls, which only a crypt region sets up, so frc refuses it elsewhere.
+bool secret_operand(i64 in 0..NODES n) {
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (is_secret(node_type[k])) {
+            not_yet(n, "computing on a secret value outside a crypt region");
+            ret true;
+        }
+        k = node_next[k];
+    }
+    ret false;
+}
+
 void type_unary(i64 in 0..NODES n) {
+    if (secret_operand(n)) { ret; }
     i64 in 0..NODES first = node_child[n];
     i64 in 0..NODES x = last_kid(n);
     i64 in 0..KINDS k = sort_of(first);
@@ -607,6 +622,7 @@ void type_unary(i64 in 0..NODES n) {
 
 // + - * / % && ^ || << and >>, each with what is on its two sides. Numbers alone are worked out here.
 void type_arithmetic(i64 in 0..NODES n) {
+    if (secret_operand(n)) { ret; }
     i64 in 0..NODES a = node_child[n];
     if (is_text(node_type[a]) and is_rule(n, R_SUM)) {
         type_join(n);
@@ -809,6 +825,10 @@ void type_place(i64 in 0..NODES n) {
                 ret;
             }
             if (not is_int(second)) { ret; }
+            if (is_secret(node_type[second])) {
+                not_yet(second, "indexing memory with a secret value: needs a range-bounded crypt index");
+                ret;
+            }
             i64 in 0..TYPES over = without_range(node_type[second]);
             if (over == t_number) { over = t_i64; }
             if (ty_mode[over] == M_MIXED) {
@@ -1374,6 +1394,18 @@ void type_part(i64 in 0..NODES n) {
     } else {
         not_yet(n, "this kind of expression");
     }
+    // Secrecy never vanishes on its own. When a part of n is secret but n is not, the value was computed on or revealed, which only a crypt region may do; outside one frc refuses it, so no secret ever decides public control or an address.
+    if (not failed and not is_secret(node_type[n])) {
+        i64 in 0..NODES sc = node_child[n];
+        for (i64 si = 0; si < NODES; si++) {
+            if (sc == 0) { break; }
+            if (is_secret(node_type[sc])) {
+                not_yet(n, "computing on or revealing a secret value outside a crypt region");
+                break;
+            }
+            sc = node_next[sc];
+        }
+    }
 }
 
 // Works out the types in an expression, and gives that of the whole.
@@ -1493,6 +1525,14 @@ void number_fits(i64 in 0..NODES n, i64 in 0..TYPES t) {
 bool goes(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to) {
     if (from == to) { ret true; }
     if (from == 0 or to == 0) { ret false; }
+    if (is_secret(from) and not is_secret(to)) {
+        if (wrong(n)) {
+            say("this is secret, and cannot become the public ");
+            say_type(to);
+            say(", as a secret value is revealed only outside frc\n");
+        }
+        ret false;
+    }
     // A block's first element
     if (counted_ptr(from) and is_ptr(to) and ty_elem[to] == ty_elem[ty_elem[from]]) { ret true; }
     if (ty_form[from] == F_INT and ty_form[to] == F_INT and ty_int[from] == ty_int[to]) { ret true; }
@@ -1546,6 +1586,14 @@ bool holds_all(i64 in 0..TYPES b, i64 in 0..TYPES a) {
 bool lends(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to, bool edits) {
     i64 in 0..TYPES a = from;
     i64 in 0..TYPES b = to;
+    if (is_secret(from) and not is_secret(to)) {
+        if (wrong(n)) {
+            say("this is secret, and is lent as the public ");
+            say_type(to);
+            say(", which would reveal it\n");
+        }
+        ret false;
+    }
     for (i64 i = 0; i < TYPES; i++) {
         if (a == b) { ret true; }
         if (ty_form[a] == F_ARRAY and ty_form[b] == F_ARRAY and (ty_open[b] or ty_len[a] == ty_len[b])) {
@@ -1997,9 +2045,10 @@ i64 in 0..TYPES read_plain(i64 in 0..NODES n) {
 i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
     if (not is_rule(n, R_TYPE)) { ret read_base(n); }
     i64 in 0..NODES b = node_child[n];
+    bool secret = false;
     if (sort_of(b) == K_SECRET) {
-        not_yet(n, "secret types");
-        ret 0;
+        secret = true;
+        b = node_next[b];
     }
     i64 in 0..1000 dims = 0;
     i64 in 0..1000 stars = 0;
@@ -2081,6 +2130,7 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
         }
         t = fn_type(t, first, pc);
     }
+    if (secret and not failed) { t = secret_type(t); }
     ret t;
 }
 
