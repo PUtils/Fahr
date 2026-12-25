@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 161 |
-| **Pending** | Decided; its page is not yet written | 82 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 165 |
+| **Pending** | Decided; its page is not yet written | 78 |
 | | Total | 243 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -260,12 +260,12 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `spawn` | Pending | Starts a thread, its own nanoFahr instance: `thread<void> w = spawn worker(jobs, done);`. It takes a named function. Needs its page: [threads](../design.md#threads-and-async) |
-| `thread` | Pending | `thread<T>`, the handle of a running thread whose function returns `T`. Needs its page: [threads](../design.md#threads-and-async) |
-| `chan` | Pending | `chan<T>` or `chan<Protocol>`, a channel between threads, made by `channel(16)` with its capacity reserved from the grant, or `channel()`, which holds nothing. `send` waits when it is full; `recv` blocks. A large block is handed over, or shared to read with `share()`. Needs its page: [threads](../design.md#threads-and-async) |
+| [`spawn`](spawn.md) | Written | Starts a thread, its own nanoFahr instance: `thread<panic i64> t = spawn work(41);`. It takes a named function. [threads](../design.md#threads-and-async) |
+| [`thread`](thread.md) | Written | `thread<T>`, the handle of a running thread whose function returns `T`. [threads](../design.md#threads-and-async) |
+| [`chan`](chan.md) | Written | `chan<T>`, a channel between threads, made by `channel(16)` with its capacity reserved from the grant, or `channel()`, which holds nothing. `send` waits when it is full; `recv` blocks and returns a value. [threads](../design.md#threads-and-async) |
 | `shared` | Pending | The type of a block made read-only for good by `share()`, such as `shared u8[]`, and of a channel that carries one, `chan<shared u8[]>`. A write through it is a compile error. Needs its page: [threads](../design.md#threads-and-async) |
 | `protocol` | Pending | A channel's protocol, `protocol Job { send i64; recv i64; repeat; }`: who sends what, in which order. The compiler checks every thread follows it, so a program that compiles cannot deadlock on its channels. Needs its page: [threads](../design.md#threads-and-async) |
-| `join` | Pending | Waits for a thread to end, and gives `result<T, i64>`: what its function returned, or a code, -1 for an undefined failure and 2 and up for documented ones. Needs its page: [threads](../design.md#threads-and-async) |
+| [`join`](join.md) | Written | Waits for a thread to end, and gives `result<T, i64>`: what its function returned, or a code, -1 for an undefined failure and 2 and up for documented ones. [threads](../design.md#threads-and-async) |
 | [`async`](async.md) | Written | A function that gives a `future<T>`, for I/O inside a thread. It must say `wait` or `err`. [async](../design.md#threads-and-async) |
 | [`wait`, `err` on `async`](wait-async.md) | Written | `wait async` holds a throw until that future is awaited; `err async` brings it out at the next `await` of anything. A throw comes out only at an `await`. [async](../design.md#threads-and-async) |
 | [`await`](await.md) | Written | Waits for a future; `await all(...)` is deterministic. [async](../design.md#threads-and-async) |
