@@ -749,7 +749,7 @@ protocol Job {
 }
 
 ngc panic i64 worker(chan<Job> jobs) {
-    panic i64 n = jobs.recv() else { ret 1; };
+    panic i64 n = jobs.recv();
     jobs.send(n * 2);
     ret 0;
 }
