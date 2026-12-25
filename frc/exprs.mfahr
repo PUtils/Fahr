@@ -2061,9 +2061,14 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
     if (not is_rule(n, R_TYPE)) { ret read_base(n); }
     i64 in 0..NODES b = node_child[n];
     bool secret = false;
-    if (sort_of(b) == K_SECRET) {
+    if (sort_of(b) == K_STRICT or sort_of(b) == K_LAZY) {
+        // strict secret or lazy secret. frc keeps one secret bit: the two differ only in a value's shape,
+        // and for the scalars a crypt region lowers today they are the same (design.md).
         secret = true;
-        b = node_next[b];
+        b = node_next[node_next[b]];
+    } else if (sort_of(b) == K_SECRET) {
+        complain(b, "a secret type is written strict secret or lazy secret, never secret alone");
+        ret 0;
     }
     i64 in 0..1000 dims = 0;
     i64 in 0..1000 stars = 0;

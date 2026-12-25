@@ -27,28 +27,28 @@ OPS = [("+", "add"), ("&&", "and"), ("||", "or"), ("^", "xor")]
 # A region whose result is the given secret operation of two secret ranged parameters, declared wide enough to
 # hold the summed certificate bound. The result is stored, so it stays live and reaches the emit stage.
 def region(op, result_range="0..512"):
-    return (f"ngc void f(secret i64 in 0..256 a, secret i64 in 0..256 b) {{ "
-            f"crypt guard {{ secret i64 in {result_range} r = a {op} b; }} ret; }}")
+    return (f"ngc void f(strict secret i64 in 0..256 a, strict secret i64 in 0..256 b) {{ "
+            f"crypt guard {{ strict secret i64 in {result_range} r = a {op} b; }} ret; }}")
 
 
 # (name, source, phrase the refusal message must contain). Each must be refused, at compile time.
 REFUSALS = [
     ("subtract", region("-"), "+, && , || and ^".replace(" ", "")),
     ("multiply", region("*", "0..65536"), "select and a simple"),
-    ("compare", "ngc void f(secret i64 in 0..256 a, secret i64 in 0..256 b) { "
-                "crypt guard { secret bool r = a == b; } ret; }", "cannot become the public"),
-    ("chain", "ngc void f(secret i64 in 0..256 a, secret i64 in 0..256 b, secret i64 in 0..256 c) { "
-              "crypt guard { secret i64 in 0..768 r = a + b + c; } ret; }", "more than two operands"),
-    ("computed operand", "ngc void f(secret i64 in 0..256 a, secret i64 in 0..256 b, secret i64 in 0..256 c) { "
-                         "crypt guard { secret i64 in 0..131072 r = a + b * c; } ret; }", "computed operand"),
-    ("second op", "ngc void f(secret i64 in 0..256 a, secret i64 in 0..256 b) { "
-                  "crypt guard { secret i64 in 0..512 r = a + b; secret i64 in 0..512 s = a + b; } ret; }",
+    ("compare", "ngc void f(strict secret i64 in 0..256 a, strict secret i64 in 0..256 b) { "
+                "crypt guard { strict secret bool r = a == b; } ret; }", "cannot become the public"),
+    ("chain", "ngc void f(strict secret i64 in 0..256 a, strict secret i64 in 0..256 b, strict secret i64 in 0..256 c) { "
+              "crypt guard { strict secret i64 in 0..768 r = a + b + c; } ret; }", "more than two operands"),
+    ("computed operand", "ngc void f(strict secret i64 in 0..256 a, strict secret i64 in 0..256 b, strict secret i64 in 0..256 c) { "
+                         "crypt guard { strict secret i64 in 0..131072 r = a + b * c; } ret; }", "computed operand"),
+    ("second op", "ngc void f(strict secret i64 in 0..256 a, strict secret i64 in 0..256 b) { "
+                  "crypt guard { strict secret i64 in 0..512 r = a + b; strict secret i64 in 0..512 s = a + b; } ret; }",
                   "more than one secret operation"),
     ("tight range", region("+", "0..256"), "result range is too small"),
-    ("non-ranged operands", "ngc void f(secret panic u64 a, secret panic u64 b) { "
-                            "crypt guard { secret panic u64 r = a + b; } ret; }", "needs ranged operands"),
-    ("logical and", "ngc void f(secret bool a, secret bool b) { "
-                    "crypt guard { secret bool r = a & b; } ret; }", "has to be a bool"),
+    ("non-ranged operands", "ngc void f(strict secret panic u64 a, strict secret panic u64 b) { "
+                            "crypt guard { strict secret panic u64 r = a + b; } ret; }", "needs ranged operands"),
+    ("logical and", "ngc void f(strict secret bool a, strict secret bool b) { "
+                    "crypt guard { strict secret bool r = a & b; } ret; }", "has to be a bool"),
 ]
 
 
