@@ -1222,11 +1222,11 @@ design of the encryption itself is nanoFahr's
 [homomorphic.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/homomorphic.md).
 
 ```
-ngc modulo u64 mix(secret modulo u64 key, secret bool fast, modulo u64 x) {
+ngc modulo u64 mix(strict secret modulo u64 key, strict secret bool fast, modulo u64 x) {
     modulo u64 out = 0;
     crypt licence {
-        secret modulo u64 a = key ^ x;
-        secret modulo u64 b = key + x;
+        strict secret modulo u64 a = key ^ x;
+        strict secret modulo u64 b = key + x;
         reveal out = if (fast) a else b;
     }
     ret out;
@@ -1235,14 +1235,15 @@ ngc modulo u64 mix(secret modulo u64 key, secret bool fast, modulo u64 x) {
 
 - **Secret constants in public code first.** Numbers, tables and state are encrypted, and the instructions are not. A program
   that keeps its instructions secret as well is a later, more costly step.
-- **`secret` is part of the type,** as `secret modulo u64`. It is written, never inferred.
+- **`secret` is part of the type,** as `strict secret modulo u64`. It is written, never inferred.
 - **A region has a name,** `crypt licence { ... }`, which its certificate and tools use.
 - **No host call inside a region.** A host call would show the machine what the region is doing.
 - **A secret value never becomes public by itself.** A secret value given to a public variable, a public parameter or a public
   return is a compile error.
 
 **What is revealed is written** (decided 2026-12-25). `reveal x = e;` is the only way a secret value becomes public. It is allowed
-only inside a `crypt` block. `x` is a public variable declared before the region, and `e` has `x`'s type with `secret` taken off.
+only inside a `crypt` block. `x` is a public variable declared before the region, and `e` has `x`'s type with `strict secret` or `lazy secret`
+taken off.
 
 - **The value goes through one hardened decrypter,** the one `reverse{}` protects, and through no other path.
 - **`x` is written when the region ends,** so inside the region it still has the value it had before.
@@ -1273,15 +1274,16 @@ depend on the value.
 - **`assertive` on a secret type is a compile error.** Whether the program stops would depend on the value, and the exit code would
   show it.
 
-**Strict and lazy secrets** (decided 2026-12-25). Every secret type says which of the two it is, and neither is a default.
-How that is written is still open, so the examples on this page write `secret` alone:
+**Strict and lazy secrets** (decided 2026-12-25). Every secret type says which of the two it is, with a word before
+`secret`: `strict secret modulo u8[16]` or `lazy secret modulo u8[16]`. Neither is a default, so `secret` alone is a compile error, as a
+type without an overflow mode is:
 
 | | Strict | Lazy |
 |---|---|---|
 | **What is secret** | The whole value, its shape included: a length, which case of a sum type it holds, whether an `option` is `some` | The elements and the fields. The shape is public |
 | **A number or `bool`** | The value, which has no shape, so the two are the same | The value |
 | **A fixed array, `u8[16]`** | Every element. The length is in the type, so it is public either way | Every element |
-| **A length that is not in the type** | Secret. A loop over it costs as much as the longest it can be | Public. A loop over it costs its real length |
+| **A length that is not in the type** | A compile error for now (decided 2026-12-25). A secret length would need a public maximum, with the storage padded to it | Public. A loop over it costs its real length |
 | **A sum type or an `option`** | Which case it holds is secret, so code that depends on it runs every case and keeps one | Which case it holds is public, and only what it carries is secret |
 
 A range on a secret number is public in both, since the certificate and the cost of a secret index are worked out from it.
@@ -1290,8 +1292,6 @@ A range on a secret number is public in both, since the certificate and the cost
 
 | Question | Options |
 |---|---|
-| **How strict and lazy are written** | A word before `secret`, as `strict secret` and `lazy secret`; two different qualifiers; or `secret(strict)` and `secret(lazy)` |
-| **A strict value whose length is not in the type** | A public maximum written in the type, with the storage padded to it, or a compile error at first |
 | **Where a secret value can be held** | Anywhere, with arithmetic on it only inside a `crypt` block, or only in parameters and inside regions |
 | **How a secret constant is written** | A literal, encrypted when the program is built, a value from the build's inputs, or both |
 | **Calls inside a region** | None, calls to Fahr functions inlined into the region, or calls to functions marked for regions |
@@ -2329,7 +2329,7 @@ The language was decided from 2026-11-22 to 2026-12-13. These are left, and none
 | **How a parse block is defined in HOL4** | [Parse blocks](#parse-blocks) |
 | **Where a registry is** | [Packages](#packages) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
-| **How strict and lazy secrets are written, and the rest of the open rows for encrypted regions** | [Encrypted regions](#encrypted-regions-crypt-and-secret) |
+| **Where a secret value can be held, and the rest of the open rows for encrypted regions** | [Encrypted regions](#encrypted-regions-crypt-and-secret) |
 
 ## Order
 
