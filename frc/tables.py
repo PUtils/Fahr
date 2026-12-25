@@ -216,7 +216,7 @@ def write(t):
     out += [f"@K_{c} ({i})" for i, c in enumerate(CLASSES)]
     out += [f"@K_{k.upper()} ({t.kind[k]})" for k in sorted(t.keywords & set(t.kinds)) if k not in ("Undefined", "try")]
     out += [f"@K_{n} ({t.kind[k]})" for n, k in [("AT", "@"), ("LBRACE", "{"), ("RBRACE", "}"), ("LPAREN", "("), ("RPAREN", ")"), ("LESS", "<"), ("MORE", ">"), ("SHIFT", ">>"),
-            ("COMMA", ","), ("COLON", ":"), ("PLUS", "+"), ("MINUS", "-"), ("STAR", "*"), ("SLASH", "/"), ("PERCENT", "%"), ("DOT", "."), ("SEMI", ";"), ("EQUALS", "="), ("QUESTION", "?"),
+            ("COMMA", ","), ("COLON", ":"), ("PLUS", "+"), ("MINUS", "-"), ("STAR", "*"), ("SLASH", "/"), ("PERCENT", "%"), ("DOT", "."), ("DOTDOT", ".."), ("SEMI", ";"), ("EQUALS", "="), ("QUESTION", "?"),
             ("SAME", "=="), ("DIFFERENT", "!="), ("AT_MOST", "<="), ("AT_LEAST", ">="), ("BANG", "!"), ("TILDE", "~"), ("SHL", "<<"), ("ROTL", "<<|"), ("ROTR", "|>>"), ("AMP", "&"), ("BITAND", "&&"), ("BITOR", "||"), ("CARET", "^"), ("HASH", "#"), ("HASHES", "##"), ("LBRACKET", "["), ("RBRACKET", "]"), ("UP", "++"), ("DOWN", "--"),
             ("UNDEFINED", "Undefined")]]
     out += [f"@START_{n.upper()} ({p})" for n, p in zip(grammar.STARTS.values(), t.starts)]
