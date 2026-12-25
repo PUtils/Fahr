@@ -1273,11 +1273,25 @@ depend on the value.
 - **`assertive` on a secret type is a compile error.** Whether the program stops would depend on the value, and the exit code would
   show it.
 
+**Strict and lazy secrets** (decided 2026-12-25). Every secret type says which of the two it is, and neither is a default.
+How that is written is still open, so the examples on this page write `secret` alone:
+
+| | Strict | Lazy |
+|---|---|---|
+| **What is secret** | The whole value, its shape included: a length, which case of a sum type it holds, whether an `option` is `some` | The elements and the fields. The shape is public |
+| **A number or `bool`** | The value, which has no shape, so the two are the same | The value |
+| **A fixed array, `u8[16]`** | Every element. The length is in the type, so it is public either way | Every element |
+| **A length that is not in the type** | Secret. A loop over it costs as much as the longest it can be | Public. A loop over it costs its real length |
+| **A sum type or an `option`** | Which case it holds is secret, so code that depends on it runs every case and keeps one | Which case it holds is public, and only what it carries is secret |
+
+A range on a secret number is public in both, since the certificate and the cost of a secret index are worked out from it.
+
 **Open:**
 
 | Question | Options |
 |---|---|
-| **What `secret` covers beyond numbers and `bool`** | A strict secret, where the whole value, its length included, is secret, and a lazy one, where the elements are secret and the shape is public. Which is written, and how |
+| **How strict and lazy are written** | A word before `secret`, as `strict secret` and `lazy secret`; two different qualifiers; or `secret(strict)` and `secret(lazy)` |
+| **A strict value whose length is not in the type** | A public maximum written in the type, with the storage padded to it, or a compile error at first |
 | **Where a secret value can be held** | Anywhere, with arithmetic on it only inside a `crypt` block, or only in parameters and inside regions |
 | **How a secret constant is written** | A literal, encrypted when the program is built, a value from the build's inputs, or both |
 | **Calls inside a region** | None, calls to Fahr functions inlined into the region, or calls to functions marked for regions |
@@ -2315,7 +2329,7 @@ The language was decided from 2026-11-22 to 2026-12-13. These are left, and none
 | **How a parse block is defined in HOL4** | [Parse blocks](#parse-blocks) |
 | **Where a registry is** | [Packages](#packages) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
-| **What `secret` covers, and the rest of the open rows for encrypted regions** | [Encrypted regions](#encrypted-regions-crypt-and-secret) |
+| **How strict and lazy secrets are written, and the rest of the open rows for encrypted regions** | [Encrypted regions](#encrypted-regions-crypt-and-secret) |
 
 ## Order
 
