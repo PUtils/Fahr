@@ -2061,10 +2061,13 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
     if (not is_rule(n, R_TYPE)) { ret read_base(n); }
     i64 in 0..NODES b = node_child[n];
     bool secret = false;
+    bool strict = false;
     if (sort_of(b) == K_STRICT or sort_of(b) == K_LAZY) {
         // strict secret or lazy secret. frc keeps one secret bit: the two differ only in a value's shape,
-        // and for the scalars a crypt region lowers today they are the same (design.md).
+        // and for the scalars a crypt region lowers today they are the same (design.md). The word is kept
+        // here only to tell a [..N] public-maximum length, which a strict secret may give, from a lazy one's.
         secret = true;
+        strict = sort_of(b) == K_STRICT;
         b = node_next[node_next[b]];
     } else if (sort_of(b) == K_SECRET) {
         complain(b, "a secret type is written strict secret or lazy secret, never secret alone");
@@ -2113,6 +2116,22 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
             if (sort_of(e) == K_RBRACKET) {
                 if (not open and stars == 0 or d != 1) { complain(k, "an array's length can be left out only in a read or edit parameter, and behind a pointer"); }
                 t = array_type(t, 0, true);
+            } else if (sort_of(e) == K_DOTDOT) {
+                // [..N]: a public maximum for a secret array whose real length is not in the type. The storage is
+                // padded to N and a loop over it runs to N, so the real length never shows (design.md). The trip count
+                // N is public, so this needs no certificate. A strict secret only: a lazy secret's length is public, and
+                // an ordinary array's length is known, so for neither is there a hidden length for a maximum to bound.
+                if (not secret) {
+                    complain(e, "a public maximum [..N] is only for a secret array: an ordinary array's length is already public, so write it");
+                } else if (not strict) {
+                    complain(e, "a public maximum [..N] needs a strict secret: a lazy secret's length is public, so write the length");
+                }
+                i64 in LOW..HIGH count = constant(node_next[e]);
+                if (count >= 1 and count < LONG) {
+                    t = array_type(t, count, false);
+                } else {
+                    complain(node_next[e], "a public maximum is from 1 to a billion");
+                }
             } else {
                 i64 in LOW..HIGH count = constant(e);
                 if (count >= 1 and count < LONG) {
