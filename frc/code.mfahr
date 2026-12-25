@@ -307,6 +307,7 @@ void crypt_begin(i64 in 0..NODES n) {
     in_crypt_code = true;
     for (i64 in 0..17 i = 0; i < 16; i++) { crypt_secret[i] = false; }
     crypt_result = 0;
+    crypt_alu_used = false;
 }
 
 // A crypt region closes with its certificate: one line per secret register with its range, then the register the region reveals.
