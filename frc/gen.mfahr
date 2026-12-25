@@ -57,6 +57,7 @@
 @V_PIN (47)         // pin(p) or unpin(p) at n, with p in temp
 @V_SCATTER (48)     // scatter(), into temp
 @V_SEL (49)         // an oblivious select at n: the condition in temp, the then value above it, the else value above that, the result into temp
+@V_ALU (50)         // a secret ALU op (+, &&, ||, ^) at n: the left operand in temp, the right above it, the result into a dedicated register
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
     i64 in 0..FRAMES top = todo;
@@ -1789,9 +1790,39 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
     } else if (k == K_NAME or is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
         do_next(V_LOAD, n, 0, 0, temp, 0);
         do_indexes(n, temp);
+    } else if ((is_rule(n, R_SUM) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR)) and in_crypt_code and is_secret(node_type[n])) {
+        // A secret sum or bitwise op lowers to one branchless machine op carrying a register certificate (the proved NAlu rule cert b + cert c <= cert a). v1 is a narrow, provably-sound slice: one such op per crypt region, two ranged leaf operands, and a dedicated result register distinct from both operands, so the single global register certificate stays valid. Anything wider is refused rather than emit a certificate the proof would reject.
+        i64 in 0..NODES bb = last_kid(n);
+        i64 in 0..NODES oo = part_before(n, bb);
+        i64 in 0..KINDS kk = sort_of(oo);
+        if (oo == first or part_before(n, oo) != first) {
+            not_yet(n, "a secret operation with more than two operands, as code, not yet");
+        } else if (kk != K_PLUS and kk != K_BITAND and kk != K_BITOR and kk != K_CARET) {
+            not_yet(n, "this secret operation as code: a crypt region lowers +, &&, || and ^ so far");
+        } else if (is_computed_operand(first) or is_computed_operand(bb)) {
+            not_yet(n, "a secret operation on a computed operand, as code, not yet: give it named operands");
+        } else if (not ty_ranged[node_type[first]] or not ty_ranged[node_type[bb]]) {
+            not_yet(n, "a secret operation needs ranged operands so its certificate is bounded");
+        } else if (cert_from(node_type[first]) < 0 or cert_from(node_type[bb]) < 0) {
+            not_yet(n, "a secret operation on a signed range, as code, not yet: the certificate counts from zero");
+        } else if (not (cert_to(node_type[first]) in 0..MEM) or not (cert_to(node_type[bb]) in 0..MEM)) {
+            not_yet(n, "a secret range too large for a certificate, as code, not yet");
+        } else if (crypt_alu_used) {
+            not_yet(n, "more than one secret operation in a crypt region, as code, not yet");
+        } else if (above(temp) >= 5) {
+            not_yet(n, "a secret operation nested this deeply, as code");
+        } else if (not sum_fits(node_want[n], node_type[first], node_type[bb])) {
+            // The certificate labels the result register with the sum of the operand bounds (the proved rule cert a = cert b + cert c, conservative for && || ^ too), so the declared result range must be at least that wide, or the stored value would need an overflow check that is not oblivious.
+            not_yet(n, "a secret operation whose result range is too small for its certificate, as code: widen the result's range");
+        } else {
+            crypt_alu_used = true;
+            do_next(V_ALU, n, 0, way, temp, 0);
+            do_next(V_VALUE, bb, 0, way, above(temp), 0);
+            do_next(V_VALUE, first, 0, way, temp, 0);
+        }
     } else if (in_crypt_code and is_secret(node_type[n]) and not is_rule(n, R_CHOICE)) {
-        // A crypt region lowers only a select of secret values so far. Any other secret operation (or a secret-valued call) would need its own faithful oblivious lowering, so refuse it rather than emit code that reveals the value.
-        not_yet(n, "this secret operation as code: a crypt region lowers only a select of secret values so far");
+        // A crypt region lowers a select and a simple +, &&, ||, ^ so far. Any other secret operation (a compare, multiply, shift, divide, or a secret-valued call) would need its own faithful oblivious lowering, so refuse it rather than emit code that reveals the value.
+        not_yet(n, "this secret operation as code: a crypt region lowers a select and a simple +, &&, || or ^ of secret values so far");
     } else if (is_call(n) and fallback_of(n) != 0) {
         i64 in 0..NODES fb = fallback_of(n);
         i64 in 0..NODES v = fallback_value(fb);
@@ -2003,6 +2034,54 @@ void do_sel(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     hold(temp, r);
 }
 
+// An operand of a secret ALU op that is itself a computed value, not a plain name or load. v1 refuses these, so each operand is a single loaded register and the certificate labelling stays simple.
+bool is_computed_operand(i64 in 0..NODES n) {
+    ret is_rule(n, R_SUM) or is_rule(n, R_PRODUCT) or is_rule(n, R_BIT_AND) or is_rule(n, R_BIT_XOR) or is_rule(n, R_BIT_OR) or is_rule(n, R_SHIFT) or is_rule(n, R_CHOICE) or is_rule(n, R_COMPARISON) or is_rule(n, R_AND) or is_rule(n, R_OR) or is_rule(n, R_UNARY) or is_rule(n, R_CAST) or is_call(n);
+}
+
+// Whether a result type big can hold the sum of two operand types: its range must cover the summed certificate bounds (exclusive upper and lower). A plain add is only oblivious when no overflow check is needed, so the range must already fit.
+bool sum_fits(i64 in 0..TYPES big, i64 in 0..TYPES x, i64 in 0..TYPES y) {
+    i64 hi = cert_to(x);
+    hi = hi + cert_to(y);
+    i64 lo = cert_from(x);
+    lo = lo + cert_from(y);
+    ret cert_to(big) >= hi and cert_from(big) <= lo;
+}
+
+// The sum of two operands' upper certificate bounds, which a secret result register must stay below (the NAlu rule needs cert a >= cert b + cert c). do_value has already refused signed or over-large ranges, so these are small and non-negative; the nested tests give microFahr the proof that the sum fits.
+i64 in 0..MEM added_bound(i64 in 0..TYPES x, i64 in 0..TYPES y) {
+    i64 a = cert_to(x);
+    if (a in 0..MEM) {
+        i64 b = cert_to(y);
+        if (b in 0..MEM) {
+            i64 s = a + b;
+            if (s in 0..MEM) { ret s; }
+        }
+    }
+    too_big("a secret certificate range");
+    ret 0;
+}
+
+// A secret +, &&, || or ^ at n, checked and queued by do_value: the two operands are already in temp and above(temp). It emits one plain machine op into a dedicated result register (r12) that is neither operand, so the NAlu certificate (cert b + cert c <= cert a, which forbids the destination aliasing an operand) holds. The result bound is the sum of the operand bounds, exactly the rule's requirement.
+void do_alu(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..NODES b = last_kid(n);
+    i64 in 0..KINDS k = sort_of(part_before(n, b));
+    i64 in 0..16 ra = taken(temp, SA);
+    i64 in 0..16 rb = taken(above(temp), SB);
+    i64 in 0..16 r = SA;
+    if (k == K_PLUS) { op3("add", r, ra, rb); }
+    if (k == K_BITAND) { op3("and", r, ra, rb); }
+    if (k == K_BITOR) { op3("or", r, ra, rb); }
+    if (k == K_CARET) { op3("xor", r, ra, rb); }
+    note_secret(ra, cert_from(node_type[first]), cert_to(node_type[first]));
+    note_secret(rb, cert_from(node_type[b]), cert_to(node_type[b]));
+    // The result's upper bound is the sum of the operand bounds (cert a = cert b + cert c), exactly the NAlu rule. The lower bound is left at zero, a sound floor for a non-negative secret value; the proof only uses the upper bound.
+    note_secret(r, 0, added_bound(node_type[first], node_type[b]));
+    crypt_result = r;
+    is_in(temp, r);
+}
+
 // Writes all that is on the pile.
 void work() {
     for (i64 i = 0; i < LOG; i++) {
@@ -2105,6 +2184,7 @@ void work() {
         if (what == V_ALLOC) { code_alloc(n, temp); }
         if (what == V_PIN) { code_pin(n, temp); }
         if (what == V_SEL) { do_sel(n, temp); }
+        if (what == V_ALU) { do_alu(n, temp); }
         if (what == V_SCATTER) { code_scatter(temp); }
         if (what == V_FREE) { code_free(temp); }
         if (what == V_TELL) { tell_apart(n, of, temp); }

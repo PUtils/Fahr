@@ -560,6 +560,7 @@ global {
     i64 in LOW..HIGH[16] crypt_lo;      // the low bound of its certificate range
     i64 in LOW..HIGH[16] crypt_hi;      // the first bound too large
     i64 in 0..16 crypt_result;          // the register the region's result ends up in, revealed at its end
+    bool crypt_alu_used;                // a secret ALU op has been lowered in this region (v1 allows one)
 
     // Addresses worth keeping: each a sum of variables times numbers, in a register of its own
     i64 in 0..17[2] keeper_reg;
