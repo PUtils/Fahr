@@ -2081,6 +2081,16 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
     if (stars > 0) { behind = true; }
     i64 in 0..TYPES t = read_base(b);
     behind = was_behind;
+    // A secret value's overflow mode may not depend on the value at run time. `assertive` would stop the program, and a signed
+    // `panic` (written, or the default on a plain signed integer) reserves Undefined for the program to test; both would reveal a
+    // secret. Only a range makes a signed type's overflow defined, so a ranged secret is allowed. See docs/design.md.
+    if (secret and not failed and ty_form[t] == F_INT) {
+        if (ty_mode[t] == M_ASSERTIVE) {
+            complain(b, "a secret type cannot be assertive: whether the program stopped would depend on the secret value");
+        } else if (signed_int(ty_int[t]) and not ty_ranged[t] and (ty_mode[t] == M_PANIC or ty_mode[t] == M_NONE)) {
+            complain(b, "a signed secret type cannot be panic: its overflow leaves Undefined, a value the program would test; give it a range, or make it unsigned, modulo or wassertive");
+        }
+    }
     // The last length is the innermost one.
     for (i64 d = 999; d >= 1; d--) {
         if (d <= dims and not failed) {
