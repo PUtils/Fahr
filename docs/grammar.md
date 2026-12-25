@@ -210,7 +210,7 @@ global {
 ## Types
 
 ```ebnf
-type = [ "secret" ] base-type { "[" [ expr ] "]" } { "*" | "ptr" | "fn" "(" [ type { "," type } ] ")" } ;
+type = [ ( "strict" | "lazy" ) "secret" ] base-type { "[" [ expr | ".." expr ] "]" } { "*" | "ptr" | "fn" "(" [ type { "," type } ] ")" } ;
 base-type = mode INTTYPE
           | [ mode ] INTTYPE "in" bound ".." bound
           | [ mode ] FLOATTYPE | BIGTYPE
@@ -229,6 +229,11 @@ cast-type = [ mode ] INTTYPE | [ mode ] FLOATTYPE | BIGTYPE | TYPENAME
 
 An integer type has its mode, unless it is a range. Of the float types, only `f8p` can have one. A range's ends are only numbers or in parentheses, so that `i8 in 0..100[64]` is a range and
 then an array's length. An array's length is left out, `[]`, only in a `read` or `edit` parameter and behind a pointer.
+
+A [secret](design.md#encrypted-regions-crypt-and-secret) type is `strict secret` or `lazy secret`, with the word before `secret`; a bare `secret` is a compile error, as a type
+without an overflow mode is. Which of the two decides what the type keeps secret: a strict secret hides the whole value, its shape included, and a lazy one
+hides only the elements and fields. For a number or a `bool` the two are the same. A strict secret whose length is not in the type gives the length a public
+maximum, `[..N]`, and the storage is padded to it.
 
 A [pointer](design.md#memory) is `T *` or `ptr<T>`, and `T ptr` is `T *` in words. An address is `&p`, `adr p`, or `pointer_to(p)`, which is an
 ordinary call. An `arena` is declared like any variable, given to `alloc` after the count, and emptied with `level.reset()`.
@@ -384,14 +389,14 @@ ngc panic i64 sign(panic i64 n) {
 }
 ```
 
-A `crypt` block names a region whose secret data runs encrypted, and `secret` marks a type whose values are secret
+A `crypt` block names a region whose secret data runs encrypted, and `strict secret` or `lazy secret` marks a type whose values are secret
 (see [the design](design.md) and nanoFahr's homomorphic-execution design):
 
 ```fahr
-ngc panic i64 protect(secret panic u64 key, panic u64 in 0..16 idx) {
-    secret panic u64 acc = 0;
+ngc panic i64 protect(strict secret panic u64 key, panic u64 in 0..16 idx) {
+    strict secret panic u64 acc = 0;
     crypt guard {
-        secret panic u64 t = key;
+        strict secret panic u64 t = key;
         acc = t;
     }
     ret 0;
