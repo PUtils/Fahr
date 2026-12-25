@@ -1264,7 +1264,11 @@ depends on a secret runs obliviously: every path is taken, and the result is cho
   `==`), which it does not yet. Until it does, a loop or an index on a secret value is a compile error, and `if (s) a else b` is the
   whole of control flow on secrets.
 
-**Overflow modes on secret values** (decided 2026-12-25). Secret arithmetic wraps: a secret type's mode is `modulo` or `wassertive`.
+**Overflow modes on secret values** (decided 2026-12-25). Secret arithmetic wraps: a secret type's mode is `modulo` or `wassertive`. An
+unsigned secret type can also be `panic`, as its arithmetic is proved not to wrap, so nothing happens at run time that could
+depend on the value.
+
+- **Signed `panic` on a secret type is a compile error.** Overflow there gives `Undefined`, a value the program would test.
 
 - **`assertive` on a secret type is a compile error.** Whether the program stops would depend on the value, and the exit code would
   show it.
