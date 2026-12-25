@@ -356,6 +356,30 @@ This is noted, not a reason to change it, and the swap option is the answer for 
 
 Only `fahr.config` says whether a file uses `cbit`. The file itself does not.
 
+### Three-valued bits: `tbool`
+
+**Decided 2026-12-25.** A `tbool` position is true, false or unknown. Many positions are shown as `10-01`, with `-` for an unknown
+one. It is a type of its own, for any program, and has nothing to do with [`secret`](#encrypted-regions-crypt-and-secret).
+
+- **Two planes.** One plane holds each position's value, and the other whether it is known, packed as tightly as they go.
+- **A library type, not new instructions.** frc lowers each operation to the word operations nanoFahr already has, a few per 64
+  positions, and to the SIMD module's bit operations for bulk work. The machine and its proofs gain nothing; each operation is
+  proved to give its three-valued table.
+- **The strict cast** gives an ordinary binary value, and is allowed only once no position is unknown.
+- **The random cast** gives every unknown position a random value, each one uniform, through the `entropy` host call. Being a host
+  call, it leaves the machine deterministic.
+
+**Open:**
+
+| Question | Options |
+|---|---|
+| **The logic** | Kleene's: not unknown is unknown, false and unknown is false, true or unknown is true, xor with unknown is unknown. Łukasiewicz is the same but for implication |
+| **The two planes** | A value plane and a known plane; or a known-zero plane and a known-one plane, which has no bit whose value does not matter |
+| **The bit that does not matter** | With a value plane, the value at an unknown position is kept 0 by every operation, or masked by every reader |
+| **The type and its literals** | `tbool` with arrays, as `tbool[8]`, or a sized type. A literal with a prefix, as `0t10-01`, or a string-like one |
+| **The strict cast** | `x as u8`, refused unless every position is proved known, or `known(x)` giving an `option`, or both |
+| **A fill from a seed** | A pure `fill(x, seed)` beside the random cast, for tests that give the same result every run |
+
 ### Implication and equivalence
 
 **Decided 2026-11-23.** Each has two spellings, both valid: the words `implies` and `iff`, and the long arrows `==>` and `<==>`.
@@ -2330,6 +2354,7 @@ The language was decided from 2026-11-22 to 2026-12-13. These are left, and none
 | **Where a registry is** | [Packages](#packages) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
 | **Where a secret value can be held, and the rest of the open rows for encrypted regions** | [Encrypted regions](#encrypted-regions-crypt-and-secret) |
+| **The logic, the planes and the literals of `tbool`** | [Three-valued bits](#three-valued-bits-tbool) |
 
 ## Order
 
