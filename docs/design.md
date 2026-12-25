@@ -1214,6 +1214,71 @@ nondet async void serve(...) {
 - **A future that is never awaited is a compile error.**
 - **`await all` where several throw** gives the first in the order written, so it is the same every time.
 
+### Encrypted regions: `crypt` and `secret`
+
+**Decided 2026-12-23 to 2026-12-25.** A `crypt` block names a region of code that runs on encrypted data, and `secret` marks a
+type whose values are secret. It is the counterpart of nanoFahr's `reverse{}`: the code stays public, and the data is encrypted. The
+design of the encryption itself is nanoFahr's
+[homomorphic.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/homomorphic.md).
+
+```
+ngc modulo u64 mix(secret modulo u64 key, secret bool fast, modulo u64 x) {
+    modulo u64 out = 0;
+    crypt licence {
+        secret modulo u64 a = key ^ x;
+        secret modulo u64 b = key + x;
+        reveal out = if (fast) a else b;
+    }
+    ret out;
+}
+```
+
+- **Secret constants in public code first.** Numbers, tables and state are encrypted, and the instructions are not. A program
+  that keeps its instructions secret as well is a later, more costly step.
+- **`secret` is part of the type,** as `secret modulo u64`. It is written, never inferred.
+- **A region has a name,** `crypt licence { ... }`, which its certificate and tools use.
+- **No host call inside a region.** A host call would show the machine what the region is doing.
+- **A secret value never becomes public by itself.** A secret value given to a public variable, a public parameter or a public
+  return is a compile error.
+
+**What is revealed is written** (decided 2026-12-25). `reveal x = e;` is the only way a secret value becomes public. It is allowed
+only inside a `crypt` block. `x` is a public variable declared before the region, and `e` has `x`'s type with `secret` taken off.
+
+- **The value goes through one hardened decrypter,** the one `reverse{}` protects, and through no other path.
+- **`x` is written when the region ends,** so inside the region it still has the value it had before.
+- **Each `reveal` is listed** in the trust report, with the region's name, so every value that leaves encryption can be found in
+  the source.
+
+**Control flow on secret values** (decided 2026-12-25). The machine sees every branch, every address and every step, so code that
+depends on a secret runs obliviously: every path is taken, and the result is chosen without a branch.
+
+| Written as | Runs as |
+|---|---|
+| `if (s) a else b`, with `s` a secret `bool` | Both `a` and `b` are worked out, and an encrypted select keeps one |
+| A loop whose condition is secret, with a public bound (`decreases`, or a C-style `for`) | The loop runs to its bound every time, and a secret "done" flag freezes its results once the condition fails |
+| `a[s]`, a read with `s` a secret number of a range type | Every slot `s` can reach is read, and the value at `s` is kept. The cost is the length of the range |
+
+- **A write at a secret index** is a compile error.
+- **The cost is the sum of all paths,** never the one taken, so a branch costs both sides and a loop costs its bound.
+- **Conditional values come first.** Loops and indexes need the certificate to cover comparisons between secret values (`<`,
+  `==`), which it does not yet. Until it does, a loop or an index on a secret value is a compile error, and `if (s) a else b` is the
+  whole of control flow on secrets.
+
+**Overflow modes on secret values** (decided 2026-12-25). Secret arithmetic wraps: a secret type's mode is `modulo` or `wassertive`.
+
+- **`assertive` on a secret type is a compile error.** Whether the program stops would depend on the value, and the exit code would
+  show it.
+
+**Open:**
+
+| Question | Options |
+|---|---|
+| **What `secret` covers beyond numbers and `bool`** | A strict secret, where the whole value, its length included, is secret, and a lazy one, where the elements are secret and the shape is public. Which is written, and how |
+| **Where a secret value can be held** | Anywhere, with arithmetic on it only inside a `crypt` block, or only in parameters and inside regions |
+| **How a secret constant is written** | A literal, encrypted when the program is built, a value from the build's inputs, or both |
+| **Calls inside a region** | None, calls to Fahr functions inlined into the region, or calls to functions marked for regions |
+| **The region's name** | Unique in the program, with no region inside another, or unique in the file, with nesting merged |
+
 ### Modules and host calls
 
 **Decided 2026-11-23.**
@@ -2246,6 +2311,7 @@ The language was decided from 2026-11-22 to 2026-12-13. These are left, and none
 | **How a parse block is defined in HOL4** | [Parse blocks](#parse-blocks) |
 | **Where a registry is** | [Packages](#packages) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
+| **What `secret` covers, and the rest of the open rows for encrypted regions** | [Encrypted regions](#encrypted-regions-crypt-and-secret) |
 
 ## Order
 
