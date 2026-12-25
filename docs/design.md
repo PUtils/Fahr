@@ -1283,7 +1283,7 @@ type without an overflow mode is:
 | **What is secret** | The whole value, its shape included: a length, which case of a sum type it holds, whether an `option` is `some` | The elements and the fields. The shape is public |
 | **A number or `bool`** | The value, which has no shape, so the two are the same | The value |
 | **A fixed array, `u8[16]`** | Every element. The length is in the type, so it is public either way | Every element |
-| **A length that is not in the type** | A compile error for now (decided 2026-12-25). A secret length would need a public maximum, with the storage padded to it | Public. A loop over it costs its real length |
+| **A length that is not in the type** | Secret, under a public maximum written in the type, as `strict secret modulo u8[..64]`. The storage is padded to the maximum, and a loop over it runs to the maximum | Public. A loop over it costs its real length |
 | **A sum type or an `option`** | Which case it holds is secret, so code that depends on it runs every case and keeps one | Which case it holds is public, and only what it carries is secret |
 
 A range on a secret number is public in both, since the certificate and the cost of a secret index are worked out from it.
