@@ -154,6 +154,51 @@ def check_packages(bad):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_sigdiff(bad):
+    """The launcher's `frc sigdiff OLD.ifahr NEW.ifahr`: it says whether NEW's public interface is the same as OLD's, a
+    compatible addition (names added, none removed or changed), or a breaking change (a public name gone or its signature
+    changed). The two interfaces become signature tables through `frc sigs`, matched by name."""
+    frc = os.path.join(ROOT, "frc", "frc")
+    old = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
+    same = old
+    compat = old + "ngc panic i64 perimeter(read Shape s);\n"       # a name added
+    changed = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s, panic i64 k);\n"  # area's signature changed
+    removed = "struct Shape { panic i64 w; panic i64 h; }\n"        # area gone
+    junk = "ngc panic i64 area(read Shape\n"                        # will not read as an interface
+
+    def sigdiff(a, b):
+        r = subprocess.run([frc, "sigdiff", a, b], capture_output=True, timeout=300)
+        return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace")
+
+    tmp = tempfile.mkdtemp(prefix="frcsig")
+    try:
+        paths = {}
+        for nm, src in (("old", old), ("same", same), ("compat", compat), ("changed", changed), ("removed", removed), ("junk", junk)):
+            p = os.path.join(tmp, nm + ".ifahr")
+            with open(p, "w") as f:
+                f.write(src)
+            paths[nm] = p
+        for a, b, want in (("old", "same", "same"), ("old", "compat", "compatible"), ("old", "changed", "breaking"),
+                           ("old", "removed", "breaking"), ("compat", "old", "breaking")):
+            rc, out, err = sigdiff(paths[a], paths[b])
+            if rc != 0 or out.strip() != want:
+                bad.append(f"sigdiff: {a} vs {b} should be {want!r}, and gives {rc}, {out!r} and {err!r}")
+        # Two files, no more and no less: a usage error on stderr.
+        r = subprocess.run([frc, "sigdiff", paths["old"]], capture_output=True, timeout=300)
+        if r.returncode != 2 or b"usage:" not in r.stderr:
+            bad.append(f"sigdiff: one file should be a usage error, and gives {r.returncode} and {r.stderr.decode(errors='replace')!r}")
+        # A file that is not there is named, not a silent miss.
+        rc, out, err = sigdiff(paths["old"], os.path.join(tmp, "nope.ifahr"))
+        if rc != 2 or "no such file" not in err:
+            bad.append(f"sigdiff: a missing file should be an error, and gives {rc}, {out!r} and {err!r}")
+        # An interface that will not read is reported, and the diff exits 1 rather than guessing.
+        rc, out, err = sigdiff(paths["old"], paths["junk"])
+        if rc != 1 or not err.strip():
+            bad.append(f"sigdiff: an unreadable interface should be reported and exit 1, and gives {rc}, {out!r} and {err!r}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # A library interface used across the module tests: a struct and a function over it, and a second one-function library.
 GEOM = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
 LIB = "ngc panic i64 twice(panic i64 x);\n"
@@ -690,6 +735,7 @@ def main():
     if r.returncode != 0 or errors_in(proj_out):
         bad.append(f"the examples/fileio project: should check clean, and gives {r.returncode} and {proj_out!r}")
     check_packages(bad)
+    check_sigdiff(bad)
     # `frc symbols FILE` reports the declarations and references frc's own resolver found, one JSON object a line. A
     # clean program gives every declaration (functions, parameters, locals) and every use that binds to one of them,
     # and a program with an error gives none and fails. The last symbol declared in a scope is the guard here: an
