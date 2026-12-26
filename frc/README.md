@@ -19,6 +19,7 @@ frc/frc explain F0042               # what an error's code is about
 frc/frc version                     # the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, HOL4 and CakeML
 frc/frc update                      # Fahr, nanoFahr and microFahr up to date where that is safe, and what that changed built again
 frc/frc fix a.fahr                  # shows a change for the first error, or the choices. --write makes it, --pick N takes a choice, --all makes each fix in turn
+frc/frc repl                        # an interactive session: keeps items and bindings, runs statements, shows an expression's value
 ```
 
 **No variable is needed where Fahr, nanoFahr and microFahr are checked out side by side,** as `git clone` of each into one folder makes
@@ -478,6 +479,42 @@ the bytecode level, and with it the source level switches on. The format is [`de
 - **Catching a stale sidecar.** `target code_len` is the number of instructions, which the debugger checks against the program, and
   `filehash` is a hash of the source, to catch an edit.
 
+## `frc repl`
+
+Fahr is a whole-program language that is checked, proved and compiled: it has no top-level evaluation, every statement lives in a
+function, and output goes through a program's own host calls. So `frc repl` keeps the session as source and recompiles it on each
+entry, rather than evaluating a line on its own.
+
+```
+$ frc/frc repl
+fahr> panic i64 x = 21;
+fahr> x + x
+42
+fahr> ngc panic i64 dbl(panic i64 n) { ret n + n; }
+fahr> dbl(x)
+42
+fahr> :quit
+```
+
+- **What an entry is.** A top-level **item** — a `struct`, `enum`, `global`, `host` or function, or an `import` — is kept. A
+  **statement** (it ends in `;` or `}`), a binding such as `panic i64 x = 3;` included, is kept and becomes part of the session's
+  `main`. A bare **expression**, with no trailing `;`, has its value shown. An entry over more than one line is read on until its
+  braces balance. Lines that begin with `:` are [commands](#commands).
+- **How it runs.** Each entry rebuilds one whole program: a small prelude (the `print` host call and the value-showing helpers),
+  the kept items, and a `main` of the kept statements, with the new entry added. frc checks, proves and assembles it the same as
+  `frc build`, and nanoFahr runs it in its sandbox. The REPL prints only the output since the last entry: the VM is deterministic,
+  so the replayed statements make exactly the output they made before, and that prefix is stripped.
+- **What persists.** Items and statements persist and run again on every later entry; this is how a binding keeps its value. Because
+  a replayed statement's side effects happen again, `frc repl` is output only for now (capability 1, `print`, which the prelude
+  provides); a host call for any other capability is refused. An expression is shown but not kept, so it has no lasting effect.
+- **Showing a value.** An integer is shown in decimal (for values within ±10<sup>18</sup>), and a `bool` as `true` or `false`. A
+  value of another type cannot be shown yet; call `print` for your own output.
+- **Commands.** `:list` shows what is kept, `:drop` forgets the last statement (or item), `:reset` forgets everything, `:type EXPR`
+  says how an expression would be shown, `:help` lists these, and `:quit` leaves.
+- **It is a launcher tool.** [`repl.sh`](repl.sh) synthesises each program and drives the launcher to read, build and run it;
+  nothing here changes what frc or the VM do. Values and a program's output go to standard output, and prompts, `:list` and errors to
+  standard error, so a session can be scripted on standard input.
+
 ## How it is tested
 
 [`check_frc.py`](../tests/check_frc.py) compares the tree frc makes with the one [`check_grammar.py`](../tests/check_grammar.py) finds, which reads the same rules in a different
@@ -523,6 +560,10 @@ makes a failure happen again: `python3 tests/fuzz_frc.py 300 SEED`.
 
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.
+
+**The REPL.** [`check_repl.py`](../tests/check_repl.py) feeds scripted lines to `frc repl` and checks what it shows: a binding kept and used later, a function defined and called, the
+output shown entry by entry with the replayed part stripped, an integer's sign and size and a `bool`, a refused redefinition and an undeclared name that leave the session intact, that
+`print` is provided and `main` is the REPL's, `:drop` and `:reset`, that a capability past output is refused, and `:type`.
 
 ## Limits
 

@@ -46,6 +46,8 @@
 .Op Fl \-dry-run
 .Op Fl \-no-build
 .Op Fl \-only Ar repo
+.Nm
+.Cm repl
 .Sh DESCRIPTION
 .Nm
 compiles the core of the Fahr language and says where each of a program's
@@ -229,6 +231,27 @@ Show a change that would fix
 first error, or, where there is a choice, the choices.
 See
 .Sx OPTIONS .
+.It Cm repl
+Start an interactive session.
+A top-level item (a struct, enum, global, host or function, or an import) is
+kept; a statement, a binding such as
+.Ql panic i64 x = 3;
+included, is kept and run; a bare expression has its value shown.
+Each entry recompiles the whole session the same as
+.Cm build
+and runs it in the sandbox, showing only the output since the last entry.
+Call
+.Ic print
+for your own output;
+.Ic print
+(capability 1) is provided.
+.Cm repl
+is output only for now.
+Type
+.Ic :help
+for its commands, and
+.Ic :quit
+to leave.
 .El
 .Ss Separate compilation
 A library is one or more
