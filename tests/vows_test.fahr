@@ -1,0 +1,32 @@
+//! Tests in the test_ style that `frc test` runs, and a doc-comment example for `frc doc`.
+// Each test_ function takes nothing and gives back panic i64: 0 passes, anything else is the
+// number of the check that failed. A helper, clamp_add, is the code the tests cover, so
+// `frc test --coverage` has something to change.
+
+/// Adds a and b, saturating at the ends of clamp i16 rather than wrapping.
+ngc clamp i16 clamp_add(clamp i16 a, clamp i16 b) { ret a + b; }
+
+ngc panic i64 test_clamp_saturates() {
+    clamp i16 a = 30000;
+    clamp i16 b = 30000;
+    if (clamp_add(a, b) != 32767) { ret 1; }
+    ret 0;
+}
+
+ngc panic i64 test_clamp_small() {
+    if (clamp_add(10, 20) != 30) { ret 1; }
+    ret 0;
+}
+
+ngc panic i64 test_modulo_wraps() {
+    modulo u8 x = 300 as modulo u8;        // 300 mod 256
+    if (x != 44) { ret 1; }
+    ret 0;
+}
+
+ngc panic i64 test_range_saturates() {
+    i64 in 0..100 n = 50;
+    n = n * 3 / 10;                        // 150, then clamped to 15
+    if (n != 15) { ret 1; }
+    ret 0;
+}
