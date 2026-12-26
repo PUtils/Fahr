@@ -38,6 +38,17 @@
 .Ar file
 .Op Fl \-write
 .Nm
+.Cm test
+.Op Ar file | Ar folder
+.Op Fl \-coverage
+.Op Fl \-json
+.Nm
+.Cm doc
+.Op Ar file | Ar folder
+.Op Fl o Ar out
+.Op Fl \-json
+.Op Fl \-no-doc
+.Nm
 .Cm explain
 .Ar code
 .Nm
@@ -149,6 +160,78 @@ parse tree.
 Print
 .Ar file
 as the definition HOL4 has of it.
+.It Cm test Oo Ar file | Ar folder Oc Op Fl \-coverage
+Run a file's tests and say, for each, whether it passes.
+A test is a function named
+.Ic test_
+that takes nothing and gives back
+.Ic panic i64 :
+.Ic 0
+passes, and anything else is the number of the check that failed.
+.Nm
+writes a small
+.Ic main
+that calls one test and gives back its result, builds it, and runs it, so a test
+needs no
+.Ic main
+of its own.
+A file that has a
+.Ic main
+and no
+.Ic test_
+functions is run as one test, so
+.Pa tests/own.fahr
+works as it is.
+A folder, or no file, runs every
+.Pa *_test.fahr
+under it or the project.
+The exit code is
+.Ic 0
+when every test passes,
+.Ic 1
+when one fails.
+.Fl \-coverage
+plants one change at a time in the code the tests cover \(en a flipped
+comparison,
+.Ic +
+for
+.Ic - ,
+a literal set to
+.Ic 0
+\(en and says how many the tests catch; what survives is a gap.
+.Fl \-json
+writes one object a test.
+.It Cm doc Oo Ar file | Ar folder Oc Op Fl o Ar out
+Write a Markdown API reference for
+.Ar file
+or an interface: each function with its signature and the
+.Ic requires , ensures , invariant
+and
+.Ic decreases
+clauses in its header, and each struct, global,
+.Ic @LABEL ,
+host capability and import.
+The file is read for how it is written first, so
+.Cm doc
+refuses what
+.Cm read
+refuses.
+A folder, or no file, documents every
+.Pa .fahr
+and
+.Pa .ifahr
+under it or the project.
+A
+.Ic ///
+block right above a declaration, or
+.Ic //\&!
+for the file, is read as its description and put above its signature.
+.Fl o
+writes to a file,
+.Fl \-json
+writes one object a declaration, and
+.Fl \-no-doc
+leaves the doc-comments out.
 .It Cm explain Ar code
 Say what a message is about.
 .Ar code

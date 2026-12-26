@@ -1,0 +1,28 @@
+// A fixture for `frc test --coverage`: sign() is the code under test, and the three tests
+// cover its positive, zero and negative branches, so every change frc plants in sign() is
+// caught. Drop test_negative and the change "ret -1" -> "ret 0" would survive.
+
+ngc panic i64 sign(panic i64 n) {
+    panic i64 m = n else { ret 0; };
+    if (m > 0) { ret 1; }
+    if (m < 0) { ret -1; }
+    ret 0;
+}
+
+ngc panic i64 test_positive() {
+    panic i64 r = sign(5) else { ret 1; };
+    if (r != 1) { ret 1; }
+    ret 0;
+}
+
+ngc panic i64 test_zero() {
+    panic i64 r = sign(0) else { ret 1; };
+    if (r != 0) { ret 1; }
+    ret 0;
+}
+
+ngc panic i64 test_negative() {
+    panic i64 r = sign(-5) else { ret 1; };
+    if (r != -1) { ret 1; }
+    ret 0;
+}

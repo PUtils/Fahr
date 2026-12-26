@@ -15,6 +15,9 @@ frc/frc asm examples/life.fahr      # its nanoFahr assembly
 frc/frc read examples/life.fahr     # only how it is written
 frc/frc tree examples/life.fahr     # its tree
 frc/frc hol examples/life.fahr      # the program as the definition in HOL4 has it
+frc/frc test tests/vows_test.fahr   # runs its tests (functions named test_), and says which pass
+frc/frc test tests/vows_test.fahr --coverage   # plants a change at a time and says how many the tests catch
+frc/frc doc examples/sum_to.fahr    # a Markdown API reference from its signatures and contracts
 frc/frc explain F0042               # what an error's code is about
 frc/frc version                     # the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, HOL4 and CakeML
 frc/frc update                      # Fahr, nanoFahr and microFahr up to date where that is safe, and what that changed built again
@@ -285,6 +288,52 @@ Anything else is refused with "frc cannot compile this yet".
 | [`circle.mfahr`](circle.mfahr) | Recursion: what gets smaller, which calls are jumps, and how deep it goes |
 | [`proofs.mfahr`](proofs.mfahr) | Prints functions with their contracts, for `frc prove` |
 | [`hol.mfahr`](hol.mfahr) | Prints the program in the form of [the definition](../hol/fahrScript.sml), with what each comparison, index and cast works in |
+
+## Tests and documentation
+
+**`frc test`** runs a file's tests and says, for each, whether it passes. A test is a function named `test_` that takes
+nothing and gives back `panic i64`: `0` passes, and anything else is the number of the check that failed — the same idea as
+[`own.fahr`](../tests/own.fahr). frc writes a small `main` that calls one test and gives back its result, builds it on the normal
+build path, and runs it, so a test needs no `main` of its own and the result rides the program's exit code. A file that has a
+`main` and no `test_` functions is run as one test, so `own.fahr` works as it is.
+
+```
+$ frc/frc test tests/vows_test.fahr
+  test_clamp_saturates ....... ok
+  test_modulo_wraps .......... ok
+  test_range_saturates ....... ok
+tests/vows_test.fahr: 4 of 4 tests passed
+```
+
+A failing test says how it failed — `FAILED (returned 7)` for check 7, or `trapped` where an assertive number did not fit or an
+index or divisor was wrong. The exit code is `0` when every test passes, `1` when one fails. `frc test FOLDER`, or `frc test` with
+no file, runs every `*_test.fahr` under the folder or the project. `--json` writes one object a test, for editors.
+
+**`frc test --coverage`** is a mutation measure, in the spirit of the tests: it plants one change at a time in the code the tests
+cover — a flipped comparison, `+` for `-`, a literal set to `0` — re-runs the suite, and requires a test to catch it. What survives
+is a gap the tests do not pin down.
+
+```
+$ frc/frc test tests/cover_test.fahr --coverage
+coverage: the tests caught 4 of 4 planted changes
+```
+
+**`frc doc`** makes a Markdown API reference from a source or an interface (`.ifahr`): each function with its signature as it is
+written and the `requires`, `ensures`, `invariant` and `decreases` clauses that stand in its header — the machine-checked contract,
+the part of the reference frc can vouch for — and each struct, global, `@LABEL`, host capability and import. It reads the file for
+how it is written first, so it refuses what `frc read` refuses. `-o` writes to a file, `--json` writes one object a declaration, and
+`frc doc FOLDER` (or `frc doc` alone) documents every `.fahr` and `.ifahr` under the folder or the project.
+
+A `///` block right above a declaration, or `//!` for the file, is a **doc-comment**: `frc doc` reads it as that declaration's
+description and puts it above the signature. Comments are not in frc's tree, so `frc doc` reads them from the source, by line
+adjacency — a doc-comment is an ordinary `//` comment to the rest of the toolchain. `--no-doc` leaves them out, for a reference of
+signatures and contracts alone.
+
+| File | What it does |
+|---|---|
+| [`test.sh`](test.sh) | `frc test`: finds the tests, builds and runs each, reports them, and `--coverage` plants changes and counts the ones the tests catch |
+| [`doc.awk`](doc.awk) | `frc doc`: reads a source file and writes its API reference, in Markdown or as JSON |
+| [`doc.sh`](doc.sh) | `frc doc`: validates the file with `frc read`, then runs `doc.awk`, for a file or a whole folder |
 
 ## Separate compilation
 
@@ -575,6 +624,15 @@ what microFahr takes and refuse what it refuses, but for a list of differences t
 **The REPL.** [`check_repl.py`](../tests/check_repl.py) feeds scripted lines to `frc repl` and checks what it shows: a binding kept and used later, a function defined and called, the
 output shown entry by entry with the replayed part stripped, an integer's sign and size and a `bool`, a refused redefinition and an undeclared name that leave the session intact, that
 `print` is provided and `main` is the REPL's, `:drop` and `:reset`, that a capability past output is refused, and `:type`.
+
+**`frc test` runs its tests.** [`check_test.py`](../tests/check_test.py) runs `frc test` on [`vows_test.fahr`](../tests/vows_test.fahr), whose
+`test_` functions all pass, and on [`own.fahr`](../tests/own.fahr) as one test; checks that a failing test gives exit 1 and names the check,
+that a file with both a `main` and `test_` functions is refused, `--json`, the folder walk, and `--coverage` on [`cover_test.fahr`](../tests/cover_test.fahr),
+where every planted change is caught, and on a file with an untested branch, where one survives.
+
+**`frc doc` makes the reference.** [`check_doc.py`](../tests/check_doc.py) runs `frc doc` on examples and an interface and checks that each
+signature, contract, struct field, global, label and host capability is in the Markdown, that a contract is not folded into the signature,
+that `--json` parses, that a `///` doc-comment is shown and `--no-doc` leaves it out, and that a file `frc read` refuses `frc doc` refuses too, with nothing on standard output.
 
 ## Limits
 
