@@ -8,8 +8,10 @@ import glob
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 import check_grammar as grammar
 from config_cases import CASES, OPTIONS
@@ -64,6 +66,91 @@ def run_modules(main_src, sections):
     pre += "\x1e body\n"
     r = subprocess.run([FRC], input=f"check\nmain.fahr\n{pre}{main_src}".encode(), capture_output=True, timeout=300)
     return r.returncode, r.stdout.decode(errors="replace")
+
+
+def check_packages(bad):
+    """The launcher's package resolver (frc/pkg.sh): a folder dependency and a git dependency resolve to the module roots
+    the importer is checked against, fahr.lock pins each, and a bad manifest stops the build."""
+    geom_if = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
+    geom_fa = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s) { ret s.w; }\n"
+    main_fa = "import geometry { area, Shape };\nngc panic i64 use(read Shape s) { ret area(s); }\n"
+    frc = os.path.join(ROOT, "frc", "frc")
+
+    def write(path, text):
+        with open(path, "w") as f:
+            f.write(text)
+
+    def check(path):
+        r = subprocess.run([frc, "check", path], capture_output=True, timeout=300)
+        return r.returncode, r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+
+    def read(path):
+        return open(path).read() if os.path.exists(path) else None
+
+    tmp = tempfile.mkdtemp(prefix="frcpkg")
+    try:
+        # A folder dependency: geo/ holds the interface, proj/ imports it; the launcher resolves geometry against ../geo.
+        geo, proj = os.path.join(tmp, "geo"), os.path.join(tmp, "proj")
+        os.makedirs(geo)
+        os.makedirs(proj)
+        write(os.path.join(geo, "geometry.ifahr"), geom_if)
+        write(os.path.join(geo, "geometry.fahr"), geom_fa)
+        write(os.path.join(proj, "main.fahr"), main_fa)
+        write(os.path.join(proj, "fahr.config"), 'libs { geometry folder "../geo"; }\n')
+        lock = os.path.join(proj, "fahr.lock")
+        rc, out = check(proj)
+        if rc != 0 or errors_in(out):
+            bad.append(f"packages: a folder dependency should check clean, and gives {rc} and {out!r}")
+        if read(lock) is None or 'geometry folder "../geo"' not in read(lock):
+            bad.append(f"packages: fahr.lock should pin the folder dependency, and is {read(lock)!r}")
+        # A registry source is refused until there is a registry.
+        os.remove(lock)
+        write(os.path.join(proj, "fahr.config"), 'libs { geometry version "1.0.0"; }\n')
+        rc, out = check(proj)
+        if rc == 0 or "no registry yet" not in out:
+            bad.append(f"packages: a registry source should be refused for now, and gives {rc} and {out!r}")
+        # A folder that is not there is an error, not a silent miss.
+        write(os.path.join(proj, "fahr.config"), 'libs { geometry folder "../nope"; }\n')
+        rc, out = check(proj)
+        if rc == 0 or "is not there" not in out:
+            bad.append(f"packages: a missing dependency folder should be an error, and gives {rc} and {out!r}")
+        # A git dependency, pinned by an exact version to a tag, resolves and is pinned in fahr.lock by commit; the lock is
+        # then honoured even when the tag moves (only frc update would move it).
+        if shutil.which("git"):
+            repo, gproj = os.path.join(tmp, "repo"), os.path.join(tmp, "gproj")
+            os.makedirs(repo)
+            os.makedirs(gproj)
+
+            def git(*a):
+                subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True)
+
+            git("init", "-q")
+            git("config", "user.email", "t@t.t")
+            git("config", "user.name", "t")
+            write(os.path.join(repo, "geometry.ifahr"), geom_if)
+            write(os.path.join(repo, "geometry.fahr"), geom_fa)
+            git("add", "-A")
+            git("commit", "-q", "-m", "one")
+            git("tag", "v1.0.0")
+            tagged = subprocess.run(["git", "-C", repo, "rev-parse", "v1.0.0"], capture_output=True, text=True).stdout.strip()
+            write(os.path.join(gproj, "main.fahr"), main_fa)
+            write(os.path.join(gproj, "fahr.config"), f'libs {{ geometry version "1.0.0" git "file://{repo}"; }}\n')
+            glock = os.path.join(gproj, "fahr.lock")
+            rc, out = check(gproj)
+            if rc != 0 or errors_in(out):
+                bad.append(f"packages: a git dependency should check clean, and gives {rc} and {out!r}")
+            elif read(glock) is None or f'commit "{tagged}"' not in read(glock):
+                bad.append(f"packages: fahr.lock should pin the git dependency at {tagged}, and is {read(glock)!r}")
+            else:
+                write(os.path.join(repo, "geometry.fahr"), geom_fa + "// more\n")
+                git("add", "-A")
+                git("commit", "-q", "-m", "two")
+                git("tag", "-f", "v1.0.0")
+                rc, out = check(gproj)
+                if rc != 0 or f'commit "{tagged}"' not in read(glock):
+                    bad.append(f"packages: fahr.lock should be honoured when the tag moves, and gives {rc} and {read(glock)!r}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # A library interface used across the module tests: a struct and a function over it, and a second one-function library.
@@ -601,6 +688,7 @@ def main():
     proj_out = r.stdout.decode(errors="replace")
     if r.returncode != 0 or errors_in(proj_out):
         bad.append(f"the examples/fileio project: should check clean, and gives {r.returncode} and {proj_out!r}")
+    check_packages(bad)
     for k, (name, kind, code) in enumerate(cases):
         marked = kind.endswith("-refused")
         kind = kind.removesuffix("-refused")

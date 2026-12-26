@@ -169,13 +169,25 @@ if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = ch
             show < "$dir0/tab" >&2; exit 1
         fi
     }
+    # The project's dependencies, from fahr.config's libs block, each resolved to a folder to search for an .ifahr, the same way
+    # the project folder is. pkg.sh fetches a git library and keeps fahr.lock; a bad dependency stops the build here.
+    deproots=
+    if [ -n "$config" ]; then
+        deproots=$("$here/pkg.sh" "$exe" "$config" "$root") || exit 1
+    fi
     mods=$({ printf 'imports\n%s\n' "$name"; cat "$file"; } | "$exe" 2> /dev/null) || mods=
     for m in $mods; do
         rel=$(printf '%s' "$m" | tr . /)
         if [ -f "$root/$rel.ifahr" ]; then
             add_table import "$m" "$root/$rel.ifahr"
-        elif [ -f "$here/lib/$rel.ifahr" ]; then
-            add_table import "$m" "$here/lib/$rel.ifahr"
+        else
+            found=
+            for dr in $deproots; do
+                if [ -f "$dr/$rel.ifahr" ]; then add_table import "$m" "$dr/$rel.ifahr"; found=1; break; fi
+            done
+            if [ -z "$found" ] && [ -f "$here/lib/$rel.ifahr" ]; then
+                add_table import "$m" "$here/lib/$rel.ifahr"
+            fi
         fi
     done
     sib=${file%.fahr}.ifahr
