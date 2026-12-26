@@ -5,6 +5,7 @@ the rules with the tree check_grammar.py's parser finds. frc has to refuse each 
 usage: check_frc.py [--random N] [--seed S]    MFC is where mfc is, and otherwise it is looked for next to this repository
 """
 import glob
+import json
 import os
 import random
 import re
@@ -689,6 +690,45 @@ def main():
     if r.returncode != 0 or errors_in(proj_out):
         bad.append(f"the examples/fileio project: should check clean, and gives {r.returncode} and {proj_out!r}")
     check_packages(bad)
+    # `frc symbols FILE` reports the declarations and references frc's own resolver found, one JSON object a line. A
+    # clean program gives every declaration (functions, parameters, locals) and every use that binds to one of them,
+    # and a program with an error gives none and fails. The last symbol declared in a scope is the guard here: an
+    # off-by-one once dropped it, while its uses still showed, so the loop runs to the highest index, not past it.
+    sym_src = ("ngc panic i64 add(panic i64 x, panic i64 y) {\n"
+               "    ret x + y;\n"
+               "}\n"
+               "ngc panic i64 main() {\n"
+               "    panic i64 a = 5;\n"
+               "    panic i64 b = add(a, 7) else { ret 0; };\n"
+               "    ret b;\n"
+               "}\n")
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "syms.fahr")
+        open(src, "w").write(sym_src)
+        r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "symbols", src], capture_output=True, timeout=300)
+        sym_out = r.stdout.decode(errors="replace")
+        rows = [json.loads(line) for line in sym_out.splitlines() if line.startswith("{")]
+        decls = {o["name"]: o for o in rows if o["what"] == "decl"}
+        decl_syms = {o["sym"] for o in rows if o["what"] == "decl"}
+        refs = [o for o in rows if o["what"] == "ref"]
+        if r.returncode != 0:
+            bad.append(f"frc symbols: a clean program should exit 0, and gives {r.returncode} and {sym_out!r}")
+        for want, kind in [("add", "function"), ("main", "function"), ("x", "local"), ("a", "local"), ("b", "local")]:
+            if want not in decls or decls[want]["kind"] != kind:
+                bad.append(f"frc symbols: should declare {want!r} as {kind}, and gives {sym_out!r}")
+        # b is the last local declared, at line 6: the off-by-one used to leave it out.
+        if "b" in decls and decls["b"]["line"] != 6:
+            bad.append(f"frc symbols: b should be declared on line 6, and gives {decls['b']!r}")
+        if any(o["sym"] not in decl_syms for o in refs):
+            bad.append(f"frc symbols: every reference should bind to a declared symbol, and gives {sym_out!r}")
+        if "add" in decls and not any(o["sym"] == decls["add"]["sym"] for o in refs):
+            bad.append(f"frc symbols: the call to add should be a reference to it, and gives {sym_out!r}")
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "bad.fahr")
+        open(src, "w").write("ngc panic i64 main() { ret nope; }\n")
+        r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "symbols", src], capture_output=True, timeout=300)
+        if r.returncode == 0 or b'{"what"' in r.stdout:
+            bad.append(f"frc symbols: a program with an error should fail with no symbols, and gives {r.returncode} and {r.stdout!r}")
     for k, (name, kind, code) in enumerate(cases):
         marked = kind.endswith("-refused")
         kind = kind.removesuffix("-refused")
@@ -711,7 +751,7 @@ def main():
             bad.append(f"{where}: part {d} of the tree differs: frc has {a[d - 3:d + 3]}, and the grammar {b[d - 3:d + 3]}")
     if bad:
         sys.exit("\n".join(bad[:10] + [f"{len(bad)} of {len(cases)} are wrong"]))
-    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, {len(OPTIONS) + len(CASES)} of fahr.config and recursion, and {len(MODULES)} of separate compilation, with the example project linked on disk")
+    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, {len(OPTIONS) + len(CASES)} of fahr.config and recursion, {len(MODULES)} of separate compilation with the example project linked on disk, and the symbols command on a program and a refused one")
 
 
 if __name__ == "__main__":

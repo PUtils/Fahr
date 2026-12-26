@@ -797,6 +797,82 @@ void debug_type(i64 in 0..TYPES t) {
     }
 }
 
+// frc symbols FILE: the program's declarations, and the uses that bind to them, each a JSON object on its own line, for an
+// editor's index. A decl line gives a symbol id, its name, its kind, its type (for the kinds that have one), and where its
+// declaration begins; a ref line gives a use's place and the symbol id it binds to. The check has already put each name's
+// binding on its node (node_sym) and the declarations in the symbol table, so this only reads them, after a clean check.
+// A symbol with no declaration node of its own (an imported signature) is left out, and so are the uses that bind to one.
+
+// Whether a symbol is one to show, and so one a ref may point at: it has a name and a declaration here, and a kind with a word.
+bool shown_symbol(i64 in 0..SYMS s) {
+    if (sym_node[s] == 0 or sym_name[s] == 0) { ret false; }
+    ret sym_kind[s] == S_FUNCTION or sym_kind[s] == S_SIGNATURE or sym_kind[s] == S_LOCAL or sym_kind[s] == S_GLOBAL or sym_kind[s] == S_STRUCT or sym_kind[s] == S_ENUM or sym_kind[s] == S_TRAIT or sym_kind[s] == S_HOST or sym_kind[s] == S_LABEL;
+}
+
+void say_symbol_kind(i64 in 0..SYMS s) {
+    if (sym_kind[s] == S_FUNCTION or sym_kind[s] == S_SIGNATURE) { say("function"); }
+    else if (sym_kind[s] == S_LOCAL) { say("local"); }
+    else if (sym_kind[s] == S_GLOBAL) { say("global"); }
+    else if (sym_kind[s] == S_STRUCT) { say("struct"); }
+    else if (sym_kind[s] == S_ENUM) { say("enum"); }
+    else if (sym_kind[s] == S_TRAIT) { say("trait"); }
+    else if (sym_kind[s] == S_HOST) { say("host"); }
+    else { say("label"); }
+}
+
+// The kinds whose sym_type is a type worth showing (a value or something callable).
+bool kind_has_type(i64 in 0..SYMS s) {
+    ret sym_kind[s] == S_FUNCTION or sym_kind[s] == S_SIGNATURE or sym_kind[s] == S_LOCAL or sym_kind[s] == S_GLOBAL or sym_kind[s] == S_HOST;
+}
+
+// "line":L,"column":C,"end_line":L,"end_column":C for a byte span, 1-based, as frc check --json gives places.
+void say_json_place(i64 in 0..SRC1 at, i64 in 0..SRC1 end) {
+    say("\"line\":");
+    say_number(debug_line_of(at));
+    say(",\"column\":");
+    say_number(debug_col_of(at));
+    say(",\"end_line\":");
+    say_number(debug_line_of(end));
+    say(",\"end_column\":");
+    say_number(debug_col_of(end));
+}
+
+void write_symbols() {
+    for (i64 s = 1; s <= syms; s++) {
+        if (not shown_symbol(s)) { continue; }
+        i64 in 0..TOKENS tok = node_tok[sym_node[s]];
+        say("{\"what\":\"decl\",\"sym\":");
+        say_number(s);
+        say(",\"name\":\"");
+        say_name(sym_name[s]);
+        say("\",\"kind\":\"");
+        say_symbol_kind(s);
+        put('"');
+        if (kind_has_type(s) and sym_type[s] != 0) {
+            say(",\"type\":\"");
+            say_type(sym_type[s]);
+            put('"');
+        }
+        put(',');
+        say_json_place(tok_at[tok], tok_end[tok]);
+        say("}\n");
+    }
+    // Every node the check bound to a symbol is a use of it: a name on its own is a leaf, a call is the rule node around the name
+    // and the arguments. Either way the node's first token is the name, which is the use's place. Uses the check did not bind, and
+    // those bound to a symbol with no declaration here (an imported function), are left out.
+    for (i64 n = 1; n < nodes; n++) {
+        if (node_sym[n] == 0) { continue; }
+        i64 in 0..SYMS s = node_sym[n];
+        if (not shown_symbol(s)) { continue; }
+        i64 in 0..TOKENS tok = node_tok[n];
+        say("{\"what\":\"ref\",\"sym\":");
+        say_number(s);
+        put(',');
+        say_json_place(tok_at[tok], tok_end[tok]);
+        say("}\n");
+    }
+}
+
 // Before a function's first instruction: its declaration place and name. nfdbg.awk makes the fun record, its range the
 // instructions up to the matching endfun.
 void debug_fun_at(i64 in 0..SYMS s) {
