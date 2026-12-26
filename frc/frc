@@ -8,6 +8,7 @@
 #   frc asm FILE              prints FILE as nanoFahr assembly
 #   frc read FILE             checks only how FILE is written, for all of Fahr
 #   frc tree FILE             prints FILE's tree
+#   frc symbols FILE          prints FILE's declarations and references as JSON, one per line, for an editor's index
 #   frc hol FILE              prints FILE as the definition in HOL4 has it
 #   frc test FILE [--coverage]   runs FILE's tests (functions named test_, or its main) and says which pass
 #   frc test [FOLDER]         runs every *_test.fahr under the folder, or the project
@@ -33,7 +34,7 @@ while [ -L "$real" ]; do
 done
 here=$(dirname "$real")
 usage() { sed -n 's/^#   /usage: /p' "$real" >&2; exit 2; }
-case "$1" in build|prove|check|asm|read|tree|hol|fix|fmt|test|doc) ;; explain|version|--version|update|repl) ;; *) usage ;; esac
+case "$1" in build|prove|check|asm|read|tree|symbols|hol|fix|fmt|test|doc) ;; explain|version|--version|update|repl) ;; *) usage ;; esac
 if [ "$1" = repl ]; then
     [ $# -eq 1 ] || usage
     exec "$here/repl.sh" "$real" "$here"
@@ -170,7 +171,7 @@ fi
 # the full path of its .ifahr, so the same one imported twice, under any names, is caught. read, tree and hol do not
 # resolve names, so they need no preamble.
 preamble=
-if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = check ] || [ "$command" = asm ] || [ "$command" = build ] || [ "$command" = prove ]; }; then
+if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = check ] || [ "$command" = asm ] || [ "$command" = build ] || [ "$command" = prove ] || [ "$command" = symbols ]; }; then
     rs=$(printf '\036')
     : > "$dir0/pre"
     add_table() { # TAG MODULE IFILE
@@ -269,6 +270,12 @@ case $command in
         status=$?
         said | show
         exit $status ;;
+    symbols)
+        # The binary checks the program, then writes each declaration and reference as a JSON object. Only an error stops it; a
+        # clean file with warnings still has its symbols. Warnings go nowhere here: the index wants only the JSON lines.
+        errors y || { said | show >&2; exit 1; }
+        grep '^{' "$dir0/out" || true
+        exit 0 ;;
     asm|read|tree|hol)
         errors "$command" || { said | show; exit 1; }
         sed 's/^\(; .*:[0-9]*:[0-9]*\):[0-9]*:[0-9]*: warning: /\1: warning: /' "$dir0/out"

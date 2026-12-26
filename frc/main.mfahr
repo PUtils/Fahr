@@ -3,6 +3,7 @@
 //   read     says only whether the source can be read
 //   tree     prints its tree
 //   check    reads a program, and checks its names and types
+//   symbols  checks a program, then prints its declarations and references as JSON, for an editor's index
 //   hol      prints it as the definition in HOL4 has it
 //   prove    prints its functions with their contracts, for hol/fahrProveLib.sml
 //   asm      compiles it, and prints nanoFahr assembly
@@ -102,7 +103,7 @@ i64 main() {
             register_interface(root);
             if (errors == 0) { write_sigs(); }
         }
-        if ((command == 'c' or command == 'h' or command == 'a' or command == 'p') and not failed) {
+        if ((command == 'c' or command == 'h' or command == 'a' or command == 'p' or command == 'y') and not failed) {
             make_types();
             if (is_rule(root, R_PROGRAM)) {
                 root = with_methods(root);
@@ -121,6 +122,7 @@ i64 main() {
             if (command == 'h' and errors == 0) { hol_program(); }
             if (command == 'p' and errors == 0) { write_proofs(); }
             if (command == 'a' and errors == 0) { write_program(root); }
+            if (command == 'y' and errors == 0) { write_symbols(); }
         }
     }
     if (held) { write_held(); }
