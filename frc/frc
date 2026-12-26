@@ -13,6 +13,7 @@
 #   frc update [--dry-run] [--no-build] [--only REPO]   brings Fahr, nanoFahr and microFahr up to date where that is safe, and builds what changed
 #   frc version [--short]     the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, and HOL4 and CakeML; frc --version is --short
 #   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
+#   frc repl                  an interactive session: keeps items and bindings, runs statements, and shows an expression's value
 #
 # Each takes --json, which writes each error and warning as a JSON object on one line, for editors, --concise, which writes each on one line, --pedantic, which makes warnings errors, and --first, which keeps
 # only the first error that frc finds.
@@ -27,7 +28,11 @@ while [ -L "$real" ]; do
 done
 here=$(dirname "$real")
 usage() { sed -n 's/^#   /usage: /p' "$real" >&2; exit 2; }
-case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; explain|version|--version|update) ;; *) usage ;; esac
+case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; explain|version|--version|update|repl) ;; *) usage ;; esac
+if [ "$1" = repl ]; then
+    [ $# -eq 1 ] || usage
+    exec "$here/repl.sh" "$real" "$here"
+fi
 if [ "$1" = update ]; then
     shift
     exec "$here/update.sh" "$here/.." "$@"
