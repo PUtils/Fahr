@@ -15,6 +15,7 @@
 #   frc doc FILE [-o OUT]     a Markdown API reference from FILE's signatures and contracts
 #   frc doc [FOLDER]          a reference for every .fahr and .ifahr under the folder, or the project
 #   frc explain CODE          says what a message's code, as F0042, or a part of the message, is about
+#   frc sigdiff OLD.ifahr NEW.ifahr   says whether NEW's public interface is the same as OLD's, a compatible addition, or a breaking change
 #   frc update [--dry-run] [--no-build] [--only REPO]   brings Fahr, nanoFahr and microFahr up to date where that is safe, and builds what changed
 #   frc version [--short]     the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, and HOL4 and CakeML; frc --version is --short
 #   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
@@ -34,7 +35,7 @@ while [ -L "$real" ]; do
 done
 here=$(dirname "$real")
 usage() { sed -n 's/^#   /usage: /p' "$real" >&2; exit 2; }
-case "$1" in build|prove|check|asm|read|tree|symbols|hol|fix|fmt|test|doc) ;; explain|version|--version|update|repl) ;; *) usage ;; esac
+case "$1" in build|prove|check|asm|read|tree|symbols|hol|fix|fmt|test|doc) ;; explain|version|--version|update|repl|sigdiff) ;; *) usage ;; esac
 if [ "$1" = repl ]; then
     [ $# -eq 1 ] || usage
     exec "$here/repl.sh" "$real" "$here"
@@ -59,6 +60,32 @@ fi
 if [ "$1" = explain ]; then
     [ $# -eq 2 ] || usage
     LC_ALL=C awk -f "$here/explain.awk" -v want="$2" "$here/reports.txt" || { echo "frc explain: no message has the code or the words $2" >&2; exit 2; }
+    exit 0
+fi
+# frc sigdiff OLD.ifahr NEW.ifahr: whether NEW's public interface is the same as OLD's, a compatible addition (names added, none
+# removed or changed), or a breaking change (a public name gone or its signature changed). The two interfaces become signature
+# tables through `frc sigs` — one record a name, self-delimiting — and the records are matched by name. This is the version check
+# design.md promises from an .ifahr change; a library author and the resolver both use it. It prints one word and exits 0 unless an
+# interface will not read, when it reports that and exits 1.
+if [ "$1" = sigdiff ]; then
+    shift
+    [ $# -eq 2 ] || usage
+    exe=$here/../build/frc
+    [ -x "$exe" ] || { echo "frc: not built yet: run python3 tests/check_frc.py" >&2; exit 2; }
+    for f in "$1" "$2"; do [ -f "$f" ] || { echo "frc: no such file: $f" >&2; exit 2; }; done
+    one=$({ printf 'sigs\n%s\n' "$(basename "$1")"; cat "$1"; } | "$exe") || { printf '%s\n' "$one" >&2; exit 1; }
+    two=$({ printf 'sigs\n%s\n' "$(basename "$2")"; cat "$2"; } | "$exe") || { printf '%s\n' "$two" >&2; exit 1; }
+    printf '%s\n===\n%s\n' "$one" "$two" | LC_ALL=C awk '
+        /^$/ { next }
+        $0 == "===" { second = 1; next }
+        second == 0 { old[$2] = $0; next }
+        { new[$2] = $0; seen[$2] = 1 }
+        END {
+            breaking = 0; added = 0
+            for (k in old) { if (!(k in new)) breaking = 1; else if (old[k] != new[k]) breaking = 1 }
+            for (k in seen) { if (!(k in old)) added = 1 }
+            print breaking ? "breaking" : (added ? "compatible" : "same")
+        }'
     exit 0
 fi
 command=$1
