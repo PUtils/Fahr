@@ -244,9 +244,13 @@ void write_options(i64 in 0..NODES root) {
         }
         n = node_next[n];
     }
-    // The sandbox policy, for the launcher to give the runtime, after the report line. When there is no report, that line is left empty, so a
-    // reader that takes the report from the second line never takes an access line for it.
-    if (not failed and has_access_policy(root)) {
+    // The dependencies, their versions and their sources are checked before anything is written: a bad version, a name used
+    // twice, or a compatible list that names a library not in libs is an error.
+    if (not failed) { check_packages(root); }
+    // The sandbox policy and the package table, for the launcher, after the report line. When there is no report, that line is left
+    // empty, so a reader that takes the report from the second line never takes a policy or package line for it. Access lines come
+    // first, then the package lines; each kind is picked out by the word its lines begin with, so their order does not matter.
+    if (not failed and (has_access_policy(root) or has_package(root))) {
         if (not reported) { put('\n'); }
         n = root;
         if (is_rule(root, R_CONFIG)) { n = node_child[root]; }
@@ -257,6 +261,278 @@ void write_options(i64 in 0..NODES root) {
             if (word_is(first, "access")) { write_access_block(n); }
             n = node_next[n];
         }
+        write_packages(root);
+    }
+}
+
+// ---- Packages: the libs block, fetch and compatible (design.md#packages) ----
+//
+// After the options and the report line, the launcher is given the project's dependency table, one line a library, then fetch and
+// compatible. frc only reads and checks fahr.config; resolving a library, fetching it, and the lock file are the launcher's, as
+// finding and linking an .ifahr already are. Each line's fields are separated by tabs; they are shown here with spaces:
+//
+//   lib NAME SPEC RESOLVE SOURCE ARG   a dependency: SPEC is its version like 1.4.2, a range like ^1.2, latest, first or * when it
+//                                      names none; RESOLVE is lock, build or -; SOURCE is registry, git or folder; ARG is the git
+//                                      URL or folder path, or - for the registry
+//   fetch MODE ARG                     what becomes of a fetched library: delete, cache or vendor; ARG is vendor's name, else -
+//   compatible all                     one version of every library must fit all who need it (the default is an error that names them)
+//   compatible lib NAME NAME...        the same, but only for the libraries listed
+
+// Whether a word node, inside a compatible list, names a library rather than a keyword or a bracket of the list itself.
+bool is_lib_name(i64 in 0..NODES k) {
+    if (k == 0 or node_rule[k] != 0) { ret false; }
+    if (word_is(k, "compatible") or word_is(k, "lib") or word_is(k, "all")) { ret false; }
+    if (word_is(k, "{") or word_is(k, "}") or word_is(k, ";")) { ret false; }
+    ret true;
+}
+
+// The text between the quotes of a version is a number like 1.4.2 (exactly three parts), or, with a leading ^, a range of one to
+// three parts. Each part is one or more digits.
+bool good_version(i64 in 0..NODES text) {
+    i64 in 0..SRC1 at = tok_at[node_tok[text]];
+    i64 in 0..SRC1 end = tok_end[node_tok[text]];
+    if (at < SRC) { at = at + 1; }
+    if (end >= 1) { end = end - 1; }
+    bool range = false;
+    if (at < end and at < SRC and src[at] == '^') { range = true; at = at + 1; }
+    i64 in 0..5 groups = 0;          // parts seen so far, counting no higher than 4
+    bool here = false;               // a digit in the part now being read
+    bool ok = true;
+    for (i64 i = 0; i < SRC; i++) {
+        if (at >= end or at >= SRC) { break; }
+        u8 c = src[at];
+        if (c == '.') {
+            if (not here) { ok = false; }
+            here = false;
+            if (groups < 4) { groups = groups + 1; } else { ok = false; }
+        } else if (c >= '0' and c <= '9') {
+            here = true;
+        } else {
+            ok = false;
+        }
+        at = at + 1;
+    }
+    if (here) {
+        if (groups < 4) { groups = groups + 1; } else { ok = false; }
+    } else if (groups > 0) {
+        ok = false;
+    }
+    if (not ok) { ret false; }
+    if (range) { ret groups >= 1 and groups <= 3; }
+    ret groups == 3;
+}
+
+// Whether a library with the same name as target appears before it, anywhere in the libs blocks.
+bool lib_before(i64 in 0..NODES root, i64 in 0..NODES target) {
+    i64 in 0..NAMES want = tok_name[node_tok[node_child[target]]];
+    i64 in 0..NODES o = root;
+    if (is_rule(root, R_CONFIG)) { o = node_child[root]; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (o == 0) { break; }
+        if (word_is(node_child[o], "libs")) {
+            i64 in 0..NODES lib = node_child[o];
+            for (i64 j = 0; j < NODES; j++) {
+                if (lib == 0) { break; }
+                if (is_rule(lib, R_LIBRARY)) {
+                    if (lib == target) { ret false; }
+                    if (tok_name[node_tok[node_child[lib]]] == want) { ret true; }
+                }
+                lib = node_next[lib];
+            }
+        }
+        o = node_next[o];
+    }
+    ret false;
+}
+
+// Whether any library in libs has the name this node holds.
+bool declared_lib(i64 in 0..NODES root, i64 in 0..NODES who) {
+    i64 in 0..NAMES want = tok_name[node_tok[who]];
+    i64 in 0..NODES o = root;
+    if (is_rule(root, R_CONFIG)) { o = node_child[root]; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (o == 0) { break; }
+        if (word_is(node_child[o], "libs")) {
+            i64 in 0..NODES lib = node_child[o];
+            for (i64 j = 0; j < NODES; j++) {
+                if (lib == 0) { break; }
+                if (is_rule(lib, R_LIBRARY) and tok_name[node_tok[node_child[lib]]] == want) { ret true; }
+                lib = node_next[lib];
+            }
+        }
+        o = node_next[o];
+    }
+    ret false;
+}
+
+// A library's version, where it gives one, is well formed.
+void check_version(i64 in 0..NODES lib) {
+    i64 in 0..NODES k = node_child[lib];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (word_is(k, "version")) {
+            i64 in 0..NODES s = node_next[k];
+            if (s != 0 and sort_of(s) == K_STRING and not good_version(s)) {
+                complain(s, "a version is a number like 1.4.2, or a range with a leading ^ like ^1.2");
+            }
+            ret;
+        }
+        k = node_next[k];
+    }
+}
+
+void check_packages(i64 in 0..NODES root) {
+    i64 in 0..NODES o = root;
+    if (is_rule(root, R_CONFIG)) { o = node_child[root]; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (o == 0 or failed) { break; }
+        i64 in 0..NODES first = node_child[o];
+        if (word_is(first, "libs")) {
+            i64 in 0..NODES lib = node_child[o];
+            for (i64 j = 0; j < NODES; j++) {
+                if (lib == 0) { break; }
+                if (is_rule(lib, R_LIBRARY)) {
+                    check_version(lib);
+                    if (lib_before(root, lib)) { complain(node_child[lib], "this library is already listed above"); }
+                }
+                lib = node_next[lib];
+            }
+        } else if (word_is(first, "compatible")) {
+            i64 in 0..NODES k = node_child[o];
+            for (i64 j = 0; j < NODES; j++) {
+                if (k == 0) { break; }
+                if (is_lib_name(k) and not declared_lib(root, k)) { complain(k, "no library with this name is listed in libs"); }
+                k = node_next[k];
+            }
+        }
+        o = node_next[o];
+    }
+}
+
+bool has_package(i64 in 0..NODES root) {
+    i64 in 0..NODES o = root;
+    if (is_rule(root, R_CONFIG)) { o = node_child[root]; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (o == 0) { break; }
+        i64 in 0..NODES first = node_child[o];
+        if (word_is(first, "fetch") or word_is(first, "compatible")) { ret true; }
+        if (word_is(first, "libs")) {
+            i64 in 0..NODES lib = node_child[o];
+            for (i64 j = 0; j < NODES; j++) {
+                if (lib == 0) { break; }
+                if (is_rule(lib, R_LIBRARY)) { ret true; }
+                lib = node_next[lib];
+            }
+        }
+        o = node_next[o];
+    }
+    ret false;
+}
+
+// The raw text of a word node, as it stands in the source.
+void say_word(i64 in 0..NODES w) {
+    say_source(tok_at[node_tok[w]], tok_end[node_tok[w]]);
+}
+
+// lib<TAB>NAME<TAB>SPEC<TAB>RESOLVE<TAB>SOURCE<TAB>ARG.
+void write_library(i64 in 0..NODES lib) {
+    i64 in 0..NODES nameNode = node_child[lib];
+    i64 in 0..NODES verStr = 0;
+    i64 in 0..NODES spec = 0;
+    i64 in 0..NODES resolve = 0;
+    i64 in 0..NODES srcWord = 0;
+    i64 in 0..NODES srcStr = 0;
+    i64 in 0..NODES k = node_next[nameNode];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (word_is(k, "version")) { spec = k; verStr = node_next[k]; }
+        else if (word_is(k, "latest") or word_is(k, "first")) { spec = k; }
+        else if (word_is(k, "lock") or word_is(k, "build")) { resolve = k; }
+        else if (word_is(k, "git") or word_is(k, "folder")) { srcWord = k; srcStr = node_next[k]; }
+        k = node_next[k];
+    }
+    say("lib");
+    put(9);
+    say_name(tok_name[node_tok[nameNode]]);
+    put(9);
+    if (verStr != 0 and sort_of(verStr) == K_STRING) { say_quoted(verStr); }
+    else if (spec != 0) { say_word(spec); }
+    else { put('*'); }
+    put(9);
+    if (resolve != 0) { say_word(resolve); } else { put('-'); }
+    put(9);
+    if (srcWord != 0) {
+        say_word(srcWord);
+        put(9);
+        if (srcStr != 0 and sort_of(srcStr) == K_STRING) { say_quoted(srcStr); } else { put('-'); }
+    } else {
+        say("registry");
+        put(9);
+        put('-');
+    }
+    put('\n');
+}
+
+// fetch<TAB>MODE<TAB>ARG, where ARG is vendor's name or -.
+void write_fetch(i64 in 0..NODES o) {
+    i64 in 0..NODES mode = node_next[node_child[o]];
+    say("fetch");
+    put(9);
+    if (mode != 0) { say_word(mode); }
+    put(9);
+    i64 in 0..NODES s = node_next[mode];
+    if (s != 0 and sort_of(s) == K_STRING) { say_quoted(s); } else { put('-'); }
+    put('\n');
+}
+
+// compatible<TAB>all, or compatible<TAB>lib<TAB>NAME... for the libraries listed.
+void write_compatible(i64 in 0..NODES o) {
+    bool all = false;
+    i64 in 0..NODES k = node_child[o];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (word_is(k, "all")) { all = true; }
+        k = node_next[k];
+    }
+    say("compatible");
+    put(9);
+    if (all) {
+        say("all");
+        put('\n');
+        ret;
+    }
+    say("lib");
+    k = node_child[o];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (is_lib_name(k)) {
+            put(9);
+            say_name(tok_name[node_tok[k]]);
+        }
+        k = node_next[k];
+    }
+    put('\n');
+}
+
+void write_packages(i64 in 0..NODES root) {
+    i64 in 0..NODES o = root;
+    if (is_rule(root, R_CONFIG)) { o = node_child[root]; }
+    for (i64 i = 0; i < NODES; i++) {
+        if (o == 0) { break; }
+        i64 in 0..NODES first = node_child[o];
+        if (word_is(first, "libs")) {
+            i64 in 0..NODES lib = node_child[o];
+            for (i64 j = 0; j < NODES; j++) {
+                if (lib == 0) { break; }
+                if (is_rule(lib, R_LIBRARY)) { write_library(lib); }
+                lib = node_next[lib];
+            }
+        } else if (word_is(first, "fetch")) {
+            write_fetch(o);
+        } else if (word_is(first, "compatible")) {
+            write_compatible(o);
+        }
+        o = node_next[o];
     }
 }
 

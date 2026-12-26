@@ -12,7 +12,7 @@ OPTIONS = [
     ("memory ngc strict all; pedantic all;", "a.fahr", "gp"), ("memory gc lazy all;", "a.fahr", "n"), ("underentry print 70;", "a.fahr", "u70"), ("underentry print 256;", "a.fahr", "an exit code is from 0 to 255"),
     ('entry("tools/my, app.fahr", start);', "tools/my, app.fahr", "m(start)"), ('entry("a\\"b.fahr", start);', 'a"b.fahr', "m(start)"), ('entry("b.fahr", start);', "a.fahr", ""),
     ("order (recursive unbound gc) (gc recursive unbound) all; // two", "a.fahr", "o(rug)o(gru)"), ("express end all;", "a.fahr", "E"), ("default array[-1] all;", "a.fahr", "A"),
-    ("express each; proof manual; seed 42 all; endian little all; hot all; fetch cache;", "a.fahr", "s42"),
+    ("express each; proof manual; seed 42 all; endian little all; hot all; fetch cache;", "a.fahr", "s42\n\nfetch\tcache\t-"),
     ("seed random all;", "a.fahr", ""), ("seed 42 all;", "a.fahr", "s42"), ("seed 0 all;", "a.fahr", "s0"),
     ("seed 42 all; seed 7 all;", "a.fahr", "already stated"),
     ("report long;", "a.fahr", "\nlong"), ('report short "logs" "frc.log";', "a.fahr", "\nshort\tlogs\tfrc.log"), ('recursion enable all all; report long "a\\"b" "c";', "a.fahr", "r1\nlong\ta\"b\tc"),
@@ -27,6 +27,25 @@ OPTIONS = [
     ('pedantic all; access { files "./x" read write; }', "a.fahr", "p\n\naccess\tfiles\trw\t./x"),
     ("fileerror both;", "a.fahr", "\n\naccess\terror\tboth"),
     ("access { }", "a.fahr", ""),
+    # Packages. After the compiler codes and the report line, the launcher is given the dependency table: a lib line each, with
+    # version (or latest/first, or * when none is named), lock/build or -, the source (registry/git/folder) and its argument or -,
+    # then fetch and compatible. An empty libs block, like an empty access block, says nothing.
+    ('libs { geometry version "1.4.2" git "https://example.com/g"; nightly latest build; mine folder "../mine"; bare; }', "a.fahr",
+     "\n\nlib\tgeometry\t1.4.2\t-\tgit\thttps://example.com/g\nlib\tnightly\tlatest\tbuild\tregistry\t-\nlib\tmine\t*\t-\tfolder\t../mine\nlib\tbare\t*\t-\tregistry\t-"),
+    ('libs { http version "^1.2"; }', "a.fahr", "\n\nlib\thttp\t^1.2\t-\tregistry\t-"),
+    ("libs { }", "a.fahr", ""),
+    ('fetch vendor "lib";', "a.fahr", "\n\nfetch\tvendor\tlib"),
+    ("compatible lib all;", "a.fahr", "\n\ncompatible\tall"),
+    ('libs { http version "1.0.0"; geometry version "2.0.0"; } compatible lib { http; geometry; }', "a.fahr",
+     "\n\nlib\thttp\t1.0.0\t-\tregistry\t-\nlib\tgeometry\t2.0.0\t-\tregistry\t-\ncompatible\tlib\thttp\tgeometry"),
+    ('report short "logs" "frc.log"; libs { http version "1.0.0"; }', "a.fahr", "\nshort\tlogs\tfrc.log\nlib\thttp\t1.0.0\t-\tregistry\t-"),
+    ('access { files "./d" read; } libs { http version "1.0.0"; }', "a.fahr", "\n\naccess\tfiles\tr\t./d\nlib\thttp\t1.0.0\t-\tregistry\t-"),
+    # A malformed manifest is an error, located: a version that is not a number or a ^range, a name used twice, or a compatible
+    # list that names a library that is not in libs.
+    ('libs { x version "1.2"; }', "a.fahr", "a version is a number like 1.4.2"),
+    ('libs { x version "bad"; }', "a.fahr", "a version is a number"),
+    ('libs { http version "1.0.0"; http version "2.0.0"; }', "a.fahr", "this library is already listed above"),
+    ('libs { http version "1.0.0"; } compatible lib { geometry; }', "a.fahr", "no library with this name is listed in libs"),
 ]
 
 FACT = "{} ngc panic i64 fact(i64 in 0..21 n) {} {{ ret if (n == 0) 1 else n * fact(n - 1); }}"
