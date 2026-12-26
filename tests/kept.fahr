@@ -137,6 +137,23 @@ ngc panic i64 crowd(i64 in 0..100 a, i64 in 0..100 b, clamp i64 top) {
     ret m;
 }
 
+// A local keeps its initialiser across a host call whose string-literal argument is passed in the
+// same registers, then is read after it, straight on and in a loop. The initialising store must
+// not be dropped when the local is kept in a register the call's argument reuses.
+ngc void across_print(panic i64 col, panic i64 row) {
+    panic i64 x = col + 6;
+    panic i64 y = row + 12;
+    print("col/row:\n");
+    put(x);
+    put(y);
+    for (panic i64 k = 0; k < 3; k++) {
+        panic i64 z = x + k;
+        print("");
+        put(z);
+        put(x + y + k);
+    }
+}
+
 ngc panic i64 main() {
     for (panic i64 y = 0; y < 8; y++) {
         for (panic i64 x = 0; x < 8; x++) { grid[y][x] = y * 10 + x; }
@@ -159,5 +176,7 @@ ngc panic i64 main() {
     sums(4611686018427387904, 4611686018427387904, 4611686018427387904, 4611686018427387904, 64);
     put(crowd(3, 99, 9223372036854770000));
     put(crowd(50, 1, 12));
+    across_print(3, 4);
+    across_print(20, 1);
     ret 0;
 }
