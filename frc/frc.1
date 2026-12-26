@@ -34,6 +34,10 @@
 .Op Fl \-all
 .Op Ar report-flag ...
 .Nm
+.Cm fmt
+.Ar file
+.Op Fl \-write
+.Nm
 .Cm explain
 .Ar code
 .Nm
@@ -231,6 +235,20 @@ Show a change that would fix
 first error, or, where there is a choice, the choices.
 See
 .Sx OPTIONS .
+.It Cm fmt Ar file Oo Fl \-write Oc
+Write
+.Ar file
+the one canonical way, changing only the space between tokens, never the tokens
+themselves, so the program means what it did.
+Without
+.Fl \-write ,
+show the change and end with 1 when
+.Ar file
+is not formatted and 0 when it is, so
+.Cm fmt
+is a check for a script or CI.
+See
+.Sx OPTIONS .
 .It Cm repl
 Start an interactive session.
 A top-level item (a struct, enum, global, host or function, or an import) is
@@ -352,6 +370,14 @@ Choose change
 counting from 1, where a message offers several.
 .It Fl \-all
 Make each fix in turn.
+.El
+.Ss fmt
+.Bl -tag -width "--write"
+.It Fl \-write
+Write the canonical form in place.
+With no flag,
+.Cm fmt
+shows the change and ends with 1 when the file is not formatted.
 .El
 .Sh fahr.config
 .Nm
@@ -648,6 +674,12 @@ Show the first fix for a file and make it:
 .Bd -literal -offset indent
 frc/frc fix a.fahr
 frc/frc fix a.fahr --write
+.Ed
+.Pp
+Write a file the one canonical way, or check that it already is:
+.Bd -literal -offset indent
+frc/frc fmt a.fahr --write
+frc/frc fmt a.fahr
 .Ed
 .Pp
 Ask what a message code means:

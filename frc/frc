@@ -13,6 +13,7 @@
 #   frc update [--dry-run] [--no-build] [--only REPO]   brings Fahr, nanoFahr and microFahr up to date where that is safe, and builds what changed
 #   frc version [--short]     the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, and HOL4 and CakeML; frc --version is --short
 #   frc fix FILE [--write] [--pick N] [--all]   shows a change for FILE's first error, or the choices, and makes it if asked to
+#   frc fmt FILE [--write]    writes FILE the one canonical way, changing only the space between tokens; without --write it shows the change and ends with 1 if FILE is not formatted
 #   frc repl                  an interactive session: keeps items and bindings, runs statements, and shows an expression's value
 #
 # Each takes --json, which writes each error and warning as a JSON object on one line, for editors, --concise, which writes each on one line, --pedantic, which makes warnings errors, and --first, which keeps
@@ -28,7 +29,7 @@ while [ -L "$real" ]; do
 done
 here=$(dirname "$real")
 usage() { sed -n 's/^#   /usage: /p' "$real" >&2; exit 2; }
-case "$1" in build|prove|check|asm|read|tree|hol|fix) ;; explain|version|--version|update|repl) ;; *) usage ;; esac
+case "$1" in build|prove|check|asm|read|tree|hol|fix|fmt) ;; explain|version|--version|update|repl) ;; *) usage ;; esac
 if [ "$1" = repl ]; then
     [ $# -eq 1 ] || usage
     exec "$here/repl.sh" "$real" "$here"
@@ -57,7 +58,7 @@ while [ $# -gt 0 ]; do
         --first) first=1 ;;
         --pedantic) pedantic=p ;;
         -g) [ "$command" = build ] || usage; debug=1 ;;
-        --write) [ "$command" = fix ] || usage; write=1 ;;
+        --write) [ "$command" = fix ] || [ "$command" = fmt ] || usage; write=1 ;;
         --all) [ "$command" = fix ] || usage; all=1 ;;
         --pick) [ "$command" = fix ] && [ $# -ge 2 ] || usage; case $2 in *[!0-9]*|''|0) echo "frc: --pick takes the number of a choice, from 1" >&2; exit 2 ;; esac; pick=$2; shift ;;
         -o) [ "$command" = build ] && [ $# -ge 2 ] || usage; out=$2; shift ;;
@@ -81,6 +82,7 @@ fi
 [ -n "$out" ] || out=$(basename "$file" .fahr)
 [ -f "$file" ] || { echo "frc: no such file: $file" >&2; exit 2; }
 [ "$command" = fix ] && exec "$here/fix.sh" "$0" "$file" "$write" "$pedantic" "$concise" "$pick" "$all"
+[ "$command" = fmt ] && exec "$here/fmt.sh" "$0" "$file" "$write"
 exe=$here/../build/frc
 [ -x "$exe" ] || { echo "frc: not built yet: run python3 tests/check_frc.py" >&2; exit 2; }
 # fahr.config is in the file's folder, or in the nearest one above it that has one.

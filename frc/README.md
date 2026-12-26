@@ -19,6 +19,7 @@ frc/frc explain F0042               # what an error's code is about
 frc/frc version                     # the versions of frc, nanoFahr and microFahr, nanoFahr's backends and modules, HOL4 and CakeML
 frc/frc update                      # Fahr, nanoFahr and microFahr up to date where that is safe, and what that changed built again
 frc/frc fix a.fahr                  # shows a change for the first error, or the choices. --write makes it, --pick N takes a choice, --all makes each fix in turn
+frc/frc fmt a.fahr                  # writes a.fahr the one canonical way; --write makes the change, and without it frc fmt ends with 1 when a.fahr is not formatted
 frc/frc repl                        # an interactive session: keeps items and bindings, runs statements, shows an expression's value
 ```
 
@@ -144,6 +145,14 @@ What you can do:
   does not do that is listed as such. The change is shown, and written with `--write`, or after a yes. The file is put back after each try, and if the run is stopped;
   it is not written if it changed while frc fix ran, or if it cannot be written. Lines that end in a carriage return keep it, and a file with no newline at its end
   gets none. `--all` makes each fix in turn, and stops at an error that needs a choice or a hand.
+- **`frc fmt FILE`** writes a file the one canonical way. It changes only the space between tokens, never the tokens themselves, so the program means what it did; to
+  be sure of that it tokenises its own output and checks that the tokens are the very same ones, and writes nothing if they are not. It indents by the brackets that
+  are open (four spaces a level, one more for a line that carries on the one before it), puts one space on each side of a binary operator and after `,` and `;`, none
+  just inside `(` `)` and `[` `]`, none before a call's `(` or an index's `[`, none between a unary operator and what it acts on, and none around `.` `..` `#` `##`; it
+  collapses a run of blank lines to one, and ends the file with a single newline. The spacing around `<` `>` and `>>` is left as it was, since whether they open a
+  type's arguments or compare cannot be told without the types. A block comment, a `lang` or `parse` block, and the lines between `// fmt: off` and `// fmt: on` pass
+  through untouched. Without `--write`, `frc fmt` shows the change and ends with 1 when the file is not formatted and 0 when it is, so it is a check for a script or CI;
+  `--write` makes the change in place.
 
 | File | What it does |
 |---|---|
@@ -151,6 +160,8 @@ What you can do:
 | [`report.awk`](report.awk) | Writes frc's one-line messages in the long form, with the line from the file and the table's entry |
 | [`fix.sh`](fix.sh) | `frc fix`: tries each change, checks the file again, shows it and writes it |
 | [`fixes.awk`](fixes.awk), [`fix.awk`](fix.awk) | The changes, and what runs one on a file. A new change is a function in `fixes.awk`, named in `reports.txt` after `fix` or `choose` |
+| [`fmt.sh`](fmt.sh) | `frc fmt`: formats a file, shows the change or writes it, and ends with 0 or 1 to say whether it was formatted |
+| [`fmt.awk`](fmt.awk) | The formatter: the source into tokens and back with canonical spacing and indentation, checking its own output holds the same tokens |
 | [`explain.awk`](explain.awk) | `frc explain`: an entry of `reports.txt`, by its code or the words of its message |
 | [`project.sh`](project.sh) | `frc check` on a whole project |
 | [`token.awk`](token.awk) | Tokens, how far apart two words are, and Fahr's words, which it reads from the grammar |

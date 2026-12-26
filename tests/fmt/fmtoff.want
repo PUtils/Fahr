@@ -1,0 +1,9 @@
+ngc panic i64 main() {
+    panic i64 a = 1;
+    panic i64 b = 2;
+    // fmt: off
+    panic i64 grid = a     + b
+                   + b     + a;
+    // fmt: on
+    ret grid;
+}

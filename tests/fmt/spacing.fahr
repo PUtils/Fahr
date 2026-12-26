@@ -1,0 +1,12 @@
+// spacing, indentation, braces and blank lines
+ngc panic i64 add( i64 in 0..100 a , i64 in 0..100 b )  {
+        panic i64 s=a+b ;
+
+
+
+    ret s ;
+}
+ngc panic i64 main(){
+panic i64 r = add( 2 , 3 ) else {ret -1;} ;
+ret r ;
+}
