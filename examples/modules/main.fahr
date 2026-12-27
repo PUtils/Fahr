@@ -1,5 +1,15 @@
 // A program that uses the geometry library through its interface, naming area and
-// Shape in the import so it can call the one and write the other.
+// Shape in the import so it can call the one and write the other. frc build compiles
+// the library with it.
 import geometry { area, Shape };
 
 ngc panic i64 use(read Shape s) { ret area(s); }
+
+ngc panic i64 main() {
+    Shape s = 0;
+    s.w = 6;
+    s.h = 7;
+    panic i64 a = use(s);
+    if (a is Undefined) { ret 1; }
+    ret a;
+}

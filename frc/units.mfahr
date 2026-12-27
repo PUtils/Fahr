@@ -1,0 +1,397 @@
+// Whole-program builds: the modules a program imports, compiled with it.
+//
+// For asm and build, the launcher puts the source of every module the program imports, and of every module those
+// import, after the program's own, each behind a line "\x1e code MODULE". take_preamble leaves them in src after the
+// program, and find_units notes where each starts and blanks its line, so the program's own places are as they were.
+// Once the tokens are read, join_units makes one program of them all, before anything is parsed:
+//   - a module's own top-level names, its structs, enums, traits, functions, hosts and globals, become MODULE.name,
+//     wherever the module uses them, so two modules, or a module and the program, can each have a name of their own;
+//   - each unit's imports say what its other names are: a name in a brace list becomes MODULE.name, and a name
+//     written through the module or its as name, MODULE.x or alias.x, becomes the one token MODULE.x;
+//   - the import statements go, as everything they said is now in the names.
+// What is left is one program, checked and compiled as any other, so its code is written once, as frc/README says.
+// A name after a dot is a field's, a method's or a case's and is left alone, as are the names of a struct's fields
+// and of an enum's cases and their fields, which are the type's own.
+
+// Finds each module's line after the program, notes it, and blanks it.
+void find_units() {
+    units = 0;
+    bool at_start = true;
+    for (i64 i = 0; i < SRC; i++) {
+        if (i >= len) { break; }
+        if (at_start and i + 6 < len and byte(i) == 30 and byte(i + 1) == ' ' and byte(i + 2) == 'c' and byte(i + 3) == 'o'
+                and byte(i + 4) == 'd' and byte(i + 5) == 'e' and byte(i + 6) == ' ') {
+            if (units >= 255) {
+                too_big("too many modules imported");
+                ret;
+            }
+            i64 in 0..256 u = units + 1;
+            if (i in 0..SRC1) { unit_from[u] = i; }
+            i64 in 0..SRC1 hdr_at = 0;
+            i64 q = i + 7;
+            if (q in 0..SRC1) { hdr_at = q; }
+            unit_name_at[u] = hdr_at;
+            i64 in 0..SRC1 hdr_len = 0;
+            for (i64 j = 0; j < SRC; j++) {
+                i64 p = hdr_at + j;
+                if (p >= len or p >= SRC) { break; }
+                if (src[p] == '\n' or src[p] == ' ') { break; }
+                i64 w = j + 1;
+                if (w in 0..SRC1) { hdr_len = w; }
+            }
+            unit_name_len[u] = hdr_len;
+            unit_module[u] = name_of(src, hdr_at, hdr_len);
+            // the line itself is blanked, so the module's own source starts after it
+            for (i64 j = 0; j < SRC; j++) {
+                i64 p = i + j;
+                if (p >= len or p >= SRC) { break; }
+                if (src[p] == '\n') { break; }
+                src[p] = ' ';
+            }
+            units = u;
+        }
+        at_start = src[i] == '\n';
+    }
+}
+
+// Notes that name, in the unit being joined, is to become to; how 0 says the name itself, 1 that alias.x is to's x,
+// 2 that the module's own dotted name, written out, is.
+void add_map(i64 in 0..NAMES from, i64 in 0..NAMES to, u8 how) {
+    if (from == 0) { ret; }
+    if (maps >= 8192) {
+        too_big("too many names brought in by imports");
+        ret;
+    }
+    map_from[maps] = from;
+    rename_to[from] = to;
+    rename_how[from] = how;
+    maps = maps + 1;
+}
+
+// The next token from t that is still there, or 0 past the unit's end
+i64 in 0..TOKENS next_tok(i64 in 0..TOKENS t, i64 in 0..TOKENS stop) {
+    for (i64 k = 1; k < TOKENS; k++) {
+        i64 j = t + k;
+        if (j >= stop or not (j in 0..TOKENS)) { ret 0; }
+        if (not tok_gone[j]) { ret j; }
+    }
+    ret 0;
+}
+
+// The import that starts at token t, in a unit whose tokens end before stop: what it brings in, and its tokens gone.
+void take_import(i64 in 0..TOKENS t, i64 in 0..TOKENS stop) {
+    // the module's dotted name
+    qual_len = 0;
+    i64 in 0..TOKENS j = next_tok(t, stop);
+    i64 in 0..TOKENS first = j;
+    i64 in 0..65 segments = 0;
+    for (i64 k = 0; k < 64; k++) {
+        if (j == 0) { break; }
+        if (tok_kind[j] != K_NAME and tok_kind[j] != K_TYPENAME) { break; }
+        if (segments > 0 and qual_len < 1024) {
+            qual_buf[qual_len] = '.';
+            qual_len = qual_len + 1;
+        }
+        qual_add_name(tok_name[j]);
+        if (segments < 64) { segments = segments + 1; }
+        j = next_tok(j, stop);
+        if (j == 0 or tok_kind[j] != K_DOT) { break; }
+        j = next_tok(j, stop);
+    }
+    i64 in 0..NAMES module = name_of(qual_buf, 0, qual_len);
+    if (first == 0) { ret; }
+    if (j != 0 and tok_kind[j] == K_AS) {
+        i64 in 0..TOKENS a = next_tok(j, stop);
+        if (a != 0) { add_map(tok_name[a], module, 1); }
+    } else if (j != 0 and tok_kind[j] == K_LBRACE) {
+        i64 in 0..TOKENS b = next_tok(j, stop);
+        for (i64 k = 0; k < TOKENS; k++) {
+            if (b == 0 or tok_kind[b] == K_RBRACE) { break; }
+            if (tok_kind[b] == K_NAME or tok_kind[b] == K_TYPENAME) {
+                add_map(tok_name[b], qualify(module, tok_name[b]), 0);
+            }
+            b = next_tok(b, stop);
+        }
+    } else {
+        // written out in full: the first part of the module's name starts it
+        add_map(tok_name[first], module, 2);
+        if (segments in 0..65) { unit_segments[tok_name[first]] = segments; }
+    }
+    // the statement goes, to its semicolon
+    for (i64 k = 0; k < TOKENS; k++) {
+        i64 p = t + k;
+        if (p >= stop or not (p in 0..TOKENS)) { break; }
+        bool end = tok_kind[p] == K_SEMI;
+        tok_gone[p] = true;
+        if (end) { break; }
+    }
+}
+
+// The top-level names of the module unit u, whose tokens are from..stop, each to become MODULE.name
+void take_own_names(i64 in 0..256 u, i64 in 0..TOKENS from, i64 in 0..TOKENS stop) {
+    i64 in 0..NAMES module = unit_module[u];
+    i64 in 0..TOKENS depth = 0;
+    i64 in 0..TOKENS parens = 0;
+    bool named = false;                 // the item being read has its name
+    bool in_global = false;             // the braces open at depth 1 are a global block's
+    i64 in 0..KINDS last = 0;           // the kind of the token before, at depth 0
+    for (i64 k = 0; k < TOKENS; k++) {
+        i64 t = from + k;
+        if (t >= stop or not (t in 0..TOKENS)) { break; }
+        if (not tok_gone[t]) {
+            i64 in 0..KINDS kind = tok_kind[t];
+            i64 in 0..KINDS after = 0;
+            i64 in 0..TOKENS n = next_tok(t, stop);
+            if (n != 0) { after = tok_kind[n]; }
+            if (depth == 0 and parens == 0 and (kind == K_NAME or kind == K_TYPENAME)) {
+                bool decl = false;
+                if (last == K_STRUCT or last == K_ENUM or last == K_TRAIT or last == K_PROTOCOL) { decl = true; }
+                if (not named and after == K_LPAREN) { decl = true; }
+                if (not named and after == K_LESS and (last == K_NAME or last == K_TYPENAME or last == K_INTTYPE or last == K_MORE
+                        or last == K_RBRACKET or last == K_BOOL or last == K_STR)) { decl = true; }
+                if (decl) {
+                    add_map(tok_name[t], qualify(module, tok_name[t]), 0);
+                    named = true;
+                }
+            }
+            if (depth == 1 and in_global and parens == 0 and kind == K_NAME and (after == K_EQUALS or after == K_SEMI)) {
+                add_map(tok_name[t], qualify(module, tok_name[t]), 0);
+            }
+            if (kind == K_LPAREN and parens < TOKENS - 1) { parens = parens + 1; }
+            if (kind == K_RPAREN and parens > 0) { parens = parens - 1; }
+            if (kind == K_LBRACE) {
+                if (depth == 0) { in_global = last == K_GLOBAL; }
+                if (depth < TOKENS - 1) { depth = depth + 1; }
+            }
+            if (kind == K_RBRACE and depth > 0) {
+                depth = depth - 1;
+                if (depth == 0) {
+                    named = false;
+                    in_global = false;
+                }
+            }
+            if (depth == 0 and kind == K_SEMI) { named = false; }
+            if (depth == 0) { last = kind; }
+        }
+    }
+}
+
+// The names of the unit whose tokens are from..stop, as its maps say
+void rename_unit(i64 in 0..TOKENS from, i64 in 0..TOKENS stop) {
+    i64 in 0..TOKENS depth = 0;
+    i64 in 0..TOKENS body = 0;          // the depth of the struct's or enum's braces being read, or 0
+    bool body_enum = false;
+    bool pending = false;               // struct or enum was read, and its braces are next
+    bool pending_enum = false;
+    i64 in 0..TOKENS parens = 0;        // inside an enum's braces, the parentheses open
+    i64 in 0..TOKENS angles = 0;        // and the type arguments
+    i64 in 0..KINDS before = 0;
+    for (i64 k = 0; k < TOKENS; k++) {
+        i64 t = from + k;
+        if (t >= stop or not (t in 0..TOKENS)) { break; }
+        if (not tok_gone[t]) {
+            i64 in 0..KINDS kind = tok_kind[t];
+            i64 in 0..TOKENS n = next_tok(t, stop);
+            i64 in 0..KINDS after = 0;
+            if (n != 0) { after = tok_kind[n]; }
+            if ((kind == K_NAME or kind == K_TYPENAME) and before != K_DOT) {
+                i64 in 0..NAMES name = tok_name[t];
+                u8 how = rename_how[name];
+                i64 in 0..NAMES to = rename_to[name];
+                if (to != 0 and how == 1 and after == K_DOT) {
+                    // alias.x: one token, the module's x
+                    i64 in 0..TOKENS x = next_tok(n, stop);
+                    if (x != 0 and (tok_kind[x] == K_NAME or tok_kind[x] == K_TYPENAME)) {
+                        tok_name[t] = qualify(to, tok_name[x]);
+                        tok_end[t] = tok_end[x];
+                        tok_gone[n] = true;
+                        tok_gone[x] = true;
+                    }
+                } else if (to != 0 and how == 2 and after == K_DOT) {
+                    // the module's name written out, then .x
+                    i64 in 0..65 segments = unit_segments[name];
+                    qual_len = 0;
+                    i64 in 0..TOKENS j = t;
+                    i64 in 0..TOKENS last = t;
+                    bool ok = true;
+                    for (i64 s = 0; s < 64; s++) {
+                        if (s >= segments) { break; }
+                        if (j == 0 or (tok_kind[j] != K_NAME and tok_kind[j] != K_TYPENAME)) {
+                            ok = false;
+                            break;
+                        }
+                        if (s > 0 and qual_len < 1024) {
+                            qual_buf[qual_len] = '.';
+                            qual_len = qual_len + 1;
+                        }
+                        qual_add_name(tok_name[j]);
+                        last = j;
+                        i64 in 0..TOKENS dot = next_tok(j, stop);
+                        if (dot == 0 or tok_kind[dot] != K_DOT) {
+                            ok = false;
+                            break;
+                        }
+                        j = next_tok(dot, stop);
+                    }
+                    if (ok and j != 0 and (tok_kind[j] == K_NAME or tok_kind[j] == K_TYPENAME) and name_of(qual_buf, 0, qual_len) == to) {
+                        tok_name[t] = qualify(to, tok_name[j]);
+                        tok_end[t] = tok_end[j];
+                        for (i64 g = 1; g < TOKENS; g++) {
+                            i64 p = t + g;
+                            if (p > j or not (p in 0..TOKENS)) { break; }
+                            tok_gone[p] = true;
+                        }
+                    }
+                } else if (to != 0 and how == 0) {
+                    bool own = false;       // a field's or a case's name, which is the type's own
+                    if (body != 0 and depth == body and not body_enum and after == K_SEMI) { own = true; }
+                    if (body != 0 and depth == body and body_enum and parens == 0) { own = true; }
+                    if (body != 0 and depth == body and body_enum and parens > 0 and angles == 0 and (after == K_COMMA or after == K_RPAREN)) { own = true; }
+                    if (not own) { tok_name[t] = to; }
+                }
+            }
+            if (kind == K_STRUCT or kind == K_ENUM) {
+                pending = true;
+                pending_enum = kind == K_ENUM;
+            }
+            if (kind == K_LBRACE) {
+                if (depth < TOKENS - 1) { depth = depth + 1; }
+                if (pending) {
+                    body = depth;
+                    body_enum = pending_enum;
+                    pending = false;
+                    parens = 0;
+                    angles = 0;
+                }
+            }
+            if (kind == K_RBRACE and depth > 0) {
+                if (depth == body) { body = 0; }
+                depth = depth - 1;
+            }
+            if (body != 0) {
+                if (kind == K_LPAREN and parens < TOKENS - 1) { parens = parens + 1; }
+                if (kind == K_RPAREN and parens > 0) { parens = parens - 1; }
+                if (kind == K_LESS and angles < TOKENS - 1) { angles = angles + 1; }
+                if (kind == K_MORE and angles > 0) { angles = angles - 1; }
+            }
+            if (not tok_gone[t]) { before = kind; }
+        }
+    }
+}
+
+void swap_tokens(i64 in 0..TOKENS a, i64 in 0..TOKENS b) {
+    i64 in 0..KINDS kind = tok_kind[a];
+    tok_kind[a] = tok_kind[b];
+    tok_kind[b] = kind;
+    i64 in 0..KINDS word = tok_word[a];
+    tok_word[a] = tok_word[b];
+    tok_word[b] = word;
+    i64 in 0..NAMES nm = tok_name[a];
+    tok_name[a] = tok_name[b];
+    tok_name[b] = nm;
+    i64 in 0..SRC1 at = tok_at[a];
+    tok_at[a] = tok_at[b];
+    tok_at[b] = at;
+    i64 in 0..SRC1 end = tok_end[a];
+    tok_end[a] = tok_end[b];
+    tok_end[b] = end;
+    i64 in 0..SRC1 use = tok_use[a];
+    tok_use[a] = tok_use[b];
+    tok_use[b] = use;
+    bool joined = tok_joined[a];
+    tok_joined[a] = tok_joined[b];
+    tok_joined[b] = joined;
+    bool place = tok_place[a];
+    tok_place[a] = tok_place[b];
+    tok_place[b] = place;
+}
+
+// The tokens from..stop, in the opposite order
+void turn_tokens(i64 in 0..TOKENS from, i64 in 0..TOKENS stop) {
+    i64 in 0..TOKENS lo = from;
+    i64 in 0..TOKENS hi = 0;
+    if (stop > 0) { hi = stop - 1; }
+    for (i64 k = 0; k < TOKENS; k++) {
+        if (lo >= hi or hi < 1 or lo >= TOKENS - 1) { break; }
+        swap_tokens(lo, hi);
+        lo = lo + 1;
+        hi = hi - 1;
+    }
+}
+
+// One program of the program and the modules after it, as the head of this file says
+void join_units() {
+    // where each unit's tokens start: the program's at 1, and each module's at the first token past its line
+    unit_tok[0] = 1;
+    i64 in 0..257 at = 1;
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t >= tokens) { break; }
+        for (i64 k = 0; k < 256; k++) {
+            if (at > units or at >= 256) { break; }
+            if (tok_use[t] < unit_from[at]) { break; }
+            unit_tok[at] = t;
+            at = at + 1;
+        }
+    }
+    for (i64 k = 0; k < 256; k++) {
+        if (at > units or at >= 256) { break; }
+        unit_tok[at] = tokens;
+        at = at + 1;
+    }
+    for (i64 u = 0; u < 256; u++) {
+        if (u > units or failed) { break; }
+        i64 in 0..TOKENS from = unit_tok[u];
+        i64 in 0..TOKENS stop = tokens;
+        if (u < units and u + 1 < 257) { stop = unit_tok[u + 1]; }
+        maps = 0;
+        // the imports, at the top of the unit
+        i64 in 0..TOKENS depth = 0;
+        for (i64 k = 0; k < TOKENS; k++) {
+            i64 t = from + k;
+            if (t >= stop or not (t in 0..TOKENS)) { break; }
+            if (tok_kind[t] == K_LBRACE and depth < TOKENS - 1) { depth = depth + 1; }
+            if (tok_kind[t] == K_RBRACE and depth > 0) { depth = depth - 1; }
+            if (depth == 0 and tok_kind[t] == K_IMPORT and not tok_gone[t]) { take_import(t, stop); }
+        }
+        if (u > 0) { take_own_names(u, from, stop); }
+        rename_unit(from, stop);
+        for (i64 m = 0; m < 8192; m++) {
+            if (m >= maps) { break; }
+            rename_to[map_from[m]] = 0;
+            rename_how[map_from[m]] = 0;
+            unit_segments[map_from[m]] = 0;
+        }
+    }
+    // the tokens that went, taken out
+    i64 in 0..TOKENS stays = 1;
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t >= tokens) { break; }
+        if (not tok_gone[t]) {
+            tok_kind[stays] = tok_kind[t];
+            tok_word[stays] = tok_word[t];
+            tok_name[stays] = tok_name[t];
+            tok_at[stays] = tok_at[t];
+            tok_end[stays] = tok_end[t];
+            tok_use[stays] = tok_use[t];
+            tok_joined[stays] = tok_joined[t];
+            tok_place[stays] = tok_place[t];
+            if (stays < TOKENS - 1) { stays = stays + 1; }
+        }
+    }
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t >= tokens) { break; }
+        tok_gone[t] = false;
+    }
+    // the program's own tokens go last, since a name is known only after it is declared: the modules come first, in the
+    // order the launcher gave them, each after those it imports. Their places in the source stay as they were.
+    i64 in 0..TOKENS own = 1;
+    for (i64 t = 1; t < TOKENS; t++) {
+        if (t >= stays) { break; }
+        if (units > 0 and tok_use[t] >= unit_from[1]) { break; }
+        own = t + 1;
+    }
+    tokens = stays;
+    turn_tokens(1, own);
+    turn_tokens(own, stays);
+    turn_tokens(1, stays);
+}

@@ -74,8 +74,10 @@ i64 main() {
     asked = command;
     believe = command == 'p';
     take_preamble();
+    if (not failed) { find_units(); }
     if (not failed and command != 'o') { read_options(); }
     if (not failed) { read_tokens(); }
+    if (not failed and units > 0) { join_units(); }
     if (not failed) {
         if (c_bits) { swap_bits(); }
         mark_types();

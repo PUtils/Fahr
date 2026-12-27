@@ -772,6 +772,35 @@ else:
         run_c("shapes", d, "shapes", SHAPES_C, SHAPES_WANT)
 shutil.rmtree(d)
 
+# two modules: the bound module imports a struct and a function from another, which is built with it
+d = project({"geometry.ifahr": "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n",
+             "geometry.fahr": "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 helper(panic i64 x) { ret x; }\n"
+                              "ngc panic i64 area(read Shape s) { ret helper(s.w * s.h); }\n",
+             "uses.fahr": "import geometry { area, Shape };\nngc panic i64 helper() { ret 1; }\n"
+                          "ngc panic i64 use(read Shape s) { ret area(s) + helper(); }\n"})
+os.makedirs(os.path.join(d, "out"))
+r = bind(d, "uses.fahr", "--export", "use", "-o", os.path.join(d, "out"))
+if r.returncode != 0:
+    bad.append(f"bind two modules: exit {r.returncode}: {r.stdout}{r.stderr}")
+elif c_ok:
+    run_c("two modules", d, "uses", r"""
+#include <stdio.h>
+#include "uses.h"
+int main(void) {
+    uses_module *m;
+    fahr_options o = fahr_defaults();
+    fahr_status s = uses_open(&o, &m);
+    printf("open %d\n", s);
+    uses_Shape sh = {6, 7};
+    int64_t r = 0;
+    s = uses_use(m, &sh, &r); printf("use %d %lld\n", s, (long long)r);
+    uses_close(m);
+    fahr_clear();
+    return 0;
+}
+""", {"open": "0", "use": "0 43"})
+shutil.rmtree(d)
+
 # What is refused, and why
 REFUSED = [
     ("an array of str", "ngc panic i64 f(read str[] a) { ret 0; }\n", "f", "cannot be bound yet"),
