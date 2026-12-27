@@ -553,7 +553,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   host wrote and the room, each `str` is UTF-8, each number fits its type and range, each case number names a case, and that nothing is left over. An
   answer that is wrong halts the program with exit code 123, a host's fault the program cannot catch. The checks are code frc writes at the call, from
   the type, with the UTF-8 routine next to `N_COPY`, and are not proved. A `str` in an array, a struct or a payload has the room every such
-  `str` has, which such a host makes 4088 bytes. Not yet: `f32`, `i128` to `u256`, `i4` and `u4` arrays, a `T[]`, a list, a map and a handle.
+  `str` has, which such a host makes 4088 bytes, so each of them then takes 4096 bytes in that program. Not yet: `f32`, `i128` to `u256`, `i4` and `u4` arrays, a `T[]`, a list, a map and a handle.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it

@@ -685,7 +685,9 @@ try {
 - **What a host gives back is copied in, and checked as it comes** (decided 2026-12-27). A `str`, an array, a plain struct or enum, an
   `option` or a `result` comes back encoded as [the bindings](design/bindings.md#14-the-encoding) encode it, in one fixed room for
   every host, the 4088 bytes a bound call's arguments have, which the source does not say. frc checks it all on the way in: every
-  length against what the host wrote and the room, every `str` is UTF-8, every number fits its type, every case number names a case.
+  length against what the host wrote and the room, every `str` is UTF-8, every number fits its type and its range, every case number
+  names a case. A field of a struct may have a range, since it is checked as it comes; a range on a word answer, which is not, stays
+  refused.
   An answer that does not is a fault of the host, not something the program can catch: the program halts with exit code 123, as it
   ends with 125 when it has no memory left. It is not a throw, so a host call still never throws. The checks are code frc writes at
   the call, and are not proved, as the rest of frc's code is not.
@@ -1412,8 +1414,12 @@ host void print(read u8[] text) = 1;
 
 ```
 // acme/db.ifahr
-host result<i64, str> query(read str sql, edit u8[] out) = "acme.db.query";
+host result<i64, str> query(read str sql) = "acme.db.query";
 ```
+
+- **One output area per call** (decided 2026-12-27). A host call has one area to write into, so an answer larger than a word, which
+  comes back there, leaves no room for an `edit` parameter as well, and frc refuses the two together. A host that gives back a word
+  or nothing can still be lent something to edit.
 
 - **Only copied values cross a host call:** numbers, `bool`, `str`, arrays, plain structs and enums, encoded and
   copied through the existing I/O buffer ([host-data.md](https://github.com/PUtils/nanoFahr/blob/main/docs/design/host-data.md)). Never a pointer. The machine's guarantee
