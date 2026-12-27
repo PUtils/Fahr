@@ -892,6 +892,8 @@ void size_strings() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
         if (is_text(sym_type[s]) and count < SYMS - 1) { count = count + 1; }
+        if (sym_kind[s] == S_HOST and is_text(sym_type[s])) { sym_cap[s] = HOST_ROOM; }
+        if (sym_kind[s] == S_HOST and not host_word_answer(sym_type[s]) and host_inner_text(sym_type[s])) { raise_inner(HOST_ROOM); }
         if (sym_kind[s] == S_GLOBAL and is_text(sym_type[s]) and sym_node[s] != 0 and sort_of(sym_node[s]) == K_STRING) { sym_cap[s] = text_bytes(sym_node[s]); }
     }
     for (i64 n = 1; n < NODES; n++) {

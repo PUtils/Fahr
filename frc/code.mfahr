@@ -2580,6 +2580,7 @@ void write_program(i64 in 0..NODES root) {
     exact_routines();
     mode_routines();
     memory_routines();
+    utf8_routine();
     glue_routines();
     sort_routines();
     list_routines();

@@ -547,6 +547,12 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   the sort throws `Undefined`, caught by `catch (Undefined)`. Not yet: sorting by a function that throws or requires something.
 - **An array written out,** `[a, b, c]`, is the value of a declaration, of `=` or of `ret`, and has as many elements as the array. It is put together in the
   frame before the statement. Not yet: one anywhere else, and one inside another.
+- **What a host gives back.** An integer, an `f64` or a `bool` is the word the host answers with. A `str`, a fixed array, a plain struct or enum, an
+  `option` or a `result` comes back encoded as [the bindings](../docs/design/bindings.md#14-the-encoding) encode it, in an area of 4088 bytes the call
+  lends the host for its output, so such a host takes no `edit` parameter of its own. frc reads it with a cursor and checks each length against what the
+  host wrote and the room, each `str` is UTF-8, each number fits its type and range, each case number names a case, and that nothing is left over. An
+  answer that is wrong halts the program with a code of its own, a host's fault the program cannot catch. A `str` in an array, a struct or a payload has the room every such
+  `str` has, which such a host makes 4088 bytes. Not yet: `f32`, `i128` to `u256`, `i4` and `u4` arrays, a `T[]`, a list, a map and a handle.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
 - **`bitSize(x)`, `byteSize(x)` and `byteBits()`** are numbers frc works out, for a value of an integer, a `bool`, or an array of them, packed as it
@@ -576,6 +582,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`nfdbg.awk`](nfdbg.awk) | Turns the markers `build -g` leaves in the assembly into the `.nfdbg` sidecar |
 | [`strs.mfahr`](strs.mfahr) | `str`: text in quotes, the methods' types, what has to be proved of them, `keep()`, and how long each `str` can be |
 | [`strgen.mfahr`](strgen.mfahr) | The code for `str`, and the calls to the library |
+| [`hostgen.mfahr`](hostgen.mfahr) | What a host gives back when it is more than a word: read from its answer, checked and laid out, and the UTF-8 routine |
 | [`lists.mfahr`](lists.mfahr) | `list<T>`: its type, its methods, a loop over it, their code, and the routines for its nodes |
 | [`maps.mfahr`](maps.mfahr) | `map<K,V>`: its type, its methods, a loop over it, their code, SipHash-1-3, and the routines for its table |
 | [`threads.mfahr`](threads.mfahr) | Channels and threads: their types, `spawn`, `send`, `recv` and `join`, and the routines that run the threads in turn |
@@ -705,6 +712,12 @@ a refused `requires`, an `Undefined` result, globals kept and reset, a capabilit
 back in, a program that ends, out of fuel and resumed, a closed and a stale module, fixed arrays read, copied and lent to `edit` and
 written back, `str` in and out with what is not UTF-8 refused, `T[]` read and lent to `edit`, the limits of the room, and the bytes layer
 with short, long and random inputs, a `str` or an array longer than what is left, and an element out of range. It checks the manifest, and that what cannot be bound yet is refused with why.
+
+**What a host gives back.** [`check_host.py`](../tests/check_host.py) runs programs on nanoFahr's VM with a small C host that answers each call with
+bytes it is given: a `str` with characters of each length, an array, structs with a `str`, an array, a range and a `bool`, an enum's three cases, `ok`
+and `err`, `some` and `none`, arrays of structs and of `str`, and an `f64` and a `u8` in the word; and 31 wrong answers, each of which halts the program
+before it goes on: bytes that are not UTF-8 in each way they can fail, lengths and counts that are wrong or past the end, numbers past their type or
+range, a `bool` that is 2, case numbers that name no case, and bytes left over.
 
 ## Limits
 

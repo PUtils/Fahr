@@ -1,0 +1,370 @@
+// What a host gives back when it is more than a word: a str, an array, a struct or an enum, encoded as docs/design/bindings.md
+// says in 1.4, in the area the call lends it for its output. The code here reads it from there with a cursor, checks all of it,
+// and lays it out in the call's own room as frc keeps that type. A host that answers wrongly is at fault, and the program halts
+// with HOST_FAULT.
+//
+// The cursor and the end of what the host wrote are kept in the frame, and so is where each value goes, as the routines this
+// calls spoil r1 to r5.
+
+// Whether the host's answer is the word it leaves in r0
+bool host_word_answer(i64 in 0..TYPES t) { ret t == t_void or ty_form[t] == F_BOOL or ty_form[t] == F_INT or ty_form[t] == F_FLOAT; }
+
+// Whether a host can give back t: a word, or what can be encoded and checked on the way in.
+bool host_gives(i64 in 0..TYPES t) {
+    if (t == t_void or ty_form[t] == F_BOOL) { ret true; }
+    if (ty_form[t] == F_INT) { ret not wide_int(ty_int[t]) and not four_bits(ty_int[t]); }
+    if (ty_form[t] == F_FLOAT) { ret ty_int[t] == 3; }
+    ret host_decodes(t);
+}
+
+// Whether a type with no structs in it can be encoded, or a struct's whose structs are coloured 1 when they can
+bool host_leaf(i64 in 0..TYPES type) {
+    i64 in 0..TYPES t = type;
+    for (i64 i = 0; i < TYPES; i++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        if (ty_open[t] or ty_len[t] < 1 or packed_int(ty_elem[t])) { ret false; }
+        t = ty_elem[t];
+    }
+    if (is_text(t) or ty_form[t] == F_BOOL) { ret true; }
+    if (ty_form[t] == F_INT) { ret not wide_int(ty_int[t]) and not four_bits(ty_int[t]); }
+    if (ty_form[t] == F_FLOAT) { ret ty_int[t] == 3; }
+    if (ty_form[t] == F_STRUCT) { ret sym_colour[ty_struct[t]] == 1; }
+    ret false;
+}
+
+// Whether t can come back from a host encoded: each struct and enum is coloured 1 if it can, 2 if not, until nothing changes. A struct holds
+// only structs declared before it, so this ends.
+bool host_decodes(i64 in 0..TYPES t) {
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        sym_colour[s] = 1;
+    }
+    for (i64 round = 0; round < SYMS; round++) {
+        bool changed = false;
+        for (i64 s = 1; s < SYMS; s++) {
+            if (s > syms) { break; }
+            if (sym_colour[s] == 1 and (sym_kind[s] == S_STRUCT or sym_kind[s] == S_ENUM)) {
+                bool ok = true;
+                for (i64 p = sym_first[s]; p < PARTS; p++) {
+                    if (p - sym_first[s] >= sym_count[s]) { break; }
+                    if (not host_leaf(part_type[p])) { ok = false; }
+                }
+                if (sym_kind[s] == S_ENUM) {
+                    for (i64 c = s + 1; c < SYMS; c++) {
+                        if (c > syms or sym_enum[c] != s) { break; }
+                        if (sym_colour[c] != 1) { ok = false; }
+                    }
+                }
+                if (not ok) {
+                    sym_colour[s] = 2;
+                    changed = true;
+                }
+            }
+        }
+        if (not changed) { break; }
+    }
+    ret host_leaf(t);
+}
+
+// Whether a str is in t, past its top: in an array, a field or a case's payload, so in the room every such str has. Each struct and enum is
+// coloured 1 if one is in it, 2 if not; a struct holds only structs declared before it, so one pass in order does, with each enum's cases
+// before the enum.
+bool host_inner_text(i64 in 0..TYPES type) {
+    if (is_text(type)) { ret false; }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        sym_colour[s] = 2;
+    }
+    for (i64 round = 0; round < 3; round++) {
+        for (i64 s = 1; s < SYMS; s++) {
+            if (s > syms) { break; }
+            if (sym_kind[s] == S_STRUCT or sym_kind[s] == S_ENUM) {
+                for (i64 p = sym_first[s]; p < PARTS; p++) {
+                    if (p - sym_first[s] >= sym_count[s]) { break; }
+                    i64 in 0..MEM count = 0;
+                    i64 in 0..TYPES f = innermost(part_type[p], count);
+                    if (is_text(f) or ty_form[f] == F_STRUCT and sym_colour[ty_struct[f]] == 1) { sym_colour[s] = 1; }
+                }
+                if (sym_kind[s] == S_ENUM) {
+                    for (i64 c = s + 1; c < SYMS; c++) {
+                        if (c > syms or sym_enum[c] != s) { break; }
+                        if (sym_colour[c] == 1) { sym_colour[s] = 1; }
+                    }
+                }
+            }
+        }
+    }
+    i64 in 0..MEM count = 0;
+    i64 in 0..TYPES t = innermost(type, count);
+    ret is_text(t) or ty_form[t] == F_STRUCT and sym_colour[ty_struct[t]] == 1;
+}
+
+// The next word of the answer in r4, after checking there is one. The cursor goes past it.
+void host_word(i64 in 0..MEM st, i64 in 0..MEM fail) {
+    mem("load64", 1, SP, st);
+    mem("load64", 2, SP, plus(st, 8));
+    op3("sub", 5, 2, 1);
+    li(4, 8);
+    op3("ltu", 5, 5, 4);
+    jump_if(5, fail);
+    mem("load64", 4, 1, 0);
+    li(5, 8);
+    op3("add", 1, 1, 5);
+    mem("store64", 1, SP, st);
+}
+
+// The store of an integer of width w from r4 to off bytes past r3
+void host_store(i64 in 0..14 w, i64 in 0..MEM off) {
+    i64 in 1..33 size = int_size(w);
+    if (size == 1) { mem("store8", 4, 3, off); } else if (size == 2) { mem("store16", 4, 3, off); } else if (size == 4) { mem("store32", 4, 3, off); } else { mem("store64", 4, 3, off); }
+}
+
+@HP_VALUE (1)           // a value of hp_type goes hp_off past where hp_d says, with hp_room for a str
+@HP_LOOP (2)            // the end of an array's loop: hp_a its index's frame word, hp_b the loop's top and hp_c its end
+@HP_CASE (3)            // after a case's payload, of the enum in hp_room: hp_a the case, hp_b where the enum is done, hp_c the next test
+
+void host_push(i64 in 0..4 kind, i64 in 0..TYPES t, i64 in 0..MEM d, i64 in 0..MEM off, i64 in 0..STR_MOST1 room, i64 in 0..MEM a, i64 in 0..MEM b, i64 in 0..MEM c) {
+    if (hp_top >= HOST_PILE - 1) {
+        too_big("a host's answer with too many parts");
+        ret;
+    }
+    i64 in 0..HOST_PILE i = hp_top;
+    hp_kind[i] = kind as u8;
+    hp_type[i] = t;
+    hp_d[i] = d;
+    hp_off[i] = off;
+    hp_room[i] = room;
+    hp_a[i] = a;
+    hp_b[i] = b;
+    hp_c[i] = c;
+    hp_top = i + 1;
+}
+
+// The value of type t, from the answer, goes off bytes past the address in the frame word at d. A str there has room bytes of room.
+void host_decode(i64 in 0..TYPES t0, i64 in 0..MEM d0, i64 in 0..STR_MOST1 room0, i64 in 0..MEM st, i64 in 0..MEM fail) {
+    hp_top = 0;
+    host_push(HP_VALUE, t0, d0, 0, room0, 0, 0, 0);
+    for (i64 step = 0; step < 1000000; step++) {
+        if (hp_top < 1 or failed) { ret; }
+        i64 in 0..HOST_PILE i = hp_top - 1;
+        hp_top = i;
+        i64 in 0..TYPES t = hp_type[i];
+        i64 in 0..MEM d = hp_d[i];
+        i64 in 0..MEM off = hp_off[i];
+        if (hp_kind[i] == HP_LOOP) {
+            i64 in 0..MEM index = hp_a[i];
+            mem("load64", 4, SP, index);
+            li(5, 1);
+            op3("add", 4, 4, 5);
+            mem("store64", 4, SP, index);
+            jump(hp_b[i]);
+            put_label(hp_c[i]);
+        } else if (hp_kind[i] == HP_CASE) {
+            jump(hp_b[i]);
+            put_label(hp_c[i]);
+            i64 e = hp_room[i];
+            i64 c = hp_a[i] + 1;
+            if (e in 0..SYMS and c in 0..SYMS) { host_case(e, c, d, off, hp_b[i], st, fail); }
+        } else {
+            host_value(t, d, off, hp_room[i], st, fail);
+        }
+    }
+}
+
+// One value: a number, a bool or a str now; an array, a struct or an enum as steps on the pile
+void host_value(i64 in 0..TYPES t, i64 in 0..MEM d, i64 in 0..MEM off, i64 in 0..STR_MOST1 room, i64 in 0..MEM st, i64 in 0..MEM fail) {
+    if (is_text(t)) {
+        host_text(d, off, room, st, fail);
+    } else if (ty_form[t] == F_BOOL) {
+        host_word(st, fail);
+        li(5, 2);
+        op3("ltu", 5, 4, 5);
+        jump_if_not(5, fail);
+        mem("load64", 3, SP, d);
+        mem("store8", 4, 3, off);
+    } else if (ty_form[t] == F_FLOAT) {
+        host_word(st, fail);
+        mem("load64", 3, SP, d);
+        mem("store64", 4, 3, off);
+    } else if (ty_form[t] == F_INT) {
+        host_word(st, fail);
+        i64 in 0..14 w = ty_int[t];
+        if (w != 3 and w != 7) {
+            // It fits when its low bits, made a word again as its type would, are the word.
+            cut(5, 4, w);
+            op3("eq", 5, 5, 4);
+            jump_if_not(5, fail);
+        }
+        if (ty_ranged[t]) {
+            modulo u64 from = ty_from[t] as u64;
+            modulo u64 to = ty_to[t] as u64;
+            constant_to(5, from);
+            if (signed_int(w)) { op3("slt", 5, 4, 5); } else { op3("ltu", 5, 4, 5); }
+            jump_if(5, fail);
+            constant_to(5, to);
+            if (signed_int(w)) { op3("slt", 5, 4, 5); } else { op3("ltu", 5, 4, 5); }
+            jump_if_not(5, fail);
+        }
+        mem("load64", 3, SP, d);
+        host_store(w, off);
+    } else if (ty_form[t] == F_ARRAY) {
+        host_array(t, d, off, st, fail);
+    } else if (ty_form[t] == F_STRUCT and sym_kind[ty_struct[t]] == S_ENUM) {
+        host_word(st, fail);
+        i64 c = ty_struct[t] + 1;
+        if (c in 0..SYMS) { host_case(ty_struct[t], c, d, off, new_label(), st, fail); }
+    } else if (ty_form[t] == F_STRUCT) {
+        // The fields, the first on top
+        i64 in 0..SYMS s = ty_struct[t];
+        i64 in 0..PARTS n = sym_count[s];
+        for (i64 j = 0; j < PARTS; j++) {
+            if (j >= n) { break; }
+            i64 p = sym_first[s] + n - 1 - j;
+            if (p in 0..PARTS) { host_push(HP_VALUE, part_type[p], d, plus(off, part_at[p]), inner_cap, 0, 0, 0); }
+        }
+    }
+}
+
+// The test for case c of enum e and later ones, with the case number in r4: on a match its tag is stored and its payload put on the pile;
+// past the last case, the answer names none, and done ends the enum.
+void host_case(i64 in 0..SYMS e, i64 in 0..SYMS c, i64 in 0..MEM d, i64 in 0..MEM off, i64 in 0..MEM done, i64 in 0..MEM st, i64 in 0..MEM fail) {
+    if (c >= SYMS or c > syms or sym_enum[c] != e) {
+        jump(fail);
+        put_label(done);
+        ret;
+    }
+    i64 in 0..MEM other = new_label();
+    mem("load64", 1, SP, st);
+    mem("load64", 4, 1, -8);
+    li(5, sym_tag[c]);
+    op3("eq", 5, 4, 5);
+    jump_if_not(5, other);
+    mem("load64", 3, SP, d);
+    host_store(ty_int[sym_tag_type[e]], off);
+    host_push(HP_CASE, 0, d, off, e, c, done, other);
+    i64 in 0..PARTS n = sym_count[c];
+    for (i64 j = 0; j < PARTS; j++) {
+        if (j >= n) { break; }
+        i64 p = sym_first[c] + n - 1 - j;
+        if (p in 0..PARTS) { host_push(HP_VALUE, part_type[p], d, plus(off, plus(sym_payload[e], part_at[p])), inner_cap, 0, 0, 0); }
+    }
+}
+
+// A str: its length, no more than its room and what is left, then that many bytes of UTF-8
+void host_text(i64 in 0..MEM d, i64 in 0..MEM off, i64 in 0..STR_MOST1 room, i64 in 0..MEM st, i64 in 0..MEM fail) {
+    host_word(st, fail);
+    constant_to(5, plus(room, 1) as u64);
+    op3("ltu", 5, 4, 5);
+    jump_if_not(5, fail);
+    mem("load64", 1, SP, st);
+    mem("load64", 2, SP, plus(st, 8));
+    op3("sub", 2, 2, 1);
+    op3("ltu", 2, 2, 4);
+    jump_if(2, fail);
+    mem("load64", 3, SP, d);
+    mem("store64", 4, 3, off);
+    // r1 is the cursor, and r2 how many bytes: the routine halts if they are not UTF-8
+    move(2, 4);
+    call_routine(N_UTF8);
+    mem("load64", 3, SP, d);
+    li(5, plus(off, 8));
+    op3("add", 1, 3, 5);
+    mem("load64", 2, SP, st);
+    mem("load64", 3, 3, off);
+    call_routine(N_COPY);
+    mem("load64", 1, SP, st);
+    mem("load64", 3, SP, d);
+    mem("load64", 3, 3, off);
+    op3("add", 1, 1, 3);
+    mem("store64", 1, SP, st);
+}
+
+// A T[N]: its count, which is N, then each element, to where a frame word of its own says
+void host_array(i64 in 0..TYPES t, i64 in 0..MEM d, i64 in 0..MEM off, i64 in 0..MEM st, i64 in 0..MEM fail) {
+    i64 in 0..MEM count = ty_len[t];
+    i64 in 0..TYPES e = ty_elem[t];
+    i64 in 0..MEM size = bytes_of(e);
+    host_word(st, fail);
+    constant_to(5, count as u64);
+    op3("eq", 5, 4, 5);
+    jump_if_not(5, fail);
+    i64 in 0..MEM index = room_for(8);
+    i64 in 0..MEM at = room_for(8);
+    mem("store64", ZR, SP, index);
+    i64 in 0..MEM top = new_label();
+    i64 in 0..MEM done = new_label();
+    put_label(top);
+    mem("load64", 4, SP, index);
+    constant_to(5, count as u64);
+    op3("ltu", 5, 4, 5);
+    jump_if_not(5, done);
+    mem("load64", 3, SP, d);
+    constant_to(5, off as u64);
+    op3("add", 3, 3, 5);
+    constant_to(5, size as u64);
+    op3("mul", 5, 4, 5);
+    op3("add", 3, 3, 5);
+    mem("store64", 3, SP, at);
+    host_push(HP_LOOP, 0, 0, 0, 0, index, top, done);
+    host_push(HP_VALUE, e, at, 0, inner_cap, 0, 0, 0);
+}
+
+// After a hostio whose answer is lent the area out, with how many bytes it wrote in r1: the value of type t, laid out in a room of
+// its own, whose address goes in temp.
+void host_answer(i64 in 0..TYPES t, i64 in 0..MEM lent_out, i64 in 0..DEEP temp) {
+    i64 in 0..MEM st = room_for(16);
+    i64 in 0..MEM d = room_for(8);
+    i64 in 0..MEM area = 0;
+    if (is_text(t)) { area = str_area(HOST_ROOM); } else { area = room_for(bytes_of(t)); }
+    frame_address(2, lent_out);
+    op3("add", 3, 2, 1);
+    mem("store64", 2, SP, st);
+    mem("store64", 3, SP, plus(st, 8));
+    frame_address(3, area);
+    mem("store64", 3, SP, d);
+    i64 in 0..MEM fail = new_label();
+    i64 in 0..MEM fine = new_label();
+    host_decode(t, d, HOST_ROOM, st, fail);
+    // Nothing is left over.
+    mem("load64", 1, SP, st);
+    mem("load64", 2, SP, plus(st, 8));
+    op3("eq", 1, 1, 2);
+    jump_if(1, fine);
+    put_label(fail);
+    li(1, HOST_FAULT);
+    say("    halt r1\n");
+    put_label(fine);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// N_UTF8: whether the r2 bytes at r1 are UTF-8, as Unicode has it: no byte past what a code point can start with, no code point
+// written longer than it need be, none past U+10FFFF and no surrogate. If they are not, the program halts with HOST_FAULT.
+// r0 is how many bytes follow the first, r3 a byte, r4 how many are still to come, r5 the code point, r12 and r13 scratch.
+void utf8_routine() {
+    if (not needs[N_UTF8]) { ret; }
+    say("N58:\n    bnz r2, N58a\n    jr r15\n");
+    say("N58a:\n    load8 r3, r1, 0\n    li r12, 1\n    add r1, r1, r12\n    sub r2, r2, r12\n");
+    say("    li r12, 128\n    ltu r13, r3, r12\n    bnz r13, N58\n");
+    // 0x80..0xC1 and 0xF5..0xFF start nothing; 0xC2..0xDF have one more byte, 0xE0..0xEF two and 0xF0..0xF4 three.
+    say("    li r12, 194\n    ltu r13, r3, r12\n    bnz r13, N58z\n");
+    say("    li r12, 245\n    ltu r13, r3, r12\n    eq r13, r13, r11\n    bnz r13, N58z\n");
+    say("    li r12, 224\n    ltu r13, r3, r12\n    bnz r13, N58b\n");
+    say("    li r12, 240\n    ltu r13, r3, r12\n    bnz r13, N58d\n");
+    say("    li r0, 3\n    li r12, 7\n    and r5, r3, r12\n    jmp N58c\n");
+    say("N58b:\n    li r0, 1\n    li r12, 31\n    and r5, r3, r12\n    jmp N58c\n");
+    say("N58d:\n    li r0, 2\n    li r12, 15\n    and r5, r3, r12\n");
+    // Each byte after the first is 0x80..0xBF, and gives six bits.
+    say("N58c:\n    ltu r13, r2, r0\n    bnz r13, N58z\n    mov r4, r0\n");
+    say("N58e:\n    bnz r4, N58m\n    jmp N58f\n");
+    say("N58m:\n    load8 r3, r1, 0\n    li r12, 192\n    and r13, r3, r12\n    li r12, 128\n    eq r13, r13, r12\n    eq r13, r13, r11\n    bnz r13, N58z\n");
+    say("    li r12, 6\n    shl r5, r5, r12\n    li r12, 63\n    and r3, r3, r12\n    or r5, r5, r3\n");
+    say("    li r12, 1\n    add r1, r1, r12\n    sub r2, r2, r12\n    sub r4, r4, r12\n    jmp N58e\n");
+    // Two bytes are at least 0x80 by their first. Three are 0x800..0xFFFF and no surrogate, four 0x10000..0x10FFFF.
+    say("N58f:\n    li r12, 1\n    eq r13, r0, r12\n    bnz r13, N58\n    li r12, 2\n    eq r13, r0, r12\n    bnz r13, N58t\n");
+    say("    li r12, 65536\n    ltu r13, r5, r12\n    bnz r13, N58z\n    li r12, 1114112\n    ltu r13, r5, r12\n    bnz r13, N58\n    jmp N58z\n");
+    say("N58t:\n    li r12, 2048\n    ltu r13, r5, r12\n    bnz r13, N58z\n    li r12, 55296\n    ltu r13, r5, r12\n    bnz r13, N58\n");
+    say("    li r12, 57344\n    ltu r13, r5, r12\n    bnz r13, N58z\n    jmp N58\n");
+    say("N58z:\n    li r1, 123\n    halt r1\n");
+}

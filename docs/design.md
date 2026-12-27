@@ -682,6 +682,12 @@ try {
 ```
 
 - **A host call never throws.** It gives a `result`.
+- **What a host gives back is copied in, and checked as it comes** (decided 2026-12-27). A `str`, an array, a plain struct or enum, an
+  `option` or a `result` comes back encoded as [the bindings](design/bindings.md#14-the-encoding) encode it, in one fixed room for
+  every host, the 4088 bytes a bound call's arguments have, which the source does not say. frc checks it all on the way in: every
+  length against what the host wrote and the room, every `str` is UTF-8, every number fits its type, every case number names a case.
+  An answer that does not is a fault of the host, not something the program can catch: the program halts with a code of its own, as
+  it does when it has no memory left. It is not a throw, so a host call still never throws.
 - **What a function owns, when a throw leaves it under `ngc`,** is what it allocated itself and has not stored, returned or handed over.
 - **A fallback's type is optional,** since the function's is known: `parse(a, b){-1}` or `parse(a, b){i64 -1}`.
 - **What counts as handling a call:** a fallback, `is Undefined`, `else`, `skip`, `match`, `?` and `try`. A call with none of them gets a warning.
