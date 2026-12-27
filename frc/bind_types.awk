@@ -90,7 +90,12 @@ function ty_load(path,    line, n, i, name, nf, nc, k, c, total, head) {
             TI++
             nc = TOK[TI++] + 0
             E_nc[name] = nc
-            for (c = 1; c <= nc; c++) { E_cname[name, c] = TOK[TI++]; TI += 2; E_nf[name, c] = TOK[TI++] + 0 }
+            for (c = 1; c <= nc; c++) {
+                E_cname[name, c] = TOK[TI++]
+                E_numd[name, c] = TOK[TI++] == 1
+                E_num[name, c] = TOK[TI++]
+                E_nf[name, c] = TOK[TI++] + 0
+            }
             for (c = 1; c <= nc; c++) for (k = 1; k <= E_nf[name, c]; k++) { E_fname[name, c, k] = TOK[TI++]; E_fty[name, c, k] = ty_read() }
         } else if (head == "fn") {
             TI += 2
@@ -120,6 +125,12 @@ function ty_cases(id,    k, name, c, f) {
     }
 }
 
+# The value case c of the enum id has in C: the number the source gives it, or its place from 0 where it gives none
+function ty_cval(id, c,    name) {
+    name = TN[id]
+    return E_numd[name, c] ? E_num[name, c] : c - 1
+}
+
 # Whether a value of type id can cross inside a struct, an enum's case, an option or a result, or as one; "" if it can, or why not.
 function ty_why(id, depth,    k, name, f, c, why, nc, cn, cf, cfn, cft) {
     if (depth > 16) return "it is nested too deep"
@@ -137,6 +148,15 @@ function ty_why(id, depth,    k, name, f, c, why, nc, cn, cf, cfn, cft) {
         return ""
     }
     if (k == "enum" || k == "opt" || k == "res") {
+        if (k == "enum") {
+            name = TN[id]
+            for (c = 1; c <= E_nc[name]; c++) {
+                if (ty_cval(id, c) + 0 < -2147483648 || ty_cval(id, c) + 0 > 2147483647)
+                    return "the case " E_cname[name, c] " of " name " is numbered " ty_cval(id, c) ", which a C enum constant cannot hold"
+                for (f = 1; f < c; f++) if (ty_cval(id, f) + 0 == ty_cval(id, c) + 0)
+                    return "the cases " E_cname[name, f] " and " E_cname[name, c] " of " name " would both be " ty_cval(id, c) " in C, as a case with no number is its place from 0"
+            }
+        }
         ty_cases(id)
         nc = AC_n
         for (c = 1; c <= nc; c++) { cn[c] = AC_nf[c]; for (f = 1; f <= AC_nf[c]; f++) cft[c, f] = AC_fty[c, f] }
@@ -451,14 +471,14 @@ function c_types(    a, id, k, name, f, c, nc, any_payload, cn) {
             nc = AC_n
             any_payload = 0
             for (c = 1; c <= nc; c++) if (AC_nf[c] > 0) any_payload = 1
-            print "/* enum " TN[id] ": each case is its place, from 0 */"
+            print "/* enum " TN[id] ": each constant is the case's number in the source, or its place from 0 where it has none */"
             if (!any_payload) {
                 print "typedef enum " cn " {"
-                for (c = 1; c <= nc; c++) print "    " cn "_" AC_name[c] (c < nc ? "," : "")
+                for (c = 1; c <= nc; c++) print "    " cn "_" AC_name[c] " = " ty_cval(id, c) (c < nc ? "," : "")
                 print "} " cn ";"
             } else {
                 print "typedef enum " cn "_case {"
-                for (c = 1; c <= nc; c++) print "    " cn "_" AC_name[c] (c < nc ? "," : "")
+                for (c = 1; c <= nc; c++) print "    " cn "_" AC_name[c] " = " ty_cval(id, c) (c < nc ? "," : "")
                 print "} " cn "_case;"
                 print "typedef struct " cn " {"
                 print "    " cn "_case which;"
@@ -626,12 +646,21 @@ function c_codec(    a, id, k, name, f, c, nc, cn, sel, mem) {
             nc = AC_n
             if (k == "opt") sel = "(v->some ? 0 : 1)"
             else if (k == "res") sel = "(v->ok ? 0 : 1)"
-            else if (c_plain(id)) sel = "(uint64_t)*v"
-            else sel = "(uint64_t)v->which"
-            print "    uint64_t c = " sel ";"
-            print "    if (c >= " nc ") {"
-            print "        return FAHR_BAD_INPUT;"
-            print "    }"
+            else if (c_plain(id)) sel = "*v"
+            else sel = "v->which"
+            if (k == "enum") {
+                # The C constant, the source's number, to the case's place, which is what crosses
+                print "    uint64_t c;"
+                print "    switch (" sel ") {"
+                for (c = 1; c <= nc; c++) print "    case " cn "_" AC_name[c] ": c = " c - 1 "; break;"
+                print "    default: return FAHR_BAD_INPUT;"
+                print "    }"
+            } else {
+                print "    uint64_t c = " sel ";"
+                print "    if (c >= " nc ") {"
+                print "        return FAHR_BAD_INPUT;"
+                print "    }"
+            }
             print "    if (room - *p < 8) {"
             print "        return FAHR_TOO_LARGE;"
             print "    }"
@@ -676,8 +705,12 @@ function c_codec(    a, id, k, name, f, c, nc, cn, sel, mem) {
             print "    }"
             if (k == "opt") print "    v->some = c == 0;"
             else if (k == "res") print "    v->ok = c == 0;"
-            else if (c_plain(id)) print "    *v = (" cn ")c;"
-            else print "    v->which = (" cn "_case)c;"
+            else {
+                print "    switch (c) {"
+                for (c = 1; c <= nc; c++) print "    case " c - 1 ": " (c_plain(id) ? "*v" : "v->which") " = " cn "_" AC_name[c] "; break;"
+                print "    default: break;"
+                print "    }"
+            }
             for (c = 1; c <= nc; c++) {
                 ty_cases(id)
                 if (AC_nf[c] == 0) continue
@@ -728,7 +761,7 @@ function ty_json_types(    a, id, k, name, f, c, nc, s, cs) {
                 s = ""
                 for (f = 1; f <= AC_nf[c]; f++) { ty_cases(id); s = s (f > 1 ? "," : "") "{\"name\":\"" AC_fname[c, f] "\",\"type\":\"" jesc(ty_fahr(AC_fty[c, f])) "\",\"crosses\":" ty_json(AC_fty[c, f]) "}" }
                 ty_cases(id)
-                cs = cs (c > 1 ? "," : "") "{\"name\":\"" AC_name[c] "\",\"tag\":" c - 1 ",\"fields\":[" s "]}"
+                cs = cs (c > 1 ? "," : "") "{\"name\":\"" AC_name[c] "\",\"tag\":" c - 1 (k == "enum" ? ",\"number\":" ty_cval(id, c) : "") ",\"fields\":[" s "]}"
             }
             printf "{\"what\":\"type\",\"type\":%d,\"kind\":\"%s\",\"name\":\"%s\",\"c\":\"%s\",\"cases\":[%s]}\n", id, (k == "opt" ? "option" : k == "res" ? "result" : "enum"), jesc(ty_fahr(id)), ty_c(id), cs
         }

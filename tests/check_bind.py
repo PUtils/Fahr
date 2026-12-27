@@ -459,6 +459,8 @@ enum Shape {
 
 enum Color { red, green, blue }
 
+enum Http : u16 { ok = 200, not_found = 404 }
+
 ngc Point flip(Point p) {
     Point q = p;
     q.x = p.y;
@@ -506,6 +508,13 @@ ngc Point tally(edit panic i64[3] xs) {
     p.x = 7;
     xs[0] = xs[1] + xs[2];
     ret p;
+}
+
+ngc Http other(Http h) {
+    ret match (h) {
+        ok => Http.not_found,
+        not_found => Http.ok,
+    };
 }
 
 ngc Color next(Color c) {
@@ -559,6 +568,12 @@ int main(void) {
     s = shapes_half(m, &oi, &oo); printf("half_none %d %d\n", s, oo.some);
     shapes_Color c = shapes_Color_blue, d = shapes_Color_blue;
     s = shapes_next(m, &c, &d); printf("next %d %d\n", s, d);
+    shapes_Http h = shapes_Http_ok, h2 = shapes_Http_ok;
+    s = shapes_other(m, &h, &h2); printf("other %d %d\n", s, (int)h2);
+    h = (shapes_Http)201;
+    s = shapes_other(m, &h, &h2); printf("other_bad %d\n", s);
+    fahr_put64(in, 1);
+    s = fahr_call(shapes_base(m), 9, in, 8, out, sizeof out, &len); printf("bytes_http %d %lld\n", s, (long long)fahr_get64(out));
     int64_t xs[3] = {1, 2, 3};
     s = shapes_tally(m, xs, &q); printf("tally %d %d %lld %lld\n", s, q.x, (long long)xs[0], (long long)xs[2]);
     c = (shapes_Color)3;
@@ -596,7 +611,7 @@ SHAPES_WANT = {
     "grow_undef": "1", "greet": "0 caf\u00e9 5 1 2 30 20 30", "greet_bad": "3", "measure": "0 1 3", "measure_err": "0 0 empty",
     "half": "0 1 4", "half_none": "0 0", "next": "0 0", "next_bad": "15", "bytes_point": "0 24 -4 3 0", "bytes_bool": "3 0",
     "bytes_i32": "3 0", "bytes_short": "3", "bytes_long": "15", "bytes_tag": "3", "bytes_case_short": "3", "bytes_case": "0 42",
-    "bytes_empty": "0 0", "bytes_u8": "3", "bytes_count": "3", "tally": "0 7 5 3",
+    "bytes_empty": "0 0", "bytes_u8": "3", "bytes_count": "3", "tally": "0 7 5 3", "other": "0 404", "other_bad": "15", "bytes_http": "0 0",
 }
 
 
@@ -734,21 +749,22 @@ shutil.rmtree(d)
 # shapes: structs, enums with and without payloads, option and result, in and out, in C and in the bytes layer
 d = project({"shapes.fahr": SHAPES})
 os.makedirs(os.path.join(d, "out"))
-r = bind(d, "shapes.fahr", "--export", "flip,area,grow,greet,measure,half,next,tally", "-o", os.path.join(d, "out"))
+r = bind(d, "shapes.fahr", "--export", "flip,area,grow,greet,measure,half,next,tally,other", "-o", os.path.join(d, "out"))
 if r.returncode != 0:
     bad.append(f"bind shapes: exit {r.returncode}: {r.stdout}{r.stderr}")
 else:
     h = open(os.path.join(d, "out", "shapes.h")).read()
     for want in ["typedef struct shapes_Point {", "    shapes_Shape_case which;", "        struct { int64_t w; int64_t h; } rect;",
                  "    uint8_t rgb[3];", "void shapes_Named_free(shapes_Named *v);", "typedef struct shapes_result_i64_str {",
-                 "typedef struct shapes_option_i64 {", "typedef enum shapes_Color {",
+                 "typedef struct shapes_option_i64 {", "typedef enum shapes_Color {", "    shapes_Http_ok = 200,", "    shapes_Http_not_found = 404", "    shapes_Shape_rect = 1,",
                  "fahr_status shapes_grow(shapes_module *fahr_self, const shapes_Shape *s, int64_t k, shapes_Shape *out);"]:
         if want not in h:
             bad.append(f"bind shapes: no {want}")
     lines = [json.loads(l) for l in open(os.path.join(d, "out", "shapes.bind.json"))]
     types = {l["name"]: l for l in lines if l.get("what") == "type"}
     grow = [l for l in lines if l.get("name") == "grow"]
-    if set(types) != {"Point", "Shape", "Named", "result<panic i64, str>", "option<panic i64>", "Color"} \
+    if set(types) != {"Point", "Shape", "Named", "result<panic i64, str>", "option<panic i64>", "Color", "Http"} \
+            or [c["number"] for c in types["Http"]["cases"]] != [200, 404] or [c["tag"] for c in types["Http"]["cases"]] != [0, 1] \
             or [c["tag"] for c in types["Shape"]["cases"]] != [0, 1, 2] or not grow \
             or grow[0]["result"].get("value") != types["Shape"]["type"] or grow[0]["params"][0].get("wire") != "value":
         bad.append(f"bind shapes: manifest {types} {grow}")
@@ -765,6 +781,7 @@ REFUSED = [
     ("edit of a number", "ngc void f(edit panic i64 a) { a = 1; }\n", "f", "lent to edit that is not an array"),
     ("arguments past 4088 bytes", "ngc panic i64 f(read panic i64[600] a) { ret 0; }\n", "f", "more than the 4088"),
     ("an array in an enum's case", "enum E { a(panic i64[2] xs), b }\nngc panic i64 f(read E e) { ret 0; }\n", "f", "an array in an enum's case"),
+    ("two cases one number in C", "enum M : u16 { a = 5, b, c = 1 }\nngc panic i64 f(M m) { ret 0; }\n", "f", "would both be 1 in C"),
     ("a struct that cannot be cleared", "struct P { panic i64 in 1..9 x; }\nngc panic i64 f(read P p) { ret p.x; }\n", "f", "cannot be cleared"),
     ("a main", "ngc panic i64 f() { ret 0; }\nngc panic i64 main() { ret 0; }\n", "f", "has a main"),
     ("no such function", "ngc panic i64 f() { ret 0; }\n", "g", "has no function g"),
