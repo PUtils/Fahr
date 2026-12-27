@@ -1219,6 +1219,14 @@ void do_host(i64 in 0..NODES call, i64 in 0..DEEP temp) {
             values = values + 1;
         }
     }
+    // An answer larger than a word comes back in the area lent for output, so the host cannot also be lent one.
+    i64 in 0..TYPES t = sym_type[s];
+    bool answers = not host_word_answer(t) and host_decodes(t);
+    i64 in 0..MEM lent_out = 0;
+    if (answers) {
+        edits = true;
+        lent_out = room_for(HOST_ROOM);
+    }
     bool lending = reads or edits;
     if (values > 2 or lending and values > 1) { complain(call, "a host takes at most two numbers, or one if something is lent too"); }
     if (lending) {
@@ -1250,20 +1258,27 @@ void do_host(i64 in 0..NODES call, i64 in 0..DEEP temp) {
             if (part_pass[p] == P_EDIT and has_bool(part_type[p])) { not_yet(call, "lending a host a bool to edit"); }
         }
     }
+    if (answers) {
+        frame_address(3, lent_out);
+        li(4, HOST_ROOM);
+    }
     if (lending) { say("    hostio "); } else { say("    host "); }
     say_value(node_value[sym_node[s]]);
     put('\n');
     // The host's answer, and how many bytes it wrote
     touched[0] = true;
     touched[1] = true;
-    i64 in 0..TYPES t = sym_type[s];
     if (t == t_void) { ret; }
+    if (answers) {
+        host_answer(t, lent_out, temp);
+        ret;
+    }
     i64 in 0..16 r = into(temp, SA);
     move(r, 0);
     if (ty_form[t] == F_INT) {
         cut(r, r, ty_int[t]);
         if (can_be_undefined(t) and narrow_signed(ty_int[t])) { check_ends(r, ty_int[t]); }
-    } else {
+    } else if (ty_form[t] == F_BOOL) {
         op3("eq", r, r, ZR);
         op3("eq", r, r, ZR);
     }

@@ -85,6 +85,10 @@
 
 // The most bytes fahr_bind_text makes: a call's input, less its first word
 @BIND_TEXT_ROOM (4088)
+@HOST_ROOM (4088)       // the room for every host's answer, which the source does not say
+@HOST_FAULT (123)       // the halt code when a host's answer is not what its type says
+@HOST_PILE (1024)       // the steps a host's answer can wait on at once
+@N_UTF8 (58)            // whether the r2 bytes at r1 are UTF-8; halts with HOST_FAULT if not. Spoils r0 to r5, r12 and r13
 
 // The modes. NONE is a range's, or a cast's that does not say. MIXED is arithmetic on two different ones.
 @M_NONE (0)
@@ -156,6 +160,17 @@ global {
     bool pedantic;
     bool want_debug;                    // write .nfdbg debug-info markers into the assembly, for frc build -g
     bool bind_form;                     // the file is a bind form that frc bind wrote: fahr_bind_text and fahr_bind_view are known
+    // The work pile that lays out a host's answer, hostgen.mfahr: what each step is, its type, the frame word with where it goes, how far past that, a
+    // str's room there, and three more numbers a step keeps
+    u8[HOST_PILE] hp_kind;
+    i64 in 0..TYPES[HOST_PILE] hp_type;
+    i64 in 0..MEM[HOST_PILE] hp_d;
+    i64 in 0..MEM[HOST_PILE] hp_off;
+    i64 in 0..STR_MOST1[HOST_PILE] hp_room;
+    i64 in 0..MEM[HOST_PILE] hp_a;
+    i64 in 0..MEM[HOST_PILE] hp_b;
+    i64 in 0..MEM[HOST_PILE] hp_c;
+    i64 in 0..HOST_PILE hp_top;
     bool under_prints;                  // what main gives back can be Undefined, and then the program prints it and ends with this
     i64 in 0..256 under_code;
     bool seed_fixed;                    // fahr.config set a fixed map seed, instead of the host's entropy

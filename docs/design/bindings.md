@@ -91,6 +91,24 @@ encoding too.
 
 No padding, no alignment, no pointers. Each side checks every length against what is left of the buffer before it reads.
 
+**Decided: the rest of the encoding, for structs, enums and what a host gives back.**
+
+- **A struct** is its fields one after another, each encoded by its own type, nested structs and arrays included, with nothing
+  between them and nothing for its padding in memory.
+- **An enum's case number** is the case's place in the enum as written, counting from 0, the number frc keeps as its tag. A case
+  given a number of its own, as in `enum Http : u16 { ok = 200 }`, is still known by its place: the number is what `as` gives, not
+  what crosses. `option<T>` is `some` 0 and `none` 1, and `result<T, E>` is `ok` 0 and `err` 1. A case with no payload is the case
+  number alone.
+- **A `str` in a struct, an array or a case's payload** is encoded as one that stands alone, and holds no more than a `str` there can.
+- **An unsigned integer** is zero-extended to the word, and a word whose upper bits do not match is refused, as for a signed one.
+- **What is refused,** on the way in: a length or a count past what is left, a `str` past its room or not UTF-8, a `T[N]` whose count
+  is not `N`, a number that does not fit its type, a `bool` that is neither 0 nor 1, a case number that names no case, and bytes left
+  over after the value.
+
+**A host's answer** is the value it gives back, so encoded, whole, in the area the call lends it for its output: one room of 4088 bytes
+for every host, which the source does not say. A host that gives back a word as before still answers in `r0`. A host that gives
+back anything larger takes no `edit` parameter of its own, as the output area is its answer's.
+
 ### 1.5 One instance, many calls
 
 **Decided:** the glue makes the instance once and runs init. Every call after that runs bind on the same instance, so a module's
