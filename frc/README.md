@@ -393,10 +393,13 @@ fahr_status s = calc_add(m, 2, 3, &r);   // FAHR_OK, r == 5
     and `value`; `result<T, E>` is `PREFIX_result_T_E`, `ok` and `as.ok` or `as.err`. A type's part of a name is `i64`, `u8`, `bool`,
     `f64`, `str`, the struct's or the enum's own, `i64x3` for `i64[3]`, or the option's or the result's own, as `option_i64`. One that
     has a `str` in it has `PREFIX_NAME_free`, which frees the `str` in one a call gave back.
+  - An enum's C constants are the numbers the source gives its cases, `PREFIX_Http_ok` 200 for `ok = 200`, and a case with none is
+    its place from 0. The glue turns them into places and back, as only the place crosses; an enum two of whose cases would have
+    one constant is refused.
   - Each crosses as the [encoding](../docs/design/bindings.md#14-the-encoding) says: a struct field by field, in the order it is
     written; an enum, an option or a result as its case's place from 0 (`some` and `ok` are 0) and then that case's fields. The bind
     entry refuses a case that is not one of them, and checks each field as it would an argument; a `panic` field that is `Undefined`
-    in a result makes it `FAHR_UNDEFINED`. A case out of the C enum's range on the way in is `FAHR_BAD_INPUT`.
+    in a result makes it `FAHR_UNDEFINED`. A value that is not one of the C enum's constants, on the way in, is `FAHR_BAD_INPUT`.
   - frc bind makes a struct by clearing it and setting its fields, so it refuses a struct that cannot be cleared: one with a range
     that leaves 0 out, or with an enum in it. An array in an enum's case and an array of `str` or of arrays inside one of these are
     refused too.

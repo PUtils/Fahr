@@ -168,9 +168,17 @@ looked at, or at least is in front of the caller.
 | `edit T[]`, `edit` struct, `edit str` | `T *`, `size_t` | Copied in, and back out when the call returns |
 | `list<T>`, `T` any of these | in: `const T *`, `size_t`; out: `fahr_list_T` | The bind entry builds the list in the instance, and flattens the result |
 | struct | a generated C struct with the same fields | Copied field by field; frc's layout in memory stays private |
-| enum | a C `enum` for the case and a `union` for the payloads | |
+| enum | a C `enum` for the case and a `union` for the payloads | Each constant is the case's number in the source (below) |
 | `option<T>`, `result<T, E>` | generated tagged structs | |
 | `T fn(P…)` | `fahr_fn` | A handle, not a C function pointer (2.3) |
+
+**Decided: an enum's C constants are the source's numbers, and the wire carries places.** In C each case is the number the source
+gives it, so with `enum Http : u16 { ok = 200, not_found = 404 }` the constant `PREFIX_Http_ok` is 200. A case the source gives no
+number (`as` gives `Undefined` for one) is its place from 0, as a C enum with no numbers would have it. What crosses stays the case's
+place, as 1.4 says: the glue turns the constant into the place on the way in and the place into the constant on the way out, and a
+value that is no case's constant is `FAHR_BAD_INPUT`. An enum two of whose cases would have the same constant that way, as
+`{ a = 5, b, c = 1 }` where `b` is 1 by its place, or with a number a C enum constant cannot hold, is refused. The manifest gives
+each case both, its `tag` (the place) and its `number` (the constant).
 
 **`Undefined`.** A `panic i64` result can be `Undefined` unless frc can show otherwise, and frc keeps it as the lowest value
 (`INT64_MIN` for `i64`). **Decided: such a result is the status `FAHR_UNDEFINED`,** and a result frc shows defined, by a range or
