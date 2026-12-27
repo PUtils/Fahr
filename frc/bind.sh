@@ -65,9 +65,12 @@ for n in $(printf '%s' "$exports" | tr ',' ' '); do
 done
 [ -s "$tmpd/chosen" ] || { echo "frc bind: there is nothing to bind" >&2; exit 1; }
 
+# The module's structs, enums and functions with their types, as frc's signature table has them, once frc has checked it
+"$launcher" sigs "$file" > "$tmpd/types" || { echo "frc bind: $file does not check" >&2; exit 1; }
+
 # The bind form, next to the file
 synth=$(dirname "$file")/.frcbind.$$.fahr
-{ cat "$file"; awk -f "$here/bind.awk" -v what=fahr "$tmpd/chosen"; } > "$synth" || exit 1
+{ cat "$file"; awk -f "$here/bind_types.awk" -f "$here/bind.awk" -v what=fahr -v types="$tmpd/types" "$tmpd/chosen"; } > "$synth" || exit 1
 FRC_BIND_FORM=1 "$launcher" asm "$synth" > "$tmpd/a.nfahr" 2> "$tmpd/err" || {
     cat "$tmpd/a.nfahr" "$tmpd/err" | sed "s|$(basename "$synth")|$(basename "$file") (with the bind form)|g" >&2
     echo "frc bind: the bind form of $file does not build" >&2
@@ -113,7 +116,7 @@ bytes() { od -An -v -tu1 -j "$1" -N "$2" "$nfb" | awk '{ s = ""; for (i = 1; i <
 src=$(basename "$file")
 for what in h c json; do
     case $what in h) out=$dir/$prefix.h ;; c) out=$dir/$prefix.c ;; json) out=$dir/$prefix.bind.json ;; esac
-    awk -f "$here/bind.awk" -v what=$what -v module="$module" -v prefix="$prefix" -v source="$src" -v bytecode="$tmpd/bytecode" \
+    awk -f "$here/bind_types.awk" -f "$here/bind.awk" -v what=$what -v types="$tmpd/types" -v module="$module" -v prefix="$prefix" -v source="$src" -v bytecode="$tmpd/bytecode" \
         "$tmpd/chosen" > "$tmpd/out" || exit 1
     mv "$tmpd/out" "$out"
 done

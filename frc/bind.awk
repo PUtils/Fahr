@@ -59,6 +59,34 @@ function parse_type(t,    w, n, i, rest) {
     return 1
 }
 
+# The type id into T_kind (int, bool, f64, str, void or agg), T_bits, T_signed, T_mode, T_lo, T_hi, T_base, T_text (the element's, for
+# an array) and T_count (0, N for T[N], -1 for T[]); 0 if it cannot be bound, with T_why saying why when there is more to say.
+function ty_fill(id, result,    k, e) {
+    T_kind = ""; T_bits = 0; T_signed = 0; T_mode = ""; T_lo = ""; T_hi = ""; T_base = ""; T_count = 0; T_why = ""
+    k = ty_kind(id)
+    e = id
+    if (k == "arr") {
+        T_count = TLEN[id]
+        e = TEL[id]
+        k = ty_kind(e)
+        if (k != "int" && k != "bool" && k != "f64") return 0
+    }
+    T_text = ty_fahr(e)
+    if (k == "void" || k == "bool" || k == "f64" || k == "str") { T_kind = k; T_base = T_text; return 1 }
+    if (k == "int") {
+        T_kind = "int"; T_bits = TB[e]; T_signed = TS[e]; T_mode = TM[e]; T_base = ty_base(e)
+        if (TR[e]) { T_lo = TLO[e]; T_hi = THI[e] }
+        return 1
+    }
+    if (ty_agg(id)) {
+        T_why = ty_why(id, 0)
+        if (T_why != "") return 0
+        T_kind = "agg"; T_base = T_text
+        return 1
+    }
+    return 0
+}
+
 function ctype(kind, bits, signed) {
     if (kind == "bool") return "bool"
     if (kind == "f64") return "double"
@@ -97,41 +125,30 @@ function names(text, n) { return (" " text " ") ~ ("[^A-Za-z0-9_]" n "[^A-Za-z0-
         if (hw[i] ~ /^(async|throws)/ || hw[i] ~ /^(wait|err)$/) { fail(name ": an async or throwing function cannot be bound yet"); next }
         rt = rt (rt == "" ? "" : " ") hw[i]
     }
-    if (rt == "" || !parse_type(rt)) { fail(name ": its result, " rt ", cannot be bound yet"); next }
+    if (!(name in FN_np)) { fail(name ": frc gives no types for it"); next }
+    # The result and the parameters, as frc's signature table has them
+    if (!ty_fill(FN_rty[name], 1)) { fail(name ": its result, " rt ", cannot be bound yet" (T_why != "" ? ": " T_why : "")); next }
+    if (T_count != 0) { fail(name ": its result, " rt ", cannot be bound yet"); next }
     X_rtype[nx] = rt; X_rkind[nx] = T_kind; X_rbits[nx] = T_bits; X_rsigned[nx] = T_signed; X_rmode[nx] = T_mode; X_rbase[nx] = T_base
-    X_var[nx] = T_kind == "str"
-    # Parameters
+    X_rty[nx] = FN_rty[name]
+    X_var[nx] = T_kind == "str" || T_kind == "agg"
+    if (T_kind == "agg") { ty_need(FN_rty[name]); ty_mark(FN_rty[name], "out", 0) }
     np = 0
-    plist = trim(plist)
-    if (plist != "") {
-        if (plist ~ /[<(*]/) { fail(name ": a parameter that is not a number, a bool, an f64, a str or an array of the numbers cannot be bound yet"); next }
-        m = split(plist, ps, /,/)
-        for (j = 1; j <= m; j++) {
-            p = trim(ps[j])
-            k = split(p, pw, /[ \t]+/)
-            pass = ""
-            first = 1
-            if (pw[1] ~ /^(read|edit|copy)$/) { pass = pw[1]; first = 2 }
-            pn = pw[k]
-            ptxt = ""
-            for (i = first; i < k; i++) ptxt = ptxt (ptxt == "" ? "" : " ") pw[i]
-            count = 0
-            if (match(ptxt, /\[[0-9]+\]$/)) {
-                count = substr(ptxt, RSTART + 1, RLENGTH - 2) + 0
-                ptxt = trim(substr(ptxt, 1, RSTART - 1))
-                if (count < 1) { fail(name ": its parameter " pn " is an empty array"); next }
-            } else if (match(ptxt, /\[\]$/)) {
-                count = -1
-                ptxt = trim(substr(ptxt, 1, RSTART - 1))
-            }
-            if (!parse_type(ptxt) || T_kind == "void" || count != 0 && (T_lo != "" || T_kind == "str")) { fail(name ": its parameter " pn ", " p ", cannot be bound yet"); next }
-            if (pass == "edit" && count == 0) { fail(name ": a parameter lent to edit that is not an array cannot be bound yet"); next }
-            np++
-            P_name[nx, np] = pn; P_type[nx, np] = ptxt; P_kind[nx, np] = T_kind; P_bits[nx, np] = T_bits
-            P_signed[nx, np] = T_signed; P_mode[nx, np] = T_mode; P_lo[nx, np] = T_lo; P_hi[nx, np] = T_hi; P_base[nx, np] = T_base
-            P_count[nx, np] = count; P_pass[nx, np] = pass
-            if (count < 0 || T_kind == "str") X_var[nx] = 1
-        }
+    for (j = 1; j <= FN_np[name]; j++) {
+        pass = FN_pass[name, j] == 1 ? "read" : FN_pass[name, j] == 2 ? "edit" : ""
+        pn = FN_pname[name, j]
+        p = (pass != "" ? pass " " : "") ty_fahr(FN_pty[name, j]) " " pn
+        if (!ty_fill(FN_pty[name, j], 0) || T_kind == "void") { fail(name ": its parameter " pn ", " p ", cannot be bound yet" (T_why != "" ? ": " T_why : "")); next }
+        count = T_count
+        if (count != 0 && (T_lo != "" || T_kind == "str" || T_kind == "agg")) { fail(name ": its parameter " pn ", " p ", cannot be bound yet"); next }
+        if (pass == "edit" && count == 0) { fail(name ": a parameter lent to edit that is not an array cannot be bound yet"); next }
+        ptxt = T_text
+        np++
+        P_name[nx, np] = pn; P_type[nx, np] = ptxt; P_kind[nx, np] = T_kind; P_bits[nx, np] = T_bits
+        P_signed[nx, np] = T_signed; P_mode[nx, np] = T_mode; P_lo[nx, np] = T_lo; P_hi[nx, np] = T_hi; P_base[nx, np] = T_base
+        P_count[nx, np] = count; P_pass[nx, np] = pass; P_ty[nx, np] = FN_pty[name, j]
+        if (count < 0 || T_kind == "str" || T_kind == "agg") X_var[nx] = 1
+        if (T_kind == "agg") { ty_need(FN_pty[name, j]); ty_mark(FN_pty[name, j], "in", 0) }
     }
     X_np[nx] = np
     # How many bytes the arguments take, when that is known, and the answer after the status, at most
@@ -197,7 +214,7 @@ function fahr_back(x, j, count, len,    e, k) {
     print "        if (" k " in 0.." len ") {"
     print "            " (P_kind[x, j] == "int" ? P_base[x, j] : P_kind[x, j]) " " e " = " P_name[x, j] "[" k "];"
     # An element Undefined after the call: the answer is FAHR_UNDEFINED, as for a result
-    if (P_kind[x, j] == "int" && P_mode[x, j] == "panic") print "            if (" e " is Undefined) { ret fahr_bind_say(1, 0, false); }"
+    if (P_kind[x, j] == "int" && P_mode[x, j] == "panic" && P_signed[x, j]) print "            if (" e " is Undefined) { ret fahr_bind_say(1, 0, false); }"
     print "            fahr_ok = fahr_ok and fahr_bind_put(" fahr_word(P_kind[x, j], P_bits[x, j], P_signed[x, j], e) ");"
     print "        }"
     print "    }"
@@ -210,6 +227,8 @@ function fahr_out(    x, j, n, size, args, refuse, any_str_in, any_str_out, outn
         for (j = 1; j <= X_np[x]; j++) if (P_kind[x, j] == "str") any_str_in = 1
         if (16 + X_outb[x] > outn) outn = 16 + X_outb[x]
     }
+    for (x = 1; x <= AG_n; x++) if (ty_has_str(AG[x], 0)) { any_str_in = 1; any_str_out = 1 }
+    for (x = 1; x <= nx; x++) if (X_rkind[x] == "agg") outn = OUTROOM
     if (any_str_out) outn = OUTROOM
     print ""
     print "// What frc bind adds. Written by frc bind: do not edit."
@@ -340,14 +359,23 @@ function fahr_out(    x, j, n, size, args, refuse, any_str_in, any_str_out, outn
     print "    if (has_value) { ok = fahr_bind_put(value); }"
     print "    ret fahr_bind_send();"
     print "}"
+    fb_types()
     for (x = 1; x <= nx; x++) {
         print ""
         print "ngc i64 in 0..8 fahr_bind_" x "() {"
+        if (AG_n > 0) {
+            print "    fahr_bad = false;"
+            print "    fahr_undef = false;"
+        }
         args = ""
         for (j = 1; j <= X_np[x]; j++) {
             refuse = " { ret fahr_bind_say(2, " (j - 1) ", true); }"
             n = P_count[x, j]
-            if (P_kind[x, j] == "str") {
+            if (P_kind[x, j] == "agg") {
+                print "    " P_type[x, j] " " P_name[x, j] " = fahr_bind_get_" P_ty[x, j] "();"
+                print "    if (fahr_bad)" refuse
+                args = args (j > 1 ? ", " : "") P_name[x, j]
+            } else if (P_kind[x, j] == "str") {
                 print "    if (not fahr_bind_has(8))" refuse
                 print "    modulo u64 fahr_w" j " = fahr_bind_next();"
                 print "    if (not (fahr_w" j " in 0.." ROOM + 1 "))" refuse
@@ -388,7 +416,7 @@ function fahr_out(    x, j, n, size, args, refuse, any_str_in, any_str_out, outn
             print "    " X_rtype[x] " fahr_res = " X_name[x] "(" args ");"
             if (X_rkind[x] == "int" && X_rmode[x] == "panic") print "    if (fahr_res is Undefined) { ret fahr_bind_say(1, 0, false); }"
         }
-        if (X_edits[x] == 0 && X_rkind[x] != "str") {
+        if (X_edits[x] == 0 && X_rkind[x] != "str" && X_rkind[x] != "agg") {
             if (X_rkind[x] == "void") print "    ret fahr_bind_say(0, 0, false);"
             else print "    ret fahr_bind_say(0, " fahr_word(X_rkind[x], X_rbits[x], X_rsigned[x], "fahr_res") ", true);"
         } else {
@@ -396,6 +424,10 @@ function fahr_out(    x, j, n, size, args, refuse, any_str_in, any_str_out, outn
             print "    fahr_out_at = 0;"
             print "    bool fahr_ok = fahr_bind_put(1) and fahr_bind_put(0);"
             if (X_rkind[x] == "str") print "    fahr_ok = fahr_ok and fahr_bind_put_str(fahr_res);"
+            else if (X_rkind[x] == "agg") {
+                fb_put(X_rty[x], "fahr_res", "    ", "r")
+                print "    if (fahr_undef) { ret fahr_bind_say(1, 0, false); }"
+            }
             else if (X_rkind[x] != "void") print "    fahr_ok = fahr_ok and fahr_bind_put(" fahr_word(X_rkind[x], X_rbits[x], X_rsigned[x], "fahr_res") ");"
             for (j = 1; j <= X_np[x]; j++) if (P_pass[x, j] == "edit") {
                 if (P_count[x, j] > 0) fahr_back(x, j, P_count[x, j], P_count[x, j])
@@ -433,14 +465,16 @@ function cparams(x,    j, s, v) {
     s = prefix "_module *fahr_self"
     for (j = 1; j <= X_np[x]; j++) {
         v = cname(P_name[x, j])
-        if (P_kind[x, j] == "str") s = s ", const char *" v ", size_t " v "_len"
+        if (P_kind[x, j] == "agg") s = s ", const " ty_c(P_ty[x, j]) " *" v
+        else if (P_kind[x, j] == "str") s = s ", const char *" v ", size_t " v "_len"
         else if (P_count[x, j] == 0) s = s ", " ctype(P_kind[x, j], P_bits[x, j], P_signed[x, j]) " " v
         else {
             s = s ", " (P_pass[x, j] == "edit" ? "" : "const ") ctype(P_kind[x, j], P_bits[x, j], P_signed[x, j]) " *" v
             if (P_count[x, j] < 0) s = s ", size_t " v "_count"
         }
     }
-    if (X_rkind[x] != "void") s = s ", " ctype(X_rkind[x], X_rbits[x], X_rsigned[x]) " *out"
+    if (X_rkind[x] == "agg") s = s ", " ty_c(X_rty[x]) " *out"
+    else if (X_rkind[x] != "void") s = s ", " ctype(X_rkind[x], X_rbits[x], X_rsigned[x]) " *out"
     return s
 }
 
@@ -457,6 +491,11 @@ function h_out(    x, j, g, v) {
     print "#include \"fahr_rt.h\""
     print ""
     print "typedef struct " prefix "_module " prefix "_module;"
+    if (AG_n > 0) {
+        print ""
+        print "/* The structs, enums, options and results the functions take and give. */"
+        c_types()
+    }
     print ""
     print "/* The capabilities the module asks for, besides the bind capability. Each is granted with fahr_grant, or a call that reaches it"
     print "   ends with FAHR_NO_CAPABILITY. */"
@@ -486,6 +525,8 @@ function h_out(    x, j, g, v) {
             else if (P_count[x, j] < 0) print "   " v ": " v "_count values, " MOST " at most."
         }
         if (X_rkind[x] == "str") print "   out: on FAHR_OK, the str it gives, in memory the glue allocated, with a 0 after it: free out->data with fahr_free."
+        else if (X_rkind[x] == "agg" && ty_has_str(X_rty[x], 0)) print "   out: on FAHR_OK, what it gives; the str in it are in memory the glue allocated: free them with " ty_c(X_rty[x]) "_free."
+        for (j = 1; j <= X_np[x]; j++) if (P_kind[x, j] == "agg" && ty_has_str(P_ty[x, j], 0)) print "   " cname(P_name[x, j]) ": each str in it is UTF-8, or FAHR_REFUSED."
         for (r = 1; r <= X_nr[x]; r++) print "   requires " R_text[x, r] ": FAHR_REFUSED with param " X_np[x] " when it does not hold."
         if (X_var[x]) print "   The arguments, encoded, take " ROOM " bytes at most: FAHR_TOO_LARGE past that."
         print "*/"
@@ -524,7 +565,7 @@ function c_out(    x, j, v, t, c, maxin, maxout, maxp, sizes, uses_f64, any_var,
         if (X_outb[x] > maxout) maxout = X_outb[x]
         if (X_np[x] > maxp) maxp = X_np[x]
         if (X_var[x]) any_var = 1
-        if (X_rkind[x] == "str") any_str = 1
+        if (X_rkind[x] == "str" || X_rkind[x] == "agg") any_str = 1
     }
     if (any_var) maxin = ROOM
     if (any_str) maxout = OUTROOM - 16
@@ -555,8 +596,9 @@ function c_out(    x, j, v, t, c, maxin, maxout, maxp, sizes, uses_f64, any_var,
     print ""
     uses_f64 = 0
     for (x = 1; x <= nx; x++) for (j = 1; j <= X_np[x]; j++) if (P_kind[x, j] == "f64") uses_f64 = 1
+    if (F64_in) uses_f64 = 1
     if (uses_f64) {
-        print "static uint64_t fahr_f64_bits(double d)"
+        print "static inline uint64_t fahr_f64_bits(double d)"
         print "{"
         print "    uint64_t v;"
         print "    memcpy(&v, &d, 8);"
@@ -564,6 +606,7 @@ function c_out(    x, j, v, t, c, maxin, maxout, maxp, sizes, uses_f64, any_var,
         print "}"
         print ""
     }
+    c_codec()
     print "fahr_status " prefix "_open(const fahr_options *opts, " prefix "_module **out)"
     print "{"
     print "    fahr_status s;"
@@ -622,17 +665,34 @@ function c_out(    x, j, v, t, c, maxin, maxout, maxp, sizes, uses_f64, any_var,
                 print "        return FAHR_BAD_MODULE;"
                 print "    }"
                 print "    q = 8 + (size_t)len;"
+            } else if (X_rkind[x] == "agg") {
+                # Decoded whole into v, and given to the caller only once every edit after it is checked too
+                fail_free = ty_has_str(X_rty[x], 0) ? "        " ty_c(X_rty[x]) "_free(&v);\n" : ""
+                print "    fahr_status s;"
+                print "    " ty_c(X_rty[x]) " v;"
+                print "    memset(&v, 0, sizeof v);"
+                print "    s = fahr_get_" X_rty[x] "(r, n, &q, &v);"
+                print "    if (s != FAHR_OK) {"
+                printf "%s", fail_free
+                print "        return s;"
+                print "    }"
+                print "    size_t q0 = q;"
             } else if (X_rkind[x] != "void") print "    q = 8;"
             for (j = 1; j <= X_np[x]; j++) if (P_pass[x, j] == "edit") {
                 print "    if (n < q + 8 || fahr_get64(r + q) != m->count[" j - 1 "] || (n - q - 8) / 8 < m->count[" j - 1 "]) {"
+                if (X_rkind[x] == "agg") printf "%s", fail_free
                 print "        return FAHR_BAD_MODULE;"
                 print "    }"
                 print "    q += 8 + 8 * m->count[" j - 1 "];"
             }
             print "    if (q != n) {"
+            if (X_rkind[x] == "agg") printf "%s", fail_free
             print "        return FAHR_BAD_MODULE;"
             print "    }"
-            if (X_rkind[x] == "str") {
+            if (X_rkind[x] == "agg") {
+                print "    *(" ty_c(X_rty[x]) " *)m->out = v;"
+                print "    q = q0;"
+            } else if (X_rkind[x] == "str") {
                 print "    {"
                 print "        fahr_str *o = m->out;"
                 print "        o->data = malloc((size_t)len + 1);"
@@ -663,12 +723,17 @@ function c_out(    x, j, v, t, c, maxin, maxout, maxp, sizes, uses_f64, any_var,
         print "{"
         print "    " prefix "_module *m = fahr_self;"
         print "    size_t p = 0;"
+        for (j = 1; j <= X_np[x]; j++) if (P_kind[x, j] == "agg") { print "    fahr_status fahr_s;"; break }
         print "    if (fahr_busy()) {"
         print "        return FAHR_BUSY;"
         print "    }"
         for (j = 1; j <= X_np[x]; j++) {
             v = cname(P_name[x, j])
-            if (P_kind[x, j] == "str") {
+            if (P_kind[x, j] == "agg") {
+                print "    if (" v " == NULL) {"
+                print "        return FAHR_BAD_INPUT;"
+                print "    }"
+            } else if (P_kind[x, j] == "str") {
                 print "    if (" v " == NULL && " v "_len > 0) {"
                 print "        return FAHR_BAD_INPUT;"
                 print "    }"
@@ -687,7 +752,12 @@ function c_out(    x, j, v, t, c, maxin, maxout, maxp, sizes, uses_f64, any_var,
         }
         for (j = 1; j <= X_np[x]; j++) {
             v = cname(P_name[x, j])
-            if (P_kind[x, j] == "str") {
+            if (P_kind[x, j] == "agg") {
+                print "    fahr_s = fahr_put_" P_ty[x, j] "(m->args, sizeof m->args, &p, " v ");"
+                print "    if (fahr_s != FAHR_OK) {"
+                print "        return fahr_s;"
+                print "    }"
+            } else if (P_kind[x, j] == "str") {
                 print "    if (sizeof m->args - p < 8 || " v "_len > sizeof m->args - p - 8) {"
                 print "        return FAHR_TOO_LARGE;"
                 print "    }"
@@ -734,10 +804,13 @@ function jesc(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
 function json_out(    x, j, s, r, k, ptype) {
     printf "{\"what\":\"module\",\"module\":\"%s\",\"source\":\"%s\",\"prefix\":\"%s\",\"bind_pc\":%s,\"bind_cap\":32,\"capabilities\":[%s],\"exports\":%d,\"in_room\":%d}\n", \
         jesc(module), jesc(source), jesc(prefix), bind_pc, caps_list, nx, ROOM
+    ty_json_types()
     for (x = 1; x <= nx; x++) {
         s = ""
         for (j = 1; j <= X_np[x]; j++) {
-            if (P_count[x, j] == 0) {
+            if (P_kind[x, j] == "agg") {
+                s = s (j > 1 ? "," : "") sprintf("{\"name\":\"%s\",\"type\":\"%s\",\"wire\":\"value\",\"value\":%d}", jesc(P_name[x, j]), jesc(P_type[x, j]), P_ty[x, j])
+            } else if (P_count[x, j] == 0) {
                 s = s (j > 1 ? "," : "") sprintf("{\"name\":\"%s\",\"type\":\"%s\",\"wire\":\"%s\"}", jesc(P_name[x, j]), jesc(P_type[x, j]), wire(P_kind[x, j], P_bits[x, j], P_signed[x, j]))
             } else {
                 ptype = P_type[x, j] (P_count[x, j] > 0 ? "[" P_count[x, j] "]" : "[]")
@@ -748,13 +821,15 @@ function json_out(    x, j, s, r, k, ptype) {
         }
         r = ""
         for (k = 1; k <= X_nr[x]; k++) r = r (k > 1 ? "," : "") "\"" jesc(R_text[x, k]) "\""
-        printf "{\"what\":\"export\",\"no\":%d,\"name\":\"%s\",\"in_bytes\":%s,\"out_bytes\":%s,\"params\":[%s],\"result\":{\"type\":\"%s\",\"wire\":\"%s\",\"undefined\":%s},\"requires\":[%s]}\n", \
-            x, jesc(X_name[x]), (X_var[x] ? "null" : X_inb[x]), ((X_var[x] || X_rkind[x] == "str") ? "null" : X_outb[x]), s, jesc(X_rtype[x]), \
-            wire(X_rkind[x], X_rbits[x], X_rsigned[x]), (X_rkind[x] == "int" && X_rmode[x] == "panic") ? "true" : "false", r
+        printf "{\"what\":\"export\",\"no\":%d,\"name\":\"%s\",\"in_bytes\":%s,\"out_bytes\":%s,\"params\":[%s],\"result\":{\"type\":\"%s\",\"wire\":\"%s\"%s,\"undefined\":%s},\"requires\":[%s]}\n", \
+            x, jesc(X_name[x]), (X_var[x] ? "null" : X_inb[x]), ((X_var[x] || X_rkind[x] == "str" || X_rkind[x] == "agg") ? "null" : X_outb[x]), s, jesc(X_rtype[x]), \
+            (X_rkind[x] == "agg" ? "value" : wire(X_rkind[x], X_rbits[x], X_rsigned[x])), (X_rkind[x] == "agg" ? ",\"value\":" X_rty[x] : ""), \
+            (X_rkind[x] == "int" && X_rmode[x] == "panic" || X_rkind[x] == "agg") ? "true" : "false", r
     }
 }
 
 BEGIN {
+    if (types != "") ty_load(types)
     # The bytes a call's arguments can take: the bind form's input buffer, less the word that says how many there are
     ROOM = 4088
     # The elements a T[] can have: as many words as fit in that
