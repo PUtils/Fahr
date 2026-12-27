@@ -431,10 +431,13 @@ A library is one or more `.fahr` files with a `.ifahr` next to each, its **inter
 
 frc itself reads one source and writes to standard output, with no files of its own, so the launcher does the linking. `frc sigs` turns a `.ifahr` into a compact table of its signatures, and a `.fahr` that checks into one of its structs, enums and functions, which frc bind reads; `frc imports` lists the modules a file imports. For a check, the launcher finds each imported module's `.ifahr` under the project folder (a dot in the name is a folder), turns it and any sibling `.ifahr` into tables, and gives them to frc ahead of the source, each tagged as a module the file uses or as the interface the file is checked against. An imported function is trusted at its declared signature; final code is still written for the whole program at once.
 
+**A build compiles the modules with the program.** For `asm` and `build`, and so for `frc bind`, the launcher checks the program as a check would, then checks each module it imports, and each module those import, on its own against its `.ifahr`, and puts each one's source, the `.fahr` beside that `.ifahr`, after the program's, those a module imports before it. frc makes one program of them before it parses anything ([`units.mfahr`](units.mfahr)): a module's own top-level names become `module.name` wherever it uses them, so a private `helper` in two modules, or in a module and the program, stays two; each unit's imports turn the names it brings in into those same `module.name`s, `alias.x` and `module.x` included; and the imports go. The modules' tokens come before the program's, as a name is known only after it is declared, and every place in the program's source is where it was. The whole program is compiled under the program's own `fahr.config`: whether each module should keep its own, as its own check does, is still open. A module needs its `.fahr` beside its `.ifahr`, and a `@` constant brought in by an import is not built yet.
+
 Not yet: calling a qualified name as `geometry.area(s)` (import the name in braces to call it), importing a `@LABEL`, a module name of more than one segment at a use site, and naming library folders with `modules` in `fahr.config`.
 
 | File | What it does |
 |---|---|
+| [`units.mfahr`](units.mfahr) | Whole-program builds: the imported modules' sources after the program's, made one program by their names before it is parsed |
 | [`modules.mfahr`](modules.mfahr) | Interfaces and imports: the `sigs` and `imports` commands, reading the signature tables the launcher feeds in, binding imported names, and checking a library against its interface |
 
 ## The code it writes

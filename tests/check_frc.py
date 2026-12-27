@@ -167,6 +167,97 @@ def check_packages(bad):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_builds(bad):
+    """Whole-program builds: frc build compiles every module a program imports with it, and each module's private names
+    stay its own. Each project is built and run through the launcher on disk; it needs microFahr's nfas and mfrun."""
+    frc = os.path.join(ROOT, "frc", "frc")
+    tools = os.environ.get("MFAHR", os.path.join(ROOT, "..", "microFahr", "build"))
+    if not (os.path.exists(os.path.join(tools, "nfas")) and os.path.exists(os.path.join(tools, "mfrun"))):
+        print("frc: the build-and-run cases for imports were skipped: microFahr's nfas and mfrun are not in " + tools)
+        return
+
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def build_run(label, main, want, part=""):
+        exe = os.path.join(tempfile.mkdtemp(prefix="frcrun"), "run")
+        r = subprocess.run([frc, "build", main, "-o", exe], capture_output=True, timeout=600)
+        out = r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+        if part:
+            if r.returncode == 0 or part not in out:
+                bad.append(f"build {label}: should be refused, saying {part!r}, and gives {r.returncode} and {out!r}")
+            return
+        if r.returncode != 0:
+            bad.append(f"build {label}: should build, and gives {r.returncode} and {out!r}")
+            return
+        r = subprocess.run([exe], capture_output=True, timeout=300)
+        if r.returncode != want:
+            bad.append(f"build {label}: should end with {want}, and ends with {r.returncode}")
+
+    build_run("examples/modules", os.path.join(ROOT, "examples", "modules", "main.fahr"), 6)
+    tmp = tempfile.mkdtemp(prefix="frcbuild")
+    try:
+        # Two modules, one importing the other; helper is a private name in both and the program's own too, and a field
+        # of Cube; Kind's cases cross a module; util is used through an as name.
+        nest = os.path.join(tmp, "nest")
+        write(os.path.join(nest, "fahr.config"), "underentry print 70;\n")
+        write(os.path.join(nest, "geo", "shapes.ifahr"),
+              "struct Shape { panic i64 w; panic i64 h; }\nenum Kind { flat, tall }\n"
+              "ngc panic i64 area(read Shape s);\nngc Kind kind(read Shape s);\n")
+        write(os.path.join(nest, "geo", "shapes.fahr"),
+              "struct Shape { panic i64 w; panic i64 h; }\nenum Kind { flat, tall }\n"
+              "ngc panic i64 helper(panic i64 x) { ret x + 0; }\n"
+              "ngc panic i64 area(read Shape s) { ret helper(s.w * s.h); }\n"
+              "ngc Kind kind(read Shape s) {\n    panic i64 h = s.h;\n    panic i64 w = s.w;\n"
+              "    if (h is Undefined or w is Undefined) { ret flat; }\n    if (h > w) { ret Kind.tall; }\n    ret flat;\n}\n")
+        write(os.path.join(nest, "geo", "solid", "cube.ifahr"),
+              "struct Cube { panic i64 w; panic i64 h; panic i64 depth; panic i64 helper; }\nngc panic i64 volume(read Cube c);\n")
+        write(os.path.join(nest, "geo", "solid", "cube.fahr"),
+              "import geo.shapes { Shape, area };\n"
+              "struct Cube { panic i64 w; panic i64 h; panic i64 depth; panic i64 helper; }\n"
+              "ngc panic i64 helper(panic i64 x) { ret x * 1; }\n"
+              "ngc panic i64 volume(read Cube c) {\n    Shape s = 0;\n    s.w = c.w;\n    s.h = c.h;\n"
+              "    ret helper(area(s) * c.depth) + c.helper;\n}\n")
+        write(os.path.join(nest, "util.ifahr"), "struct Pair { panic i64 a; panic i64 b; }\nngc panic i64 sum(read Pair p);\n")
+        write(os.path.join(nest, "util.fahr"), "struct Pair { panic i64 a; panic i64 b; }\nngc panic i64 sum(read Pair p) { ret p.a + p.b; }\n")
+        nest_main = ("import geo.shapes { Shape, kind };\nimport geo.solid.cube { Cube, volume };\nimport util as u;\n"
+                     "ngc panic i64 helper() { ret 1; }\n"
+                     "ngc panic i64 main() {\n    Shape s = 0;\n    s.w = 2;\n    s.h = 3;\n    Cube c = 0;\n    c.w = s.w;\n"
+                     "    c.h = s.h;\n    c.depth = 4;\n    c.helper = 5;\n    u.Pair p = 0;\n    p.a = 1000;\n"
+                     "    panic i64 k = match (kind(s)) {\n        flat => 0,\n        tall => 100,\n    };\n"
+                     "    ret volume(c) + k + helper() + p.a;\n}\n")
+        write(os.path.join(nest, "main.fahr"), nest_main)
+        build_run("nested imports", os.path.join(nest, "main.fahr"), 1130 % 256)
+        # What is refused: a name the module keeps to itself, a module with no source beside its interface, and a
+        # module that does not check.
+        write(os.path.join(nest, "private.fahr"), "import geo.shapes { helper };\nngc panic i64 main() { ret 0; }\n")
+        build_run("a private name", os.path.join(nest, "private.fahr"), 0, "does not make helper public")
+        write(os.path.join(nest, "bare.ifahr"), "ngc panic i64 one();\n")
+        write(os.path.join(nest, "nobody.fahr"), "import bare { one };\nngc panic i64 main() { ret 0; }\n")
+        build_run("a module with no source", os.path.join(nest, "nobody.fahr"), 0, "has no source beside")
+        write(os.path.join(nest, "broken.ifahr"), "ngc panic i64 one();\n")
+        write(os.path.join(nest, "broken.fahr"), "ngc panic i64 one() { ret x; }\n")
+        write(os.path.join(nest, "usebroken.fahr"), "import broken { one };\nngc panic i64 main() { ret 0; }\n")
+        build_run("a module that does not check", os.path.join(nest, "usebroken.fahr"), 0, "the module broken does not check")
+        # A library from a git dependency, pinned in fahr.lock, built with the program.
+        if shutil.which("git"):
+            repo, gproj = os.path.join(tmp, "repo"), os.path.join(tmp, "gproj")
+            write(os.path.join(repo, "geometry.ifahr"), "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n")
+            write(os.path.join(repo, "geometry.fahr"), "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s) { ret s.w; }\n")
+            for a in (["init", "-q"], ["config", "user.email", "t@t.t"], ["config", "user.name", "t"], ["add", "-A"],
+                      ["commit", "-q", "-m", "one"], ["tag", "v1.0.0"]):
+                subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True)
+            write(os.path.join(gproj, "fahr.config"), f'libs {{ geometry version "1.0.0" git "file://{repo}"; }}\n')
+            write(os.path.join(gproj, "main.fahr"),
+                  "import geometry { area, Shape };\nngc panic i64 main() {\n    Shape s = 0;\n    s.w = 9;\n"
+                  "    panic i64 a = area(s);\n    if (a is Undefined) { ret 1; }\n    ret a;\n}\n")
+            build_run("a git dependency", os.path.join(gproj, "main.fahr"), 9)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_registry(bad):
     """The launcher's registry source (frc/pkg.sh with FRC_REGISTRY): a library is fetched from a local registry by
     version, its bundle checked against the sha256 src-digest (always) and the index signature (best-effort,
@@ -886,6 +977,7 @@ def main():
         bad.append(f"the examples/fileio project: should check clean, and gives {r.returncode} and {proj_out!r}")
     check_packages(bad)
     check_registry(bad)
+    check_builds(bad)
     check_sigdiff(bad)
     # `frc symbols FILE` reports the declarations and references frc's own resolver found, one JSON object a line. A
     # clean program gives every declaration (functions, parameters, locals) and every use that binds to one of them,
@@ -948,7 +1040,7 @@ def main():
             bad.append(f"{where}: part {d} of the tree differs: frc has {a[d - 3:d + 3]}, and the grammar {b[d - 3:d + 3]}")
     if bad:
         sys.exit("\n".join(bad[:10] + [f"{len(bad)} of {len(cases)} are wrong"]))
-    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, {len(OPTIONS) + len(CASES)} of fahr.config and recursion, {len(MODULES)} of separate compilation with the example project linked on disk, and the symbols command on a program and a refused one")
+    print(f"frc: {fixed} programs and examples and {count} made-up ones, each with the tree it should have, or refused, as {refusals} are. {len(WRONG)} checks of names and types, {len(PROOFS)} of proofs, {len(CONTRACTS)} of contracts and loops, {len(OPTIONS) + len(CASES)} of fahr.config and recursion, {len(MODULES)} of separate compilation with the example project linked on disk, builds of programs that import modules, run, and the symbols command on a program and a refused one")
 
 
 if __name__ == "__main__":

@@ -677,4 +677,18 @@ global {
     i64 in 0..TYPES[SYMS] impl_for_type; // each impl of a trait: its type
     i64 in 0..SYMS[SYMS] impl_for_trait;
     i64 in 0..SYMS impls;
+
+    // Whole-program builds: the modules a program imports, after its own source (units.mfahr)
+    i64 in 0..256 units;                // module units after the program's own
+    i64 in 0..SRC1[256] unit_from;      // where each starts in src: its blanked line
+    i64 in 0..SRC1[256] unit_name_at;   // its module's name, in that line
+    i64 in 0..SRC1[256] unit_name_len;
+    i64 in 0..NAMES[256] unit_module;
+    i64 in 0..TOKENS[257] unit_tok;     // its first token; the program's are from 1
+    i64 in 0..NAMES[8192] map_from;     // the names the unit being joined renames
+    i64 in 0..8193 maps;
+    i64 in 0..NAMES[NAMES] rename_to;   // what each becomes
+    u8[NAMES] rename_how;               // 0 the name itself, 1 an as name before a dot, 2 a module's name written out
+    i64 in 0..65[NAMES] unit_segments;  // for 2, how many parts the module's name has
+    bool[TOKENS] tok_gone;              // an import's token, or one joined into the token before
 }
