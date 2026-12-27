@@ -551,7 +551,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   `option` or a `result` comes back encoded as [the bindings](../docs/design/bindings.md#14-the-encoding) encode it, in an area of 4088 bytes the call
   lends the host for its output, so such a host takes no `edit` parameter of its own. frc reads it with a cursor and checks each length against what the
   host wrote and the room, each `str` is UTF-8, each number fits its type and range, each case number names a case, and that nothing is left over. An
-  answer that is wrong halts the program with a code of its own, a host's fault the program cannot catch. A `str` in an array, a struct or a payload has the room every such
+  answer that is wrong halts the program with exit code 123, a host's fault the program cannot catch. The checks are code frc writes at the call, from
+  the type, with the UTF-8 routine next to `N_COPY`, and are not proved. A `str` in an array, a struct or a payload has the room every such
   `str` has, which such a host makes 4088 bytes. Not yet: `f32`, `i128` to `u256`, `i4` and `u4` arrays, a `T[]`, a list, a map and a handle.
 - **`assert c;`** is tested while the program runs, and one that does not hold stops it with 126, as `assertive` does. frc proves what comes after
   it from `c`.
