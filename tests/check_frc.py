@@ -5,6 +5,7 @@ the rules with the tree check_grammar.py's parser finds. frc has to refuse each 
 usage: check_frc.py [--random N] [--seed S]    MFC is where mfc is, and otherwise it is looked for next to this repository
 """
 import glob
+import hashlib
 import json
 import os
 import random
@@ -12,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 import check_grammar as grammar
@@ -104,12 +106,13 @@ def check_packages(bad):
             bad.append(f"packages: a folder dependency should check clean, and gives {rc} and {out!r}")
         if read(lock) is None or 'geometry folder "../geo"' not in read(lock):
             bad.append(f"packages: fahr.lock should pin the folder dependency, and is {read(lock)!r}")
-        # A registry source is refused until there is a registry.
+        # A registry source with no FRC_REGISTRY is refused, naming the library. (The registry resolver itself is
+        # exercised in check_registry, with a local fixture.)
         os.remove(lock)
         write(os.path.join(proj, "fahr.config"), 'libs { geometry version "1.0.0"; }\n')
         rc, out = check(proj)
-        if rc == 0 or "no registry yet" not in out:
-            bad.append(f"packages: a registry source should be refused for now, and gives {rc} and {out!r}")
+        if rc == 0 or "no registry configured" not in out:
+            bad.append(f"packages: a registry source with no FRC_REGISTRY should be refused, and gives {rc} and {out!r}")
         # A folder that is not there is an error, not a silent miss.
         write(os.path.join(proj, "fahr.config"), 'libs { geometry folder "../nope"; }\n')
         rc, out = check(proj)
@@ -160,6 +163,138 @@ def check_packages(bad):
                 rc, out = check(gproj)
                 if rc != 0 or f'commit "{tagged}"' not in read(glock):
                     bad.append(f"packages: fahr.lock should be honoured when the tag moves, and gives {rc} and {read(glock)!r}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def check_registry(bad):
+    """The launcher's registry source (frc/pkg.sh with FRC_REGISTRY): a library is fetched from a local registry by
+    version, its bundle checked against the sha256 src-digest (always) and the index signature (best-effort,
+    ssh-keygen -Y), unpacked, and pinned in fahr.lock. A tampered blob or a bad signature stops the build."""
+    geom_if = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
+    geom_fa = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s) { ret s.w; }\n"
+    main_fa = "import geometry { area, Shape };\nngc panic i64 use(read Shape s) { ret area(s); }\n"
+    frc = os.path.join(ROOT, "frc", "frc")
+
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def read(path):
+        return open(path).read() if os.path.exists(path) else None
+
+    def check(path, reg):
+        env = dict(os.environ, FRC_REGISTRY=reg, FRC_COLOR="never")
+        r = subprocess.run([frc, "check", path], capture_output=True, env=env, timeout=300)
+        return r.returncode, r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+
+    # The best-effort signature warning is not an error; drop it before checking a run came out clean.
+    def clean(out):
+        return "".join(ln for ln in errors_in(out).splitlines(True) if "signature not checked" not in ln)
+
+    tmp = tempfile.mkdtemp(prefix="frcreg")
+    try:
+        pkg = os.path.join(tmp, "pkgsrc")
+        write(os.path.join(pkg, "geometry.ifahr"), geom_if)
+        write(os.path.join(pkg, "geometry.fahr"), geom_fa)
+        reg = os.path.join(tmp, "registry")
+
+        # Publish a version: tar the package's files, store the blob content-addressed by its sha256, return the index row.
+        def publish(version):
+            blob = os.path.join(tmp, f"bundle-{version}.tar")
+            with tarfile.open(blob, "w") as t:
+                for f in ("geometry.ifahr", "geometry.fahr"):
+                    t.add(os.path.join(pkg, f), arcname=f)
+            data = open(blob, "rb").read()
+            digest = hashlib.sha256(data).hexdigest()
+            rel = f"blobs/{digest[:2]}/{digest}.tar"
+            write_bytes = os.path.join(reg, rel)
+            os.makedirs(os.path.dirname(write_bytes), exist_ok=True)
+            with open(write_bytes, "wb") as f:
+                f.write(data)
+            return version, f"sha256:{digest}", rel
+
+        rows = [publish("1.0.0"), publish("1.1.0")]
+        idx = os.path.join(reg, "index", "ge", "geometry")
+        write(idx, "".join(f"{v} {d} {rel}\n" for v, d, rel in rows))
+        write(os.path.join(reg, "root.txt"), "format 1\nprincipal registry@fahr\n")
+        digest_of = {v: d for v, d, _ in rows}
+
+        have_ssh = shutil.which("ssh-keygen") is not None
+        if have_ssh:
+            key = os.path.join(tmp, "regkey")
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "registry@fahr", "-f", key],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            pub = open(key + ".pub").read().split()
+            write(os.path.join(reg, "allowed_signers"), f"registry@fahr {pub[0]} {pub[1]}\n")
+            subprocess.run(["ssh-keygen", "-Y", "sign", "-f", key, "-n", "fahr-registry", idx],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+
+        def project(config):
+            p = os.path.join(tmp, "proj")
+            if os.path.exists(p):
+                shutil.rmtree(p)
+            os.makedirs(p)
+            write(os.path.join(p, "main.fahr"), main_fa)
+            write(os.path.join(p, "fahr.config"), config)
+            return p
+
+        # An exact version resolves, is pinned by src-digest, and re-checks clean honouring the lock.
+        p = project('libs { geometry version "1.0.0"; }\n')
+        rc, out = check(p, reg)
+        if rc != 0 or clean(out):
+            bad.append(f"registry: an exact version should resolve clean, and gives {rc} and {out!r}")
+        elif f'src-digest "{digest_of["1.0.0"]}"' not in (read(os.path.join(p, "fahr.lock")) or ""):
+            bad.append(f"registry: fahr.lock should pin the src-digest, and is {read(os.path.join(p, 'fahr.lock'))!r}")
+        else:
+            rc, out = check(p, reg)
+            if rc != 0 or clean(out):
+                bad.append(f"registry: honouring the lock should re-check clean, and gives {rc} and {out!r}")
+
+        # A ^range and latest both pick the newest version, 1.1.0.
+        for sel in ('version "^1.0"', "latest build"):
+            p = project(f"libs {{ geometry {sel}; }}\n")
+            rc, out = check(p, reg)
+            if rc != 0 or clean(out) or f'src-digest "{digest_of["1.1.0"]}"' not in (read(os.path.join(p, "fahr.lock")) or ""):
+                bad.append(f"registry: {sel} should pick 1.1.0, and gives {rc}, {out!r} and lock {read(os.path.join(p, 'fahr.lock'))!r}")
+
+        # An imported registry library with no FRC_REGISTRY is an error naming it.
+        p = project('libs { geometry version "1.0.0"; }\n')
+        r = subprocess.run([frc, "check", p], capture_output=True, env=dict(os.environ, FRC_COLOR="never"), timeout=300)
+        o = (r.stdout + r.stderr).decode(errors="replace")
+        if r.returncode == 0 or "no registry configured" not in o:
+            bad.append(f"registry: an imported registry library with no FRC_REGISTRY should be refused, and gives {r.returncode} and {o!r}")
+
+        # A tampered blob fails the sha256 check.
+        reg2 = os.path.join(tmp, "registry2")
+        shutil.copytree(reg, reg2)
+        with open(glob.glob(os.path.join(reg2, "blobs", "*", "*.tar"))[0], "ab") as f:
+            f.write(b"corrupt")
+        p = project('libs { geometry version "1.0.0"; }\n')
+        rc, out = check(p, reg2)
+        if rc == 0 or "may be tampered" not in out:
+            bad.append(f"registry: a tampered blob should fail the digest check, and gives {rc} and {out!r}")
+
+        # A present but bad signature is a hard error; no signature at all only warns (ssh-keygen needed to check either).
+        if have_ssh:
+            reg3 = os.path.join(tmp, "registry3")
+            shutil.copytree(reg, reg3)
+            # Tamper the signed index after the fact: add a line the signature does not cover, so the check fails. (The
+            # 1.0.0 row is untouched, so the digest check still passes and it is the signature that stops the build.)
+            with open(os.path.join(reg3, "index", "ge", "geometry"), "a") as f:
+                f.write("9.9.9 sha256:dead blobs/de/dead.tar\n")
+            p = project('libs { geometry version "1.0.0"; }\n')
+            rc, out = check(p, reg3)
+            if rc == 0 or "signature" not in out:
+                bad.append(f"registry: a bad index signature should stop the build, and gives {rc} and {out!r}")
+            reg4 = os.path.join(tmp, "registry4")
+            shutil.copytree(reg, reg4)
+            os.remove(os.path.join(reg4, "index", "ge", "geometry.sig"))
+            p = project('libs { geometry version "1.0.0"; }\n')
+            rc, out = check(p, reg4)
+            if rc != 0 or clean(out) or "signature not checked" not in out:
+                bad.append(f"registry: with no signature the build should warn and trust the digest, and gives {rc} and {out!r}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -750,6 +885,7 @@ def main():
     if r.returncode != 0 or errors_in(proj_out):
         bad.append(f"the examples/fileio project: should check clean, and gives {r.returncode} and {proj_out!r}")
     check_packages(bad)
+    check_registry(bad)
     check_sigdiff(bad)
     # `frc symbols FILE` reports the declarations and references frc's own resolver found, one JSON object a line. A
     # clean program gives every declaration (functions, parameters, locals) and every use that binds to one of them,
