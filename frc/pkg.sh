@@ -10,6 +10,11 @@
 # stderr and the command exits 1. With update, fahr.lock is rewritten from what resolves now; without it, an existing fahr.lock is
 # honoured (a git library is checked out at the commit it pins), and the lock is written only when there is none yet.
 #
+# Resolution is lazy: only a library the program imports is resolved and fetched. The launcher passes the imported top-level
+# names in FRC_IMPORTS (space-separated); a declared but unimported library is checked by the config parser but left alone, so
+# a project that imports none builds as though the block were absent. FRC_PKG_ALL=1 resolves the whole declared set instead,
+# for the whole-set lock (frc update).
+#
 # A library's source decides how it resolves:
 #   folder   its folder, taken relative to ROOT; it must hold NAME.ifahr, the library's interface
 #   git      cloned into ROOT/build/pkg/<key> and checked out: at the commit fahr.lock pins, else at the tag of an exact version
@@ -26,6 +31,11 @@ frc=$1 config=$2 root=$3 update=${4:-}
 tab=$(printf '\t')
 lock=$root/fahr.lock
 cache=$root/build/pkg
+# Resolution is lazy: the launcher passes the program's imported top-level names in FRC_IMPORTS (space-separated), and
+# only a library among them is resolved and fetched. A declared but unimported library is left alone. FRC_PKG_ALL=1
+# resolves the whole declared set regardless, for the whole-set lock (frc update).
+imports=" ${FRC_IMPORTS:-} "
+all=${FRC_PKG_ALL:-}
 
 die() { echo "frc: $1" >&2; exit 1; }
 
@@ -52,6 +62,10 @@ key_for() { # URL
 roots= newlock=
 while IFS="$tab" read -r kind name spec resolve source arg; do
     [ "$kind" = lib ] || continue
+    # Lazy: skip a library the program does not import, unless the whole set is asked for.
+    if [ -z "$all" ]; then
+        case $imports in *" $name "*) ;; *) continue ;; esac
+    fi
     case $source in
         folder)
             case $arg in /*) dir=$arg ;; *) dir=$root/$arg ;; esac

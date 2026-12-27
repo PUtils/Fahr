@@ -115,6 +115,16 @@ def check_packages(bad):
         rc, out = check(proj)
         if rc == 0 or "is not there" not in out:
             bad.append(f"packages: a missing dependency folder should be an error, and gives {rc} and {out!r}")
+        # Resolution is lazy: a declared library the program does not import is left alone, so a registry source and a
+        # folder that is not there are both fine as long as nothing imports them. (The program here imports neither.)
+        if os.path.exists(lock):
+            os.remove(lock)
+        write(os.path.join(proj, "main.fahr"), "ngc panic i64 main() { ret 0; }\n")
+        write(os.path.join(proj, "fahr.config"), 'libs { geometry version "1.0.0"; mine folder "../nope"; }\n')
+        rc, out = check(proj)
+        if rc != 0 or errors_in(out):
+            bad.append(f"packages: an unimported dependency should not be resolved (lazy), and gives {rc} and {out!r}")
+        write(os.path.join(proj, "main.fahr"), main_fa)  # restore for any later use
         # A git dependency, pinned by an exact version to a tag, resolves and is pinned in fahr.lock by commit; the lock is
         # then honoured even when the tag moves (only frc update would move it).
         if shutil.which("git"):
