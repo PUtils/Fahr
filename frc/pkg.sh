@@ -19,12 +19,16 @@
 #   folder   its folder, taken relative to ROOT; it must hold NAME.ifahr, the library's interface
 #   git      cloned into ROOT/build/pkg/<key> and checked out: at the commit fahr.lock pins, else at the tag of an exact version
 #            (vX.Y.Z then X.Y.Z), else at the default branch's head; the commit is pinned in fahr.lock
-#   registry refused for now, with a note to use a git or folder source until there is a registry
+#   registry from the registry FRC_REGISTRY names (a local folder so far): the library's index file picks a version, its
+#            bundle is fetched by src-digest, the sha256 is checked (always) and the index signature is checked
+#            (best-effort, ssh-keygen -Y), the bundle is unpacked into ROOT/build/pkg/<name>-<version>, and the src-digest
+#            is pinned in fahr.lock. Without FRC_REGISTRY a registry library is an error naming it.
 #
 # fahr.lock is in fahr.config's own style. frc writes it; it is not edited by hand:
 #   lock {
 #       geometry folder "../geo";
 #       http git "https://example.com/http" commit "<40-hex>";
+#       codec registry version "1.4.2" src-digest "sha256:<64-hex>";
 #   }
 set -u
 frc=$1 config=$2 root=$3 update=${4:-}
@@ -57,6 +61,58 @@ key_for() { # URL
     base=$(printf '%s' "$1" | sed 's![/.]*$!!; s!.*/!!; s!\.git$!!; s![^A-Za-z0-9_-]!_!g')
     h=$(printf '%s' "$1" | cksum | cut -d ' ' -f 1)
     printf '%s-%s' "${base:-lib}" "$h"
+}
+
+# The sha256 of a file, hex, with whatever the machine has.
+sha256_of() { # FILE -> hex
+    if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | cut -d ' ' -f 1
+    elif command -v shasum > /dev/null 2>&1; then shasum -a 256 "$1" | cut -d ' ' -f 1
+    else openssl dgst -sha256 "$1" | sed 's/.* //'; fi
+}
+
+# The src-digest fahr.lock pins for a registry library, if any.
+reg_pinned() { # NAME -> algo:hex, or nothing
+    [ -f "$lock" ] || return 0
+    awk -v n="$1" '
+        { gsub(/[";]/, " ") }
+        $1 == n && $2 == "registry" { for (i = 3; i <= NF; i++) if ($i == "src-digest") { print $(i + 1); exit } }' "$lock"
+}
+
+# From an index file (one "version algo:digest blob-path" line per version), the line a spec picks: an exact version, the
+# newest or earliest for latest/first/*, or the newest within the same major for a ^range. Prints the whole line, or nothing.
+pick_version() { # INDEXFILE SPEC
+    awk -v spec="$2" '
+        function norm(v,  a) { split(v, a, "."); return sprintf("%010d.%010d.%010d", a[1] + 0, a[2] + 0, a[3] + 0) }
+        { line[NR] = $0; ver[NR] = $1 }
+        END {
+            if (spec == "latest" || spec == "*") mode = "hi"
+            else if (spec == "first") mode = "lo"
+            else if (substr(spec, 1, 1) == "^") { mode = "hi"; base = norm(substr(spec, 2)); split(substr(spec, 2), bb, "."); bmaj = bb[1] + 0 }
+            else { for (i = 1; i <= NR; i++) if (ver[i] == spec) { print line[i]; exit } ; exit }
+            best = ""
+            for (i = 1; i <= NR; i++) {
+                k = norm(ver[i])
+                if (mode == "hi" && base != "") { split(ver[i], vv, "."); if (vv[1] + 0 != bmaj || k < base) continue }
+                if (best == "" || (mode == "lo" ? k < bestk : k > bestk)) { best = line[i]; bestk = k }
+            }
+            if (best != "") print best
+        }' "$1"
+}
+
+# Best-effort signature check: the registry signs each package's index file with ssh-keygen -Y; the signature is checked
+# against the registry's allowed_signers and the principal in root.txt. A signature that is present and does not verify is a
+# hard error (a tamper signal); a missing tool, key or signature only warns, because the sha256 digest is the root of trust.
+check_sig() { # REG INDEXFILE NAME
+    _sig=$2.sig _signers=$1/allowed_signers
+    _principal=$(awk '$1 == "principal" { print $2; exit }' "$1/root.txt" 2> /dev/null)
+    if ! command -v ssh-keygen > /dev/null 2>&1; then
+        echo "frc: library $3: signature not checked (no ssh-keygen); trusting the sha256 digest" >&2; return 0
+    fi
+    if [ ! -f "$_sig" ] || [ ! -f "$_signers" ] || [ -z "$_principal" ]; then
+        echo "frc: library $3: signature not checked (the registry gives none for it); trusting the sha256 digest" >&2; return 0
+    fi
+    ssh-keygen -Y verify -f "$_signers" -I "$_principal" -n fahr-registry -s "$_sig" < "$2" > /dev/null 2>&1 \
+        || die "library $3: the registry's index signature for $3 does not verify — the registry may be tampered"
 }
 
 roots= newlock=
@@ -115,7 +171,43 @@ while IFS="$tab" read -r kind name spec resolve source arg; do
 "
             ;;
         registry)
-            die "library $name: there is no registry yet; give it a git or folder source in fahr.config" ;;
+            reg=${FRC_REGISTRY:-}
+            [ -n "$reg" ] || die "library $name: no registry configured; set FRC_REGISTRY, or give $name a git or folder source in fahr.config"
+            case $reg in file://*) reg=${reg#file://} ;; esac
+            [ -d "$reg" ] || die "library $name: the registry $reg is not a folder (only a local registry is supported so far; use a git or folder source otherwise)"
+            shard=$(printf '%s' "$name" | cut -c 1-2)
+            idx=$reg/index/$shard/$name
+            [ -f "$idx" ] || die "library $name: the registry has no library $name"
+            # The version: the lock's src-digest (honoured unless update), else what the spec picks.
+            wdigest=
+            [ -z "$update" ] && wdigest=$(reg_pinned "$name")
+            if [ -n "$wdigest" ]; then
+                line=$(awk -v d="$wdigest" '$2 == d { print; exit }' "$idx")
+                [ -n "$line" ] || die "library $name: fahr.lock pins $wdigest, which the registry's index for $name does not list"
+            else
+                line=$(pick_version "$idx" "$spec")
+                [ -n "$line" ] || die "library $name: the registry has no version of $name matching $spec"
+            fi
+            oldifs=$IFS; IFS=' '; set -- $line; IFS=$oldifs
+            ver=$1 digest=$2 blobrel=$3
+            case $digest in sha256:?*) ;; *) die "library $name: the registry lists $ver with a digest that is not sha256 ($digest)" ;; esac
+            blob=$reg/$blobrel
+            [ -f "$blob" ] || die "library $name: the registry has no blob $blobrel for $name $ver"
+            got=sha256:$(sha256_of "$blob")
+            [ "$got" = "$digest" ] || die "library $name: $name $ver does not match its digest (index has $digest, the blob is $got) — the registry may be tampered"
+            check_sig "$reg" "$idx" "$name"
+            # Unpack the bundle into the cache once; the search points at it. It must carry the library's interface.
+            dir=$cache/$name-$ver
+            if [ ! -f "$dir/$name.ifahr" ]; then
+                rm -rf "$dir"; mkdir -p "$dir" || die "library $name: cannot make the package cache $dir"
+                tar -xf "$blob" -C "$dir" 2> /dev/null || die "library $name: cannot unpack $blobrel for $name $ver"
+            fi
+            [ -f "$dir/$name.ifahr" ] || die "library $name: $name $ver has no $name.ifahr in its bundle"
+            roots=$roots$dir'
+'
+            newlock=$newlock"    $name registry version \"$ver\" src-digest \"$digest\";
+"
+            ;;
         *)
             die "library $name: unknown source $source" ;;
     esac
