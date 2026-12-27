@@ -49,6 +49,12 @@
 .Op Fl \-json
 .Op Fl \-no-doc
 .Nm
+.Cm bind
+.Ar file
+.Op Fl o Ar dir
+.Op Fl \-prefix Ar name
+.Op Fl \-export Ar names
+.Nm
 .Cm explain
 .Ar code
 .Nm
@@ -232,6 +238,24 @@ writes to a file,
 writes one object a declaration, and
 .Fl \-no-doc
 leaves the doc-comments out.
+.It Cm bind Ar file Oo Fl o Ar dir Oc Oo Fl \-prefix Ar name Oc Oo Fl \-export Ar names Oc
+Write C glue to call the functions that the interface next to
+.Ar file
+declares, or that
+.Fl \-export
+names, as typed C functions:
+.Pa name.h ,
+.Pa name.c ,
+.Pa fahr_rt.h ,
+.Pa fahr_rt.c
+and the manifest
+.Pa name.bind.json ,
+in
+.Ar dir .
+.Ar name
+is the file's name, or
+.Fl \-prefix .
+A function with a type that cannot be bound yet is refused.
 .It Cm explain Ar code
 Say what a message is about.
 .Ar code
