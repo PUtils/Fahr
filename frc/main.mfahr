@@ -74,10 +74,12 @@ i64 main() {
     asked = command;
     believe = command == 'p';
     take_preamble();
+    if (not failed) { load_import_labels(); }
     if (not failed) { find_units(); }
     if (not failed and command != 'o') { read_options(); }
     if (not failed) { read_tokens(); }
     if (not failed and units > 0) { join_units(); }
+    if (not failed and units == 0) { join_calls(); }
     if (not failed) {
         if (c_bits) { swap_bits(); }
         mark_types();
@@ -99,10 +101,14 @@ i64 main() {
             mute = false;
         }
         if (command == 't' and errors == 0) { dump(root); }
-        if (command == 'i' and errors == 0 and is_rule(root, R_PROGRAM)) { write_imports(root); }
+        if (command == 'i' and errors == 0 and (is_rule(root, R_PROGRAM) or is_rule(root, R_INTERFACE))) { write_imports(root); }
         if (command == 's' and not failed and is_rule(root, R_INTERFACE)) {
             make_types();
-            register_interface(root);
+            // the modules it imports first, so a struct of theirs it names is known
+            if (sig_len > 0) { read_sigs('i'); }
+            if (not failed) { bind_imports(root); }
+            sigs_qualify = true;
+            if (not failed) { register_interface(root); }
             if (errors == 0) { write_sigs(); }
         }
         // sigs of a program, for frc bind: its structs, enums and functions as an interface's would be, once it is checked
