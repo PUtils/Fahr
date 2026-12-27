@@ -501,6 +501,8 @@ WRONG = {
     "ngc void g(read panic i64 a) { a = 1; }": "this was lent to read, so it cannot be written", "ngc void g(edit bool a) { } ngc void h(read bool a) { g(a); }": "this was lent to read, so it cannot be lent to edit",
     "ngc void g(read panic u8[] a) { } $ panic u8[3] x = 0; g(x); g(\"hi\"); }": "", "ngc void g(read panic i8[] a) { } $ g(\"hi\"); }": "text goes only to read u8[]", "ngc void g(read panic u8[3] a) { } $ panic u8[4] x = 0; g(x); }": "is lent as panic u8[3]",
     "$ f = 1; }": "this is not a variable", "$ panic i64 a = 1; a(); }": "this is not a function", "$ void a; }": "void is only for a function", "host void a() = 1; host void b() = 1;": "this capability already has a name", "host void a(i64 in 0..3 x) = 1;": "a host cannot keep a range",
+    "host str a() = 1;": "a host gives an integer, a bool or nothing", "host f64 a() = 1;": "a host gives an integer, a bool or nothing", "host panic u8[2] a() = 1;": "a host gives an integer, a bool or nothing",
+    "host bool a() = 1;": "", "host modulo u8 a() = 1;": "",
     "$ bool a = true; a++; }": "only an integer can be counted", "$ f() + 1; }": "expected", "$ future<bool> a = 0; }": "a future starts as a call to an async function", "trait T<U> { }": "frc cannot compile this yet: a trait with type parameters", "enum E<T> { a }": "frc cannot compile this yet: generic enums", "$ panic u8[2] a = 0; panic i128 b = 1; a[b] = 1; }": "frc cannot compile this yet: an index in i128 to u256",
     # Pointers, alloc and arenas
     "$ panic i64 x = 1; panic i64 * p = &x; }": "only a global, or part of one, has an address", "gc void g() { panic i64[] * p = alloc<panic i64>(2) else { ret; }; free(p); }": "free is for ngc",
