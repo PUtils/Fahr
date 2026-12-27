@@ -697,6 +697,17 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         visit(first_of(node_next[first]), t_str, waiting);
         ret;
     }
+    if (is_bind(n, SM_BIND_TEXT) or is_bind(n, SM_BIND_VIEW)) {
+        // The integers, from the last, then the array
+        i64 in 0..NODES a = first_of(node_next[first]);
+        i64 in 0..NODES b = next_argument(a);
+        i64 in 0..NODES c = 0;
+        if (b != 0) { c = next_argument(b); }
+        if (c != 0) { visit(c, t_i64, waiting); }
+        if (b != 0) { visit(b, t_i64, waiting); }
+        visit(a, node_type[a], waiting);
+        ret;
+    }
     if (node_case[n] != 0) {
         // The values a case is made of
         i64 in 0..NODES a = first_argument(n);
@@ -1080,8 +1091,10 @@ void do_part(i64 in 0..NODES n) {
         part_to[n] = part_to[x];
         part_below[n] = part_below[x];
         part_len[n] = part_len[x];
-    } else if (is_keep(n) or is_text(node_type[n]) and is_rule(n, R_SUM)) {
+    } else if (is_keep(n) or is_bind(n, SM_BIND_TEXT) or is_text(node_type[n]) and is_rule(n, R_SUM)) {
         of_type(n, t_str);
+    } else if (is_bind(n, SM_BIND_VIEW)) {
+        of_type(n, node_type[n]);
     } else if (is_round(n)) {
         // Undefined for a NaN, as panic i64; in another type, by its mode
         of_type(n, node_type[n]);

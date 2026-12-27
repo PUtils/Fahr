@@ -255,6 +255,8 @@ fi
 # build -g asks the compiler, with the D option, to weave .nfdbg debug-info markers into the assembly as comments.
 dbgflag=
 [ -n "$debug" ] && dbgflag=D
+# K: the file is the bind form that frc bind wrote, which may use fahr_bind_text and fahr_bind_view. bind.sh says so.
+[ -n "$FRC_BIND_FORM" ] && dbgflag=${dbgflag}K
 ask() { { printf '%s %s%s%sw%s\n%s\n' "$1" "$options" "$pedantic" "$dbgflag" "$proved" "$file"; [ -n "$preamble" ] && cat "$preamble"; cat "${2:-$file}"; } | "$exe"; }
 
 # frc tells every error it finds, as it goes on after each from the next statement. With --first, only the first that it found is kept.

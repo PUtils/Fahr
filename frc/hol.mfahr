@@ -470,6 +470,8 @@ void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         hol_chars(n);
     } else if (is_keep(n)) {
         later(first_of(node_next[first]), 0, waiting);
+    } else if (is_bind(n, SM_BIND_TEXT) or is_bind(n, SM_BIND_VIEW)) {
+        not_yet(n, "a bind form in HOL");
     } else if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
         later(node_next[first], 0, waiting);
     } else if (is_rule(n, R_PRIMARY)) {

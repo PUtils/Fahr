@@ -223,6 +223,220 @@ COUNTER_WANT = {
     "resumed": "0 1000 1", "nothing": "14", "reenter": "9", "granted": "0 1",
 }
 
+ARR = """\
+ngc panic i64 sum4(read panic i32[4] xs) {
+    panic i64 s = 0;
+    for (panic i32 x in xs) {
+        s = s + x as i64;
+    }
+    ret s;
+}
+
+ngc void double3(edit panic i64[3] xs) {
+    for (panic i64 i = 0; i < 3; i++) {
+        xs[i] = xs[i] * 2;
+    }
+}
+
+ngc bool any2(bool[2] bs) {
+    if (bs[0]) {
+        ret true;
+    }
+    ret bs[1];
+}
+
+ngc f64 mix(f64[2] a, panic i64 in 0..10 k, edit modulo u8[3] b) {
+    for (panic i64 i = 0; i < 3; i++) {
+        b[i] = b[i] + (k as modulo u8);
+    }
+    ret a[0] + a[1];
+}
+"""
+
+ARR_C = r"""
+#include <stdio.h>
+#include <string.h>
+#include "arr.h"
+
+int main(void) {
+    arr_module *m;
+    fahr_options o = fahr_defaults();
+    fahr_status s = arr_open(&o, &m);
+    int64_t r = 0;
+    bool b = false;
+    double h = 0;
+    printf("open %d\n", s);
+    int32_t a[4] = {1, -2, 30, 2147483647};
+    s = arr_sum4(m, a, &r); printf("sum4 %d %lld\n", s, (long long)r);
+    int64_t d[3] = {5, -7, 100};
+    s = arr_double3(m, d); printf("double3 %d %lld %lld %lld\n", s, (long long)d[0], (long long)d[1], (long long)d[2]);
+    int64_t big[3] = {1, INT64_MAX, 3};
+    s = arr_double3(m, big); printf("double3_undefined %d %lld %lld\n", s, (long long)big[0], (long long)big[1]);
+    bool bs[2] = {false, true};
+    s = arr_any2(m, bs, &b); printf("any2 %d %d\n", s, b);
+    double fa[2] = {1.5, 2.25};
+    uint8_t ub[3] = {1, 254, 7};
+    s = arr_mix(m, fa, 3, ub, &h); printf("mix %d %.17g %u %u %u\n", s, h, ub[0], ub[1], ub[2]);
+    s = arr_mix(m, fa, 11, ub, &h); printf("mix_range %d %u %u\n", s, arr_error(m)->param, ub[0]);
+    s = arr_sum4(m, NULL, &r); printf("null %d\n", s);
+    /* The bytes layer: a wrong count, an element out of its type, and a short input */
+    uint8_t in[64], out[64];
+    size_t len = 0;
+    memset(in, 0, sizeof in);
+    fahr_put64(in, 3);
+    s = fahr_call(arr_base(m), 1, in, 40, out, sizeof out, &len); printf("bytes_count %d %u\n", s, arr_error(m)->param);
+    fahr_put64(in, 4); fahr_put64(in + 16, 2147483648ULL);
+    s = fahr_call(arr_base(m), 1, in, 40, out, sizeof out, &len); printf("bytes_element %d %u\n", s, arr_error(m)->param);
+    s = fahr_call(arr_base(m), 1, in, 32, out, sizeof out, &len); printf("bytes_short %d\n", s);
+    memset(in, 0, sizeof in);
+    fahr_put64(in, 2); fahr_put64(in + 24, 4); fahr_put64(in + 32, 3); fahr_put64(in + 40, 256);
+    s = fahr_call(arr_base(m), 4, in, 64, out, sizeof out, &len); printf("bytes_u8 %d %u\n", s, arr_error(m)->param);
+    fahr_put64(in + 40, 9);
+    s = fahr_call(arr_base(m), 4, in, 64, out, sizeof out, &len);
+    printf("bytes_mix %d %zu %llu %llu\n", s, len, (unsigned long long)fahr_get64(out + 8), (unsigned long long)fahr_get64(out + 16));
+    return 0;
+}
+"""
+
+ARR_WANT = {
+    "open": "0", "sum4": "0 2147483676", "double3": "0 10 -14 200", "double3_undefined": "1 1 9223372036854775807", "any2": "0 1",
+    "mix": "0 3.75 4 1 10", "mix_range": "3 1 4", "null": "15", "bytes_count": "3 0", "bytes_element": "3 0", "bytes_short": "15",
+    "bytes_u8": "3 2", "bytes_mix": "0 40 3 13",
+}
+
+TEXT = """\
+ngc panic i64 size(read str s) {
+    ret s.len;
+}
+
+ngc str shout(read str s) {
+    ret s.upper() + "!";
+}
+
+ngc str grow(panic i64 in 0..20000 n) {
+    ret "abcd".repeat(n);
+}
+
+ngc panic i64 total(read panic i32[] xs) {
+    panic i64 t = 0;
+    for (panic i32 x in xs) {
+        t = t + x as i64;
+    }
+    ret t;
+}
+
+ngc void bump(edit panic i64[] xs) {
+    for (panic i64 i = 0; i < xs.len; i++) {
+        xs[i] = xs[i] + 1;
+    }
+}
+
+ngc panic i64 mixed(read str a, panic u8 k, read modulo u8[] b, read str c) {
+    ret a.len * 100 + (k as i64) * 10 + b.len + c.len;
+}
+"""
+
+TEXT_C = r"""
+#include <stdio.h>
+#include <string.h>
+#include "text.h"
+
+int main(void) {
+    text_module *m;
+    fahr_options o = fahr_defaults();
+    fahr_status s = text_open(&o, &m);
+    int64_t r = 0;
+    fahr_str t = {0};
+    printf("open %d\n", s);
+    s = text_size(m, "h\xc3\xa9llo", 6, &r); printf("size %d %lld\n", s, (long long)r);
+    s = text_size(m, "a\0b", 3, &r); printf("size_nul %d %lld\n", s, (long long)r);
+    s = text_size(m, "", 0, &r); printf("size_empty %d %lld\n", s, (long long)r);
+    s = text_size(m, NULL, 0, &r); printf("size_null_empty %d %lld\n", s, (long long)r);
+    s = text_size(m, NULL, 1, &r); printf("size_null %d\n", s);
+    /* Not UTF-8: a byte no code point starts with, a surrogate, a long form, one past U+10FFFF, a code point cut short */
+    s = text_size(m, "\xff", 1, &r); printf("bad_byte %d %u\n", s, text_error(m)->param);
+    s = text_size(m, "\xed\xa0\x80", 3, &r); printf("bad_surrogate %d\n", s);
+    s = text_size(m, "\xc0\x80", 2, &r); printf("bad_long %d\n", s);
+    s = text_size(m, "\xf4\x90\x80\x80", 4, &r); printf("bad_past %d\n", s);
+    s = text_size(m, "\xe2\x82", 2, &r); printf("bad_cut %d\n", s);
+    s = text_size(m, "\xf0\x9f\x98\x80", 4, &r); printf("good_four %d %lld\n", s, (long long)r);
+    static char big[5000];
+    memset(big, 'a', sizeof big);
+    s = text_size(m, big, 4080, &r); printf("size_most %d %lld\n", s, (long long)r);
+    s = text_size(m, big, 4081, &r); printf("size_past %d\n", s);
+    s = text_shout(m, "stra\xc3\x9f" "e \xf0\x9f\x98\x80", 12, &t);
+    printf("shout %d %zu %d\n", s, t.len, s == 0 && strcmp(t.data, "STRASSE \xf0\x9f\x98\x80!") == 0);
+    fahr_free(t.data);
+    t.data = NULL;
+    s = text_grow(m, 3, &t); printf("grow %d %zu %d\n", s, t.len, s == 0 && strcmp(t.data, "abcdabcdabcd") == 0);
+    fahr_free(t.data);
+    t.data = NULL;
+    s = text_grow(m, 0, &t); printf("grow_empty %d %zu %d\n", s, t.len, s == 0 && t.data[0] == 0);
+    fahr_free(t.data);
+    t.data = NULL;
+    s = text_grow(m, 19999, &t); printf("grow_large %d\n", s);
+    int32_t xs[5] = {1, 2, 3, -4, 2147483647};
+    s = text_total(m, xs, 5, &r); printf("total %d %lld\n", s, (long long)r);
+    s = text_total(m, NULL, 0, &r); printf("total_empty %d %lld\n", s, (long long)r);
+    s = text_total(m, NULL, 1, &r); printf("total_null %d\n", s);
+    static int32_t many[511];
+    for (int i = 0; i < 511; i++) many[i] = i;
+    s = text_total(m, many, 510, &r); printf("total_most %d %lld\n", s, (long long)r);
+    s = text_total(m, many, 511, &r); printf("total_past %d\n", s);
+    int64_t ys[3] = {10, -1, 41};
+    s = text_bump(m, ys, 3); printf("bump %d %lld %lld %lld\n", s, (long long)ys[0], (long long)ys[1], (long long)ys[2]);
+    int64_t zs[2] = {1, INT64_MAX};
+    s = text_bump(m, zs, 2); printf("bump_undefined %d %lld %lld\n", s, (long long)zs[0], (long long)zs[1]);
+    uint8_t bs[4] = {1, 2, 3, 4};
+    s = text_mixed(m, "ab", 2, 7, bs, 4, "xyz", 3, &r); printf("mixed %d %lld\n", s, (long long)r);
+    s = text_mixed(m, "ab", 2, 7, bs, 4, "\x80", 1, &r); printf("mixed_bad %d %u\n", s, text_error(m)->param);
+    /* The bytes layer: a str longer than what is left, a count past it, an element out of its type, an input past the room */
+    uint8_t in[4100], out[64];
+    size_t len = 0;
+    memset(in, 0, sizeof in);
+    fahr_put64(in, 30); memcpy(in + 8, "abc", 3);
+    s = fahr_call(text_base(m), 1, in, 11, out, sizeof out, &len); printf("bytes_str_short %d %u\n", s, text_error(m)->param);
+    fahr_put64(in, 3);
+    s = fahr_call(text_base(m), 1, in, 11, out, sizeof out, &len); printf("bytes_str %d %lld\n", s, (long long)fahr_get64(out));
+    s = fahr_call(text_base(m), 1, in, 12, out, sizeof out, &len); printf("bytes_str_long %d\n", s);
+    fahr_put64(in, 4); fahr_put64(in + 8, 1);
+    s = fahr_call(text_base(m), 4, in, 16, out, sizeof out, &len); printf("bytes_list_short %d %u\n", s, text_error(m)->param);
+    fahr_put64(in, 511);
+    s = fahr_call(text_base(m), 4, in, 4088, out, sizeof out, &len); printf("bytes_list_count %d\n", s);
+    fahr_put64(in, 1); fahr_put64(in + 8, 2147483648ULL);
+    s = fahr_call(text_base(m), 4, in, 16, out, sizeof out, &len); printf("bytes_list_element %d\n", s);
+    s = fahr_call(text_base(m), 4, in, 4089, out, sizeof out, &len); printf("bytes_past_room %d\n", s);
+    s = fahr_call(text_base(m), 4, in, 0, out, sizeof out, &len); printf("bytes_nothing %d\n", s);
+    /* Random inputs of random lengths to every export: each ends with a status, and nothing is read or written past a buffer */
+    static uint8_t rout[70000];
+    unsigned long long seed = 88172645463325252ULL;
+    int odd = 0;
+    for (int i = 0; i < 2000; i++) {
+        seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+        uint32_t e = 1 + (uint32_t)(seed % 6);
+        size_t n = (size_t)(seed >> 8) % 48;
+        for (size_t w = 0; w < n; w++) {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+            in[w] = (uint8_t)(seed % 3 == 0 ? seed >> 20 : (seed >> 20) % 6);
+        }
+        s = fahr_call(text_base(m), e, in, n, rout, sizeof rout, &len);
+        if (s != FAHR_OK && s != FAHR_REFUSED && s != FAHR_UNDEFINED && s != FAHR_TOO_LARGE) odd++;
+    }
+    printf("random %d\n", odd);
+    s = text_size(m, "abc", 3, &r); printf("after_random %d %lld\n", s, (long long)r);
+    return 0;
+}
+"""
+
+TEXT_WANT = {
+    "open": "0", "size": "0 6", "size_nul": "0 3", "size_empty": "0 0", "size_null_empty": "0 0", "size_null": "15", "bad_byte": "3 0",
+    "bad_surrogate": "3", "bad_long": "3", "bad_past": "3", "bad_cut": "3", "good_four": "0 4", "size_most": "0 4080", "size_past": "8",
+    "shout": "0 13 1", "grow": "0 12 1", "grow_empty": "0 0 1", "grow_large": "8", "total": "0 2147483649", "total_empty": "0 0",
+    "total_null": "15", "total_most": "0 129795", "total_past": "8", "bump": "0 11 0 42", "bump_undefined": "1 1 9223372036854775807",
+    "mixed": "0 277", "mixed_bad": "3 3", "bytes_str_short": "3 0", "bytes_str": "0 3", "bytes_str_long": "15", "bytes_list_short": "3 0",
+    "bytes_list_count": "3", "bytes_list_element": "3", "bytes_past_room": "8", "bytes_nothing": "3", "random": "0", "after_random": "0 3",
+}
+
 
 def bind(folder, name, *extra):
     return subprocess.run([LAUNCHER, "bind", os.path.join(folder, name), *extra], capture_output=True, text=True, timeout=600)
@@ -311,11 +525,58 @@ else:
         run_c("counter", d, "counter", COUNTER_C, COUNTER_WANT)
 shutil.rmtree(d)
 
+# arr: fixed arrays, read, copied and lent to edit
+d = project({"arr.fahr": ARR})
+os.makedirs(os.path.join(d, "out"))
+r = bind(d, "arr.fahr", "--export", "sum4,double3,any2,mix", "-o", os.path.join(d, "out"))
+if r.returncode != 0:
+    bad.append(f"bind arr: exit {r.returncode}: {r.stdout}{r.stderr}")
+else:
+    h = open(os.path.join(d, "out", "arr.h")).read()
+    for want in ["fahr_status arr_sum4(arr_module *fahr_self, const int32_t *xs, int64_t *out);",
+                 "fahr_status arr_double3(arr_module *fahr_self, int64_t *xs);",
+                 "fahr_status arr_mix(arr_module *fahr_self, const double *a, int64_t k, uint8_t *b, double *out);"]:
+        if want not in h:
+            bad.append(f"bind arr: no {want}")
+    lines = [json.loads(l) for l in open(os.path.join(d, "out", "arr.bind.json"))]
+    mix = [l for l in lines if l.get("name") == "mix"]
+    if not mix or mix[0]["in_bytes"] != 64 or mix[0]["out_bytes"] != 40 or mix[0]["params"][2].get("edit") is not True \
+            or mix[0]["params"][0].get("count") != 2 or mix[0]["params"][2].get("element") != "u8":
+        bad.append(f"bind arr: manifest mix {mix}")
+    if c_ok:
+        run_c("arr", d, "arr", ARR_C, ARR_WANT)
+shutil.rmtree(d)
+
+# text: str in and out, T[] read and lent to edit, and the cursor over an input of any length
+d = project({"text.fahr": TEXT})
+os.makedirs(os.path.join(d, "out"))
+r = bind(d, "text.fahr", "--export", "size,shout,grow,total,bump,mixed", "-o", os.path.join(d, "out"))
+if r.returncode != 0:
+    bad.append(f"bind text: exit {r.returncode}: {r.stdout}{r.stderr}")
+else:
+    h = open(os.path.join(d, "out", "text.h")).read()
+    for want in ["fahr_status text_size(text_module *fahr_self, const char *s, size_t s_len, int64_t *out);",
+                 "fahr_status text_shout(text_module *fahr_self, const char *s, size_t s_len, fahr_str *out);",
+                 "fahr_status text_total(text_module *fahr_self, const int32_t *xs, size_t xs_count, int64_t *out);",
+                 "fahr_status text_bump(text_module *fahr_self, int64_t *xs, size_t xs_count);"]:
+        if want not in h:
+            bad.append(f"bind text: no {want}")
+    lines = [json.loads(l) for l in open(os.path.join(d, "out", "text.bind.json"))]
+    total = [l for l in lines if l.get("name") == "total"]
+    if lines[0].get("in_room") != 4088 or not total or total[0]["in_bytes"] is not None or total[0]["params"][0].get("most") != 510:
+        bad.append(f"bind text: manifest {lines[0]} {total}")
+    if c_ok:
+        run_c("text", d, "text", TEXT_C, TEXT_WANT)
+shutil.rmtree(d)
+
 # What is refused, and why
 REFUSED = [
-    ("a str", "ngc panic i64 f(read str s) { ret 0; }\n", "f", "cannot be bound yet"),
-    ("an array", "ngc panic i64 f(read panic i64[] a) { ret 0; }\n", "f", "cannot be bound yet"),
-    ("edit", "ngc void f(edit panic i64 a) { a = 1; }\n", "f", "lent to edit"),
+    ("an array of str", "ngc panic i64 f(read str[] a) { ret 0; }\n", "f", "cannot be bound yet"),
+    ("a str lent to edit", "ngc void f(edit str s) { s = \"a\"; }\n", "f", "lent to edit that is not an array"),
+    ("a requires about a T[]", "ngc panic i64 f(read panic i64[] a)\n    requires a.len > 0\n{ ret 0; }\n", "f", "requires about its T[] parameter a"),
+    ("fahr_bind_text outside a bind form", "ngc str f(read modulo u8[4] b) { ret fahr_bind_text(b, 0, 1); }\n", "f", "does not build"),
+    ("edit of a number", "ngc void f(edit panic i64 a) { a = 1; }\n", "f", "lent to edit that is not an array"),
+    ("arguments past 4088 bytes", "ngc panic i64 f(read panic i64[600] a) { ret 0; }\n", "f", "more than the 4088"),
     ("a struct result", "struct P { panic i64 x; }\nngc P f() { P p = 0; ret p; }\n", "f", "cannot be bound yet"),
     ("a main", "ngc panic i64 f() { ret 0; }\nngc panic i64 main() { ret 0; }\n", "f", "has a main"),
     ("no such function", "ngc panic i64 f() { ret 0; }\n", "g", "has no function g"),

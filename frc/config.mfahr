@@ -718,6 +718,7 @@ void read_options() {
         if (c == 'p') { pedantic = true; }
         if (c == 'w') { wide = true; }
         if (c == 'D') { want_debug = true; }
+        if (c == 'K') { bind_form = true; }
         if (c == 'E') { too_early("express end"); }
         if (c == 'A') { too_early("a first index other than 0"); }
         if (c == 'u') {

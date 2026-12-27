@@ -58,6 +58,8 @@
 @V_SCATTER (48)     // scatter(), into temp
 @V_SEL (49)         // an oblivious select at n: the condition in temp, the then value above it, the else value above that, the result into temp
 @V_ALU (50)         // a secret ALU op (+, &&, ||, ^) at n: the left operand in temp, the right above it, the result into a dedicated register
+@V_BTEXT (51)       // fahr_bind_text at n: the array's address in temp, where from above it, how many bytes above that; the str into temp
+@V_BCOUNT (52)      // the count fahr_bind_view at n gives, in temp, kept to its array's length
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
     i64 in 0..FRAMES top = todo;
@@ -1136,6 +1138,14 @@ void do_args(i64 in 0..NODES a, i64 in 0..NODES call, i64 in 0..DEEP temp, i64 i
         }
     } else if (node_type[a] == t_text) {
         do_text(no_parens(a), temp, with_len);
+    } else if (is_bind(a, SM_BIND_VIEW)) {
+        // The array's address, and the count given, kept to its length
+        i64 in 0..NODES x = first_argument(a);
+        if (with_len) {
+            do_next(V_BCOUNT, a, 0, 0, above(temp), 0);
+            do_next(V_VALUE, next_argument(x), 0, t_i64, above(temp), 0);
+        }
+        do_next(V_ADDRESS, x, 0, 0, temp, 0);
     } else {
         if (with_len) {
             do_next(V_LENGTH, a, 0, 0, above(temp), 0);
@@ -1144,6 +1154,53 @@ void do_args(i64 in 0..NODES a, i64 in 0..NODES call, i64 in 0..DEEP temp, i64 i
         do_next(V_ADDRESS, a, 0, 0, temp, 0);
         do_indexes(a, temp);
     }
+}
+
+// min(r, s) into r, as unsigned numbers, so that a negative one is the larger. Uses SB and q.
+void unsigned_least(i64 in 0..16 r, i64 in 0..16 s, i64 in 0..16 q) {
+    op3("ltu", SB, r, s);
+    op3("sub", SB, ZR, SB);
+    op3("sub", q, r, s);
+    op3("and", q, q, SB);
+    op3("add", r, s, q);
+}
+
+// fahr_bind_text(buf, at, n), with buf's address in temp, at above it and n above that: a str of its own room, BIND_TEXT_ROOM, whose bytes are the n
+// from at. at and n are kept to buf and the room, though the bind form checks them before.
+void bind_text(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES a = first_argument(n);
+    i64 in 0..MEM size = ty_len[node_type[a]];
+    i64 in 0..MEM area = str_area(BIND_TEXT_ROOM);
+    move(3, taken(above(temp), SA));
+    li(4, size);
+    unsigned_least(3, 4, 1);
+    move(2, taken(temp, SA));
+    op3("add", 2, 2, 3);
+    op3("sub", 4, 4, 3);
+    move(5, taken(above(above(temp)), SA));
+    unsigned_least(5, 4, 1);
+    li(4, BIND_TEXT_ROOM);
+    unsigned_least(5, 4, 1);
+    move(3, 5);
+    frame_address(1, area);
+    mem("store64", 3, 1, 0);
+    li(4, 8);
+    op3("add", 1, 1, 4);
+    call_routine(N_COPY);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// The count in temp that fahr_bind_view(x, n) at v gives, kept to x's length
+void bind_count(i64 in 0..NODES v, i64 in 0..DEEP temp) {
+    i64 in 0..MEM size = ty_len[node_type[first_argument(v)]];
+    move(5, taken(temp, SA));
+    li(4, size);
+    unsigned_least(5, 4, 1);
+    i64 in 0..16 r = into(temp, SA);
+    move(r, 5);
+    hold(temp, r);
 }
 
 // A host sees numbers only, and any number can come back.
@@ -1726,6 +1783,17 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         do_str_text(n, temp);
     } else if (is_keep(n)) {
         do_next(V_VALUE, first_of(node_next[first]), 0, t_str, temp, 0);
+    } else if (is_bind(n, SM_BIND_TEXT)) {
+        i64 in 0..NODES a = first_argument(n);
+        i64 in 0..NODES b = next_argument(a);
+        i64 in 0..NODES c = 0;
+        if (b != 0) { c = next_argument(b); }
+        do_next(V_BTEXT, n, 0, 0, temp, 0);
+        do_next(V_VALUE, c, 0, t_i64, above(above(temp)), 0);
+        do_next(V_VALUE, b, 0, t_i64, above(temp), 0);
+        do_next(V_ADDRESS, a, 0, 0, temp, 0);
+    } else if (is_bind(n, SM_BIND_VIEW)) {
+        not_yet(n, "fahr_bind_view anywhere but as an argument for a T[] parameter");
     } else if (has_method(n)) {
         do_str_place(n, temp);
     } else if (is_text(node_type[n]) and is_rule(n, R_SUM)) {
@@ -2186,6 +2254,8 @@ void work() {
         if (what == V_SEL) { do_sel(n, temp); }
         if (what == V_ALU) { do_alu(n, temp); }
         if (what == V_SCATTER) { code_scatter(temp); }
+        if (what == V_BTEXT) { bind_text(n, temp); }
+        if (what == V_BCOUNT) { bind_count(n, temp); }
         if (what == V_FREE) { code_free(temp); }
         if (what == V_TELL) { tell_apart(n, of, temp); }
         if (what == V_SMETHOD) { do_str_method(n, t, temp); }

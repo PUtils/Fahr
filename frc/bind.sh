@@ -68,7 +68,7 @@ done
 # The bind form, next to the file
 synth=$(dirname "$file")/.frcbind.$$.fahr
 { cat "$file"; awk -f "$here/bind.awk" -v what=fahr "$tmpd/chosen"; } > "$synth" || exit 1
-"$launcher" asm "$synth" > "$tmpd/a.nfahr" 2> "$tmpd/err" || {
+FRC_BIND_FORM=1 "$launcher" asm "$synth" > "$tmpd/a.nfahr" 2> "$tmpd/err" || {
     cat "$tmpd/a.nfahr" "$tmpd/err" | sed "s|$(basename "$synth")|$(basename "$file") (with the bind form)|g" >&2
     echo "frc bind: the bind form of $file does not build" >&2
     exit 1

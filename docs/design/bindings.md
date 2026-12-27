@@ -217,6 +217,14 @@ sandbox either way. Two parts:
    result and its `requires`; the capabilities the module asks for; and the bind entry's `pc`. What only frc knows, such as the room
    of a `str` and the capabilities each export can reach, comes from a command of the frc binary, as `symbols` is, when the types
    that need it are bound.
+
+   **Decided: frc builds a `str` or `T[]` argument itself.** The frc binary emits the code that takes such an argument from the
+   input, checks it (UTF-8 and the room for a `str`, the count for a `T[]`) and lays it out as frc keeps it: a `str` as its length
+   and then its bytes, a `T[]` as the address and the count of its elements. Fahr has no expression that makes a `str` from bytes,
+   or an array as long as a number known only when the program runs, so the bind form cannot write these in Fahr; built by frc,
+   the checks stay frc's own code, and the language does not change. Not chosen: builtins for both in the language, which would
+   change the grammar, the semantics in HOL and the reference for every program; and building them in the assembly `frc bind`
+   writes, which would put the UTF-8 and room checks outside frc.
 2. **The glue, from the manifest.** One emitter per language. For C: `NAME.h`, the types and functions; `NAME.c`, the codecs and
    the bytecode as a C array, so nothing is read from disk at run time; and `fahr_rt.h`/`fahr_rt.c`, the runtime shared by every
    module (the lock, the epoch, the host function, loading the bytecode into an instance), copied once and versioned. The
