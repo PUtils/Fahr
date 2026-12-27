@@ -691,4 +691,22 @@ global {
     u8[NAMES] rename_how;               // 0 the name itself, 1 an as name before a dot, 2 a module's name written out
     i64 in 0..65[NAMES] unit_segments;  // for 2, how many parts the module's name has
     bool[TOKENS] tok_gone;              // an import's token, or one joined into the token before
+    bool calls_only;
+    bool sigs_qualify;
+    // Labels across modules: those each imported module makes public, kept apart until an import brings one in
+    i64 in 0..PAST scan_from;           // what read_tokens reads: from here
+    i64 in 0..PAST scan_end;            // up to here
+    i64 in 0..NAMES[1024] hl_mod;       // a public label's module
+    i64 in 0..NAMES[1024] hl_name;      // its name
+    i64 in 0..KEPT[1024] hl_from;       // and its tokens, where the labels keep theirs
+    i64 in 0..KEPT[1024] hl_to;
+    i64 in 0..1025 hls;
+    i64 in 0..NAMES[256] hl_module;     // each module whose labels were given, even none
+    i64 in 0..257 hl_mods;
+    i64 in 0..NAMES[4096] act_name;     // the labels defined in the unit being read
+    i64 in 0..4097 acts;
+    u8 imp_state;                       // 0, 1 reading an import's module name, 2 in its braces
+    u8[1024] imp_buf;
+    i64 in 0..1025 imp_len;
+    i64 in 0..NAMES imp_module;                  // the table being written is an interface's: another module's types are named in full                    // join_calls: only a name a call is written through is joined
 }

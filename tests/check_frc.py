@@ -241,6 +241,54 @@ def check_builds(bad):
         write(os.path.join(nest, "broken.fahr"), "ngc panic i64 one() { ret x; }\n")
         write(os.path.join(nest, "usebroken.fahr"), "import broken { one };\nngc panic i64 main() { ret 0; }\n")
         build_run("a module that does not check", os.path.join(nest, "usebroken.fahr"), 0, "the module broken does not check")
+        # Each case checked on its own, with the tables, and then built: a module's labels brought in with @NAME and used
+        # either way; an interface naming a struct of a module it imports; calls through an as name and a full name.
+        def check(label, main, part=""):
+            r = subprocess.run([frc, "check", main], capture_output=True, timeout=600)
+            out = r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+            if part:
+                if r.returncode == 0 or part not in out:
+                    bad.append(f"check {label}: should be refused, saying {part!r}, and gives {r.returncode} and {out!r}")
+            elif r.returncode != 0:
+                bad.append(f"check {label}: should check, and gives {r.returncode} and {out!r}")
+        gaps = os.path.join(tmp, "gaps")
+        write(os.path.join(gaps, "fahr.config"), "underentry print 70;\n")
+        write(os.path.join(gaps, "geo", "shapes.ifahr"),
+              "@SIDES (64)\n@BASE (10)\nstruct Shape { panic i64 w; panic i64 h; }\nenum Kind { flat, tall }\n"
+              "ngc panic i64 area(read Shape s);\nngc Kind kind(read Shape s);\n")
+        write(os.path.join(gaps, "geo", "shapes.fahr"),
+              "@SIDES (64)\n@BASE (10)\nstruct Shape { panic i64 w; panic i64 h; }\nenum Kind { flat, tall }\n"
+              "ngc panic i64 area(read Shape s) { ret s.w * s.h + 0 * BASE; }\n"
+              "ngc Kind kind(read Shape s) {\n    panic i64 h = s.h;\n    panic i64 w = s.w;\n"
+              "    if (h is Undefined or w is Undefined) { ret flat; }\n    if (h > w) { ret Kind.tall; }\n    ret flat;\n}\n")
+        write(os.path.join(gaps, "geo", "solid", "cube.ifahr"),
+              "import geo.shapes { Shape };\nstruct Cube { Shape base; panic i64 depth; }\n"
+              "ngc panic i64 volume(read Cube c);\nngc Shape face(read Cube c);\n")
+        write(os.path.join(gaps, "geo", "solid", "cube.fahr"),
+              "import geo.shapes { Shape, area };\nstruct Cube { Shape base; panic i64 depth; }\n"
+              "ngc panic i64 volume(read Cube c) { ret area(c.base) * c.depth; }\nngc Shape face(read Cube c) { ret c.base; }\n")
+        cases = [
+            ("imported labels", "import geo.shapes { @SIDES, Shape };\nngc panic i64 BASE() { ret 3; }\n"
+             "ngc panic i64 main() { ret geo.shapes.SIDES + BASE() + SIDES; }\n", 131),
+            ("an interface naming another module's struct",
+             "import geo.shapes { Shape };\nimport geo.solid.cube { Cube, volume, face };\n"
+             "ngc panic i64 main() {\n    Shape s = 0;\n    s.w = 2;\n    s.h = 3;\n    Cube c = 0;\n    c.base = s;\n"
+             "    c.depth = 4;\n    Shape f = face(c);\n    ret volume(c) + f.w;\n}\n", 26),
+            ("calls through as and full names",
+             "import geo.shapes as sh;\nimport geo.solid.cube;\n"
+             "ngc panic i64 main() {\n    sh.Shape s = 0;\n    s.w = 2;\n    s.h = 3;\n    geo.solid.cube.Cube c = 0;\n"
+             "    c.base = s;\n    c.depth = 1;\n    panic i64 k = match (sh.kind(s)) {\n        flat => 0,\n        tall => 100,\n    };\n"
+             "    ret sh.area(s) + k + geo.solid.cube.volume(c);\n}\n", 112),
+        ]
+        for label, text, want in cases:
+            path = os.path.join(gaps, label.split()[0] + str(len(text)) + ".fahr")
+            write(path, text)
+            check(label, path)
+            build_run(label, path, want)
+        write(os.path.join(gaps, "nolabel.fahr"), "import geo.shapes { @NOPE };\nngc panic i64 main() { ret 0; }\n")
+        check("a label the module does not have", os.path.join(gaps, "nolabel.fahr"), "does not make the label NOPE public")
+        write(os.path.join(gaps, "unbrought.fahr"), "import geo.shapes { Shape };\nngc panic i64 main() { ret SIDES; }\n")
+        check("a label not brought in", os.path.join(gaps, "unbrought.fahr"), "not declared: SIDES")
         # A library from a git dependency, pinned in fahr.lock, built with the program.
         if shutil.which("git"):
             repo, gproj = os.path.join(tmp, "repo"), os.path.join(tmp, "gproj")

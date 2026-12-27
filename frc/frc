@@ -210,12 +210,20 @@ if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = ch
     add_table() { # TAG MODULE IFILE
         # The identity of a library is the real path of its .ifahr, so two imports of one file, under any names, share it.
         libid=$(realpath "$3" 2> /dev/null) || libid=$(cd "$(dirname "$3")" && pwd -P)/$(basename "$3")
-        if { printf 'sigs\n%s\n' "$(basename "$3")"; cat "$3"; } | "$exe" > "$dir0/tab"; then
+        # The tables so far go before the .ifahr, so a struct of a module it imports is known; those come first (need_table).
+        if { printf 'sigs\n%s\n' "$(basename "$3")"; [ -s "$dir0/pre" ] && { cat "$dir0/pre"; printf '%s body\n' "$rs"; }; cat "$3"; } | "$exe" > "$dir0/tab"; then
             printf '%s sigs %s %s %s\n' "$rs" "$1" "$2" "$libid" >> "$dir0/pre"
             cat "$dir0/tab" >> "$dir0/pre"
         else
             show < "$dir0/tab" >&2; exit 1
         fi
+    }
+    # The labels a module makes public, its .ifahr's @NAME (value) definitions, each to its closing parenthesis, in a
+    # section of their own, even when there are none: frc keeps them apart until an import brings one in.
+    add_labels() { # MODULE IFILE
+        printf '%s sigs labels %s -\n' "$rs" "$1" >> "$dir0/pre"
+        awk '!d && /^@[A-Za-z_][A-Za-z0-9_]*[ \t]*[({]/ { take = 1 }
+            take { print; o = gsub(/[({]/, "&"); c = gsub(/[)}]/, "&"); d += o - c; if (d <= 0) { take = 0; d = 0 } }' "$2" >> "$dir0/pre"
     }
     # The modules the program imports, found first, because resolution is lazy: only a library the program imports is
     # fetched. The imported top-level names (the part before the first dot) decide which libraries pkg.sh resolves.
@@ -260,6 +268,7 @@ if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = ch
             [ -n "$ifile" ] || { echo "frc: cannot find the module $1 that $name uses" >&2; exit 1; }
             mfile=${ifile%.ifahr}.fahr
             [ -f "$mfile" ] || { echo "frc: the module $1 has no source beside $ifile, so $name cannot be built with it" >&2; exit 1; }
+            add_labels "$1" "$ifile"
             "$real" check "$mfile" > "$dir0/whole" 2>&1 || { cat "$dir0/whole" >&2; echo "frc: the module $1 does not check, so $name cannot be built with it" >&2; exit 1; }
             # Only the arguments are a call's own, so the module and its file wait at their end while those it imports go first.
             set -- $({ printf 'imports\n%s\n' "$(basename "$mfile")"; cat "$mfile"; } | "$exe" 2> /dev/null) -- "$1" "$mfile"
@@ -270,11 +279,22 @@ if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = ch
         }
         for m in $mods; do add_module "$m"; done
     fi
+    # A module's table, once, after the tables of the modules its .ifahr imports, which a type of theirs in it needs.
+    tabled=
+    need_table() { # MODULE
+        case " $tabled " in *" $1 "*) return 0 ;; esac
+        tabled="$tabled $1"
+        set -- "$1" "$(resolve "$1")"
+        [ -n "$2" ] || return 0
+        # Only the arguments are a call's own, so the module and its .ifahr wait at their end.
+        set -- $({ printf 'imports\n%s\n' "$(basename "$2")"; cat "$2"; } | "$exe" 2> /dev/null) -- "$1" "$2"
+        while [ "$1" != -- ]; do need_table "$1"; shift; done
+        shift
+        add_labels "$1" "$2"
+        add_table import "$1" "$2"
+    }
     if [ -z "$whole" ]; then
-        for m in $mods; do
-            ifile=$(resolve "$m")
-            [ -n "$ifile" ] && add_table import "$m" "$ifile"
-        done
+        for m in $mods; do need_table "$m"; done
     fi
     sib=${file%.fahr}.ifahr
     [ -f "$sib" ] && add_table expect "$(basename "$sib" .ifahr)" "$sib"

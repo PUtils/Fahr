@@ -71,7 +71,13 @@ void say_arg_sig(i64 in 0..TYPES t0) {
         }
     } else if (f == F_STRUCT) {
         say("s ");
-        say_name(sym_name[ty_struct[t]]);
+        // in an interface's table, another module's struct or enum is named in full, module.Name, as the reader knows it
+        i64 in 0..SYMS st = ty_struct[t];
+        if (sigs_qualify and sym_imported[st]) {
+            say_name(qualify(sym_module[st], sym_name[st]));
+        } else {
+            say_name(sym_name[st]);
+        }
     } else if (f == F_FLOAT) {
         say("f ");
         say_value(ty_int[t]);
@@ -127,6 +133,8 @@ void say_parts_sig(i64 in 0..SYMS s) {
 void write_sigs() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
+        // an interface's table carries only its own names, not those of the modules it imports
+        if (sigs_qualify and sym_imported[s]) { continue; }
         u8 kind = sym_kind[s];
         if (kind == S_STRUCT and sym_enum[s] == 0) {
             say("struct ");
@@ -448,6 +456,8 @@ void read_record(u8 tag, i64 in 0..NAMES module) {
         sym_module[s] = module;
         sym_imported[s] = true;
         name_sym[name] = s;
+        // and by its full name, as another module's table names it
+        name_sym[qualify(module, name)] = s;
         for (i64 f = 0; f < PARTS; f++) {
             if (f >= nf) { break; }
             i64 in 0..NAMES fname = sig_token();
@@ -500,6 +510,7 @@ void read_record(u8 tag, i64 in 0..NAMES module) {
         if (width in 0..8) { sym_tag_type[e] = int_type(width, M_MODULO); }
         sym_type[e] = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, e);
         name_sym[name] = e;
+        name_sym[qualify(module, name)] = e;
         // Phase 1: the case headers, so the cases are the symbols right after the enum, with nothing between.
         // Each case's payload count is kept in sym_count for now, and used when the payloads are read.
         for (i64 ci = 0; ci < SYMS; ci++) {
@@ -557,7 +568,7 @@ void read_sigs(u8 only_tag) {
             i64 in 0..NAMES tagword = sig_token();
             module = sig_token();
             i64 in 0..NAMES libid = sig_token();
-            if (tagword == nm_import) { tag = 'i'; } else { tag = 'e'; }
+            if (tagword == nm_import) { tag = 'i'; } else if (tagword == name_of("labels", 0, 6)) { tag = 'l'; } else { tag = 'e'; }
             if (tag == 'i' and only_tag == 'i' and imports < 255) {
                 import_name[imports] = module;
                 import_lib[imports] = libid;
@@ -744,9 +755,10 @@ void bind_imports(i64 in 0..NODES root) {
                             if (b == 0 or sort_of(b) == K_RBRACE) { break; }
                             if (sort_of(b) == K_NAME or sort_of(b) == K_TYPENAME) {
                                 bind_one(b, module, name_at_node(b));
-                            } else if (is_rule(b, R_IMPORTED)) {
+                            } else if (is_rule(b, R_IMPORTED) and sort_of(node_child[b]) != K_AT) {
                                 bind_one(b, module, name_at_node(last_kid(b)));
                             }
+                            // @NAME, a label, was brought in as the tokens were read (follow_import)
                             b = node_next[b];
                         }
                     } else {
