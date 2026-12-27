@@ -607,7 +607,8 @@ void read_host(i64 in 0..NODES n) {
     i64 in 0..TYPES t = read_type(k, false);
     if (failed) { ret; }
     if (has_range(t)) { complain(k, "a host cannot keep a range, so what it gives has none"); }
-    if (ty_form[t] == F_ARRAY or ty_form[t] == F_STRUCT) { complain(k, "a host gives one number, a bool or nothing: lend it the rest with edit"); }
+    // The host's answer is the one word it leaves in r0, so a str, a float or anything larger has nowhere to come back from.
+    if (t != t_void and ty_form[t] != F_INT and ty_form[t] != F_BOOL) { complain(k, "a host gives an integer, a bool or nothing: lend it the rest with edit"); }
     k = node_next[k];
     i64 in 0..SYMS s = declare(k, S_HOST, t, n);
     if (s == 0) { ret; }
