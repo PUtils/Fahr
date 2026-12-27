@@ -377,7 +377,8 @@ fahr_status s = calc_add(m, 2, 3, &r);   // FAHR_OK, r == 5
 - **The bytes layer,** `fahr_call`, takes the export's number and its arguments encoded, eight bytes a word, little-endian, and a
   `str`'s bytes after its length, as `NAME.bind.json` says; the languages that are not C will sit on it.
 - **What crosses so far:** integers of 8 to 64 bits, in any mode and with or without a range; `bool`; `f64`; `str`, read or copied,
-  and as a result; arrays of the numbers, `T[N]` read, copied or lent to `edit`, and `T[]` read or lent to `edit`; and a `void` result.
+  and as a result; arrays of the numbers, `T[N]` read, copied or lent to `edit`, and `T[]` read or lent to `edit`; structs, enums,
+  `option<T>` and `result<T, E>`, read or copied, and as a result; and a `void` result.
   - A `str` is a pointer and a length in C, `const char *s, size_t s_len`, and can hold a 0; one that is not UTF-8 is refused. A `str`
     given back is a `fahr_str`, its bytes with a 0 after them in memory the glue allocated, which `fahr_free` frees. One longer than
     the call's I/O, 64 KiB less the answer's head, is `FAHR_TOO_LARGE`.
@@ -385,11 +386,26 @@ fahr_status s = calc_add(m, 2, 3, &r);   // FAHR_OK, r == 5
     as its count and then each element; the bind entry refuses a wrong count or an element out of its type.
   - An array lent to `edit` comes back after the result, and the glue writes it over the caller's only when the call ends with
     `FAHR_OK`; a `panic` element that is `Undefined` after the call makes it `FAHR_UNDEFINED`.
+  - A struct, an enum, an option or a result is a C type the header declares, passed by a `const` pointer and given back through
+    `out`. For `PREFIX`: a struct `S` is `PREFIX_S`, with its fields as the struct has them, a `T[N]` field a C array and a `str`
+    field a `fahr_str`; an enum `E` with no payload is a C `enum PREFIX_E` with `PREFIX_E_case` constants, and one with a payload is
+    `PREFIX_E`, its case in `which` (a `PREFIX_E_case`) and each case's fields in `as.case`; `option<T>` is `PREFIX_option_T`, `some`
+    and `value`; `result<T, E>` is `PREFIX_result_T_E`, `ok` and `as.ok` or `as.err`. A type's part of a name is `i64`, `u8`, `bool`,
+    `f64`, `str`, the struct's or the enum's own, `i64x3` for `i64[3]`, or the option's or the result's own, as `option_i64`. One that
+    has a `str` in it has `PREFIX_NAME_free`, which frees the `str` in one a call gave back.
+  - Each crosses as the [encoding](../docs/design/bindings.md#14-the-encoding) says: a struct field by field, in the order it is
+    written; an enum, an option or a result as its case's place from 0 (`some` and `ok` are 0) and then that case's fields. The bind
+    entry refuses a case that is not one of them, and checks each field as it would an argument; a `panic` field that is `Undefined`
+    in a result makes it `FAHR_UNDEFINED`. A case out of the C enum's range on the way in is `FAHR_BAD_INPUT`.
+  - frc bind makes a struct by clearing it and setting its fields, so it refuses a struct that cannot be cleared: one with a range
+    that leaves 0 out, or with an enum in it. An array in an enum's case and an array of `str` or of arrays inside one of these are
+    refused too.
   - A call's arguments take 4088 bytes at most, so a `T[]` has 510 elements at most; past that it is `FAHR_TOO_LARGE`. More input
     than the arguments take is `FAHR_BAD_INPUT`.
 
-  A `str` lent to `edit`, an array of `str`, a range on an array's element, a `requires` about a `T[]`, the rest of the design's
-  types, typed host handlers and the other languages are to come, and anything else is refused, with why.
+  A `str` lent to `edit`, an array of `str`, a range on an array's element, a `requires` about a `T[]`, a struct or an enum lent to
+  `edit`, the rest of the design's types, typed host handlers and the other languages are to come, and anything else is refused,
+  with why.
 
 `fahr_rt.c` is built against nanoFahr's `hol/vm/rt/nf_vm.h` and linked with its `build/libnfvm.a`, which `make lib` there builds.
 Nothing frc bind writes is proved: it is marshalling, outside the trusted base, and a bug in it cannot let the instance out.
@@ -398,6 +414,7 @@ Nothing frc bind writes is proved: it is marshalling, outside the trusted base, 
 |---|---|
 | [`bind.sh`](bind.sh) | `frc bind`: chooses the functions, writes the bind form, builds it, adds the bind entry, and reads the bytecode out |
 | [`bind.awk`](bind.awk) | The bind form in Fahr, the C header and source, and the manifest, from the functions' signatures |
+| [`bind_types.awk`](bind_types.awk) | The types, read from frc's signature table (`frc sigs` of the module), and the code for each struct, enum, option and result: its Fahr reader and writer, its C type and codec, and its manifest record |
 | [`bind/fahr_rt.h`](bind/fahr_rt.h), [`bind/fahr_rt.c`](bind/fahr_rt.c) | The runtime every bound module shares: the lock, the instance, the calls and the host |
 
 ## Separate compilation
@@ -409,7 +426,7 @@ A library is one or more `.fahr` files with a `.ifahr` next to each, its **inter
 - **Each name is public only where it is declared public.** A `@LABEL` is local unless the interface declares it.
 - **A library has one identity,** the real path of its `.ifahr`. So the same library imported twice, under any names, is refused, and the order of imports never matters.
 
-frc itself reads one source and writes to standard output, with no files of its own, so the launcher does the linking. `frc sigs` turns a `.ifahr` into a compact table of its signatures; `frc imports` lists the modules a file imports. For a check, the launcher finds each imported module's `.ifahr` under the project folder (a dot in the name is a folder), turns it and any sibling `.ifahr` into tables, and gives them to frc ahead of the source, each tagged as a module the file uses or as the interface the file is checked against. An imported function is trusted at its declared signature; final code is still written for the whole program at once.
+frc itself reads one source and writes to standard output, with no files of its own, so the launcher does the linking. `frc sigs` turns a `.ifahr` into a compact table of its signatures, and a `.fahr` that checks into one of its structs, enums and functions, which frc bind reads; `frc imports` lists the modules a file imports. For a check, the launcher finds each imported module's `.ifahr` under the project folder (a dot in the name is a folder), turns it and any sibling `.ifahr` into tables, and gives them to frc ahead of the source, each tagged as a module the file uses or as the interface the file is checked against. An imported function is trusted at its declared signature; final code is still written for the whole program at once.
 
 Not yet: calling a qualified name as `geometry.area(s)` (import the name in braces to call it), importing a `@LABEL`, a module name of more than one segment at a use site, and naming library folders with `modules` in `fahr.config`.
 

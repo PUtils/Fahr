@@ -11,7 +11,7 @@
 //   host NAME CAP NPARAMS RETTYPE [PASS PARAMNAME TYPE]...
 // CLEAR/RANGED/RECURSIVE/UNBOUND are 0 or 1; PASS is 0 copy, 1 read, 2 edit. A TYPE is written in prefix form, so it
 // is self-delimiting:
-//   b bool | v void | t text | S str | i WIDTH MODE RANGED [FROM TO] | a OPEN LEN ELEM | s STRUCTNAME
+//   b bool | v void | t text | S str | f WIDTH (2 f32, 3 f64) | i WIDTH MODE RANGED [FROM TO] | a OPEN LEN ELEM | s STRUCTNAME
 //   | o T (option<T>) | r T E (result<T, E>)
 
 // ---- Listing a program's imports (the `imports` command, for the launcher) ----
@@ -72,6 +72,9 @@ void say_arg_sig(i64 in 0..TYPES t0) {
     } else if (f == F_STRUCT) {
         say("s ");
         say_name(sym_name[ty_struct[t]]);
+    } else if (f == F_FLOAT) {
+        say("f ");
+        say_value(ty_int[t]);
     } else {
         say("?");
     }
@@ -334,6 +337,10 @@ i64 in 0..TYPES read_arg_sig() {
     } else if (h == 'S') {
         sig_token();
         t = t_str;
+    } else if (h == 'f') {
+        sig_token();
+        i64 width = sig_int();
+        if (width == 2) { t = t_f32; } else { t = t_f64; }
     } else if (h == 'i') {
         sig_token();
         i64 width = sig_int();

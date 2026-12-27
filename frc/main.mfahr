@@ -103,7 +103,9 @@ i64 main() {
             register_interface(root);
             if (errors == 0) { write_sigs(); }
         }
-        if ((command == 'c' or command == 'h' or command == 'a' or command == 'p' or command == 'y') and not failed) {
+        // sigs of a program, for frc bind: its structs, enums and functions as an interface's would be, once it is checked
+        bool program_sigs = command == 's' and is_rule(root, R_PROGRAM);
+        if ((command == 'c' or command == 'h' or command == 'a' or command == 'p' or command == 'y' or program_sigs) and not failed) {
             make_types();
             if (is_rule(root, R_PROGRAM)) {
                 root = with_methods(root);
@@ -123,6 +125,7 @@ i64 main() {
             if (command == 'p' and errors == 0) { write_proofs(); }
             if (command == 'a' and errors == 0) { write_program(root); }
             if (command == 'y' and errors == 0) { write_symbols(); }
+            if (program_sigs and errors == 0) { write_sigs(); }
         }
     }
     if (held) { write_held(); }

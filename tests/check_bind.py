@@ -438,6 +438,168 @@ TEXT_WANT = {
 }
 
 
+SHAPES = """\
+struct Point {
+    panic i32 x;
+    panic i32 y;
+    bool seen;
+}
+
+struct Named {
+    str name;
+    Point at;
+    panic u8[3] rgb;
+}
+
+enum Shape {
+    circle(panic i64 r),
+    rect(panic i64 w, panic i64 h),
+    empty
+}
+
+enum Color { red, green, blue }
+
+ngc Point flip(Point p) {
+    Point q = p;
+    q.x = p.y;
+    q.y = p.x;
+    q.seen = not p.seen;
+    ret q;
+}
+
+ngc panic i64 area(read Shape s) {
+    ret match (s) {
+        circle c => 3 * c.r * c.r,
+        rect q => q.w * q.h,
+        empty => 0,
+    };
+}
+
+ngc Shape grow(read Shape s, panic i64 k) {
+    ret match (s) {
+        circle c => Shape.circle(c.r * k),
+        rect q => Shape.rect(q.w * k, q.h),
+        empty => Shape.empty,
+    };
+}
+
+ngc Named greet(read Named n) {
+    Named m = n;
+    m.rgb[0] = n.rgb[2];
+    ret m;
+}
+
+ngc result<panic i64, str> measure(read str s) {
+    if (s.len == 0) { ret err("empty"); }
+    ret ok(s.len);
+}
+
+ngc option<panic i64> half(option<panic i64> o) {
+    ret match (o) {
+        some v => some(v.value / 2),
+        none => none,
+    };
+}
+
+ngc Point tally(edit panic i64[3] xs) {
+    Point p = 0;
+    p.x = 7;
+    xs[0] = xs[1] + xs[2];
+    ret p;
+}
+
+ngc Color next(Color c) {
+    ret match (c) {
+        red => Color.green,
+        green => Color.blue,
+        blue => Color.red,
+    };
+}
+"""
+
+SHAPES_C = r"""
+#include <stdio.h>
+#include <string.h>
+#include "shapes.h"
+int main(void) {
+    shapes_module *m;
+    uint8_t in[256], out[256];
+    size_t len = 0;
+    fahr_options o = fahr_defaults();
+    fahr_status s = shapes_open(&o, &m);
+    printf("open %d\n", s);
+    shapes_Point p = {3, -4, true}, q = {0};
+    s = shapes_flip(m, &p, &q); printf("flip %d %d %d %d\n", s, q.x, q.y, q.seen);
+    shapes_Shape sh = {shapes_Shape_rect, {.rect = {6, 7}}};
+    int64_t a = 0;
+    s = shapes_area(m, &sh, &a); printf("area %d %lld\n", s, (long long)a);
+    sh.which = shapes_Shape_circle; sh.as.circle.r = 2;
+    s = shapes_area(m, &sh, &a); printf("area_c %d %lld\n", s, (long long)a);
+    sh.which = shapes_Shape_empty;
+    s = shapes_area(m, &sh, &a); printf("area_e %d %lld\n", s, (long long)a);
+    sh.which = (shapes_Shape_case)7;
+    s = shapes_area(m, &sh, &a); printf("area_bad %d\n", s);
+    shapes_Shape g = {0};
+    sh.which = shapes_Shape_rect; sh.as.rect.w = 5; sh.as.rect.h = 9;
+    s = shapes_grow(m, &sh, 3, &g); printf("grow %d %d %lld %lld\n", s, g.which, (long long)g.as.rect.w, (long long)g.as.rect.h);
+    sh.which = shapes_Shape_circle; sh.as.circle.r = INT64_MAX;
+    s = shapes_grow(m, &sh, 3, &g); printf("grow_undef %d\n", s);
+    shapes_Named n = {{(char *)"caf\xc3\xa9", 5}, {1, 2, false}, {10, 20, 30}}, r = {0};
+    s = shapes_greet(m, &n, &r); printf("greet %d %.*s %zu %d %d %u %u %u\n", s, (int)r.name.len, r.name.data, r.name.len, r.at.x, r.at.y, r.rgb[0], r.rgb[1], r.rgb[2]);
+    shapes_Named_free(&r);
+    n.name.data = (char *)"\xff"; n.name.len = 1;
+    s = shapes_greet(m, &n, &r); printf("greet_bad %d\n", s);
+    shapes_result_i64_str res;
+    s = shapes_measure(m, "abc", 3, &res); printf("measure %d %d %lld\n", s, res.ok, (long long)res.as.ok);
+    s = shapes_measure(m, "", 0, &res); printf("measure_err %d %d %.*s\n", s, res.ok, (int)res.as.err.len, res.as.err.data);
+    shapes_result_i64_str_free(&res);
+    shapes_option_i64 oi = {true, 9}, oo = {false, 0};
+    s = shapes_half(m, &oi, &oo); printf("half %d %d %lld\n", s, oo.some, (long long)oo.value);
+    oi.some = false;
+    s = shapes_half(m, &oi, &oo); printf("half_none %d %d\n", s, oo.some);
+    shapes_Color c = shapes_Color_blue, d = shapes_Color_blue;
+    s = shapes_next(m, &c, &d); printf("next %d %d\n", s, d);
+    int64_t xs[3] = {1, 2, 3};
+    s = shapes_tally(m, xs, &q); printf("tally %d %d %lld %lld\n", s, q.x, (long long)xs[0], (long long)xs[2]);
+    c = (shapes_Color)3;
+    s = shapes_next(m, &c, &d); printf("next_bad %d\n", s);
+    fahr_put64(in, 3); fahr_put64(in + 8, (uint64_t)(int64_t)-4); fahr_put64(in + 16, 1);
+    s = fahr_call(shapes_base(m), 1, in, 24, out, sizeof out, &len); printf("bytes_point %d %zu %lld %lld %lld\n", s, len, (long long)fahr_get64(out), (long long)fahr_get64(out + 8), (long long)fahr_get64(out + 16));
+    fahr_put64(in + 16, 2);
+    s = fahr_call(shapes_base(m), 1, in, 24, out, sizeof out, &len); printf("bytes_bool %d %u\n", s, shapes_error(m)->param);
+    fahr_put64(in + 16, 0); fahr_put64(in, (uint64_t)1 << 31);
+    s = fahr_call(shapes_base(m), 1, in, 24, out, sizeof out, &len); printf("bytes_i32 %d %u\n", s, shapes_error(m)->param);
+    fahr_put64(in, 3);
+    s = fahr_call(shapes_base(m), 1, in, 16, out, sizeof out, &len); printf("bytes_short %d\n", s);
+    s = fahr_call(shapes_base(m), 1, in, 32, out, sizeof out, &len); printf("bytes_long %d\n", s);
+    fahr_put64(in, 5);
+    s = fahr_call(shapes_base(m), 2, in, 8, out, sizeof out, &len); printf("bytes_tag %d\n", s);
+    fahr_put64(in, 1); fahr_put64(in + 8, 6);
+    s = fahr_call(shapes_base(m), 2, in, 16, out, sizeof out, &len); printf("bytes_case_short %d\n", s);
+    fahr_put64(in + 16, 7);
+    s = fahr_call(shapes_base(m), 2, in, 24, out, sizeof out, &len); printf("bytes_case %d %lld\n", s, (long long)fahr_get64(out));
+    fahr_put64(in, 2);
+    s = fahr_call(shapes_base(m), 2, in, 8, out, sizeof out, &len); printf("bytes_empty %d %lld\n", s, (long long)fahr_get64(out));
+    fahr_put64(in, 1); fahr_put64(in + 8, 3); memcpy(in + 16, "abc", 3); fahr_put64(in + 19, 0); fahr_put64(in + 27, 0); fahr_put64(in + 35, 0);
+    fahr_put64(in + 43, 3); fahr_put64(in + 51, 1); fahr_put64(in + 59, 2); fahr_put64(in + 67, 256);
+    s = fahr_call(shapes_base(m), 4, in, 75, out, sizeof out, &len); printf("bytes_u8 %d\n", s);
+    fahr_put64(in + 43, 2);
+    s = fahr_call(shapes_base(m), 4, in, 75, out, sizeof out, &len); printf("bytes_count %d\n", s);
+    shapes_close(m);
+    fahr_clear();
+    return 0;
+}
+"""
+
+SHAPES_WANT = {
+    "open": "0", "flip": "0 -4 3 0", "area": "0 42", "area_c": "0 12", "area_e": "0 0", "area_bad": "15", "grow": "0 1 15 9",
+    "grow_undef": "1", "greet": "0 caf\u00e9 5 1 2 30 20 30", "greet_bad": "3", "measure": "0 1 3", "measure_err": "0 0 empty",
+    "half": "0 1 4", "half_none": "0 0", "next": "0 0", "next_bad": "15", "bytes_point": "0 24 -4 3 0", "bytes_bool": "3 0",
+    "bytes_i32": "3 0", "bytes_short": "3", "bytes_long": "15", "bytes_tag": "3", "bytes_case_short": "3", "bytes_case": "0 42",
+    "bytes_empty": "0 0", "bytes_u8": "3", "bytes_count": "3", "tally": "0 7 5 3",
+}
+
+
 def bind(folder, name, *extra):
     return subprocess.run([LAUNCHER, "bind", os.path.join(folder, name), *extra], capture_output=True, text=True, timeout=600)
 
@@ -569,15 +731,41 @@ else:
         run_c("text", d, "text", TEXT_C, TEXT_WANT)
 shutil.rmtree(d)
 
+# shapes: structs, enums with and without payloads, option and result, in and out, in C and in the bytes layer
+d = project({"shapes.fahr": SHAPES})
+os.makedirs(os.path.join(d, "out"))
+r = bind(d, "shapes.fahr", "--export", "flip,area,grow,greet,measure,half,next,tally", "-o", os.path.join(d, "out"))
+if r.returncode != 0:
+    bad.append(f"bind shapes: exit {r.returncode}: {r.stdout}{r.stderr}")
+else:
+    h = open(os.path.join(d, "out", "shapes.h")).read()
+    for want in ["typedef struct shapes_Point {", "    shapes_Shape_case which;", "        struct { int64_t w; int64_t h; } rect;",
+                 "    uint8_t rgb[3];", "void shapes_Named_free(shapes_Named *v);", "typedef struct shapes_result_i64_str {",
+                 "typedef struct shapes_option_i64 {", "typedef enum shapes_Color {",
+                 "fahr_status shapes_grow(shapes_module *fahr_self, const shapes_Shape *s, int64_t k, shapes_Shape *out);"]:
+        if want not in h:
+            bad.append(f"bind shapes: no {want}")
+    lines = [json.loads(l) for l in open(os.path.join(d, "out", "shapes.bind.json"))]
+    types = {l["name"]: l for l in lines if l.get("what") == "type"}
+    grow = [l for l in lines if l.get("name") == "grow"]
+    if set(types) != {"Point", "Shape", "Named", "result<panic i64, str>", "option<panic i64>", "Color"} \
+            or [c["tag"] for c in types["Shape"]["cases"]] != [0, 1, 2] or not grow \
+            or grow[0]["result"].get("value") != types["Shape"]["type"] or grow[0]["params"][0].get("wire") != "value":
+        bad.append(f"bind shapes: manifest {types} {grow}")
+    if c_ok:
+        run_c("shapes", d, "shapes", SHAPES_C, SHAPES_WANT)
+shutil.rmtree(d)
+
 # What is refused, and why
 REFUSED = [
     ("an array of str", "ngc panic i64 f(read str[] a) { ret 0; }\n", "f", "cannot be bound yet"),
     ("a str lent to edit", "ngc void f(edit str s) { s = \"a\"; }\n", "f", "lent to edit that is not an array"),
     ("a requires about a T[]", "ngc panic i64 f(read panic i64[] a)\n    requires a.len > 0\n{ ret 0; }\n", "f", "requires about its T[] parameter a"),
-    ("fahr_bind_text outside a bind form", "ngc str f(read modulo u8[4] b) { ret fahr_bind_text(b, 0, 1); }\n", "f", "does not build"),
+    ("fahr_bind_text outside a bind form", "ngc str f(read modulo u8[4] b) { ret fahr_bind_text(b, 0, 1); }\n", "f", "not declared: fahr_bind_text"),
     ("edit of a number", "ngc void f(edit panic i64 a) { a = 1; }\n", "f", "lent to edit that is not an array"),
     ("arguments past 4088 bytes", "ngc panic i64 f(read panic i64[600] a) { ret 0; }\n", "f", "more than the 4088"),
-    ("a struct result", "struct P { panic i64 x; }\nngc P f() { P p = 0; ret p; }\n", "f", "cannot be bound yet"),
+    ("an array in an enum's case", "enum E { a(panic i64[2] xs), b }\nngc panic i64 f(read E e) { ret 0; }\n", "f", "an array in an enum's case"),
+    ("a struct that cannot be cleared", "struct P { panic i64 in 1..9 x; }\nngc panic i64 f(read P p) { ret p.x; }\n", "f", "cannot be cleared"),
     ("a main", "ngc panic i64 f() { ret 0; }\nngc panic i64 main() { ret 0; }\n", "f", "has a main"),
     ("no such function", "ngc panic i64 f() { ret 0; }\n", "g", "has no function g"),
     ("a requires frc cannot show", "ngc panic i64 f(panic i64 in 0..9 a, panic i64 in 0..9 b)\n    requires a < b\n{ ret 0; }\n", "f",
