@@ -80,6 +80,11 @@
 @SM_TO_STR (22)
 @SM_LEN (23)
 @SM_NAMED (24)            // .replaceIndex itself, which the next suffix finishes
+@SM_BIND_TEXT (25)        // fahr_bind_text(buf, at, n), in a bind form only
+@SM_BIND_VIEW (26)        // fahr_bind_view(a, n), in a bind form only
+
+// The most bytes fahr_bind_text makes: a call's input, less its first word
+@BIND_TEXT_ROOM (4088)
 
 // The modes. NONE is a range's, or a cast's that does not say. MIXED is arithmetic on two different ones.
 @M_NONE (0)
@@ -150,6 +155,7 @@ global {
     bool no_ngc;
     bool pedantic;
     bool want_debug;                    // write .nfdbg debug-info markers into the assembly, for frc build -g
+    bool bind_form;                     // the file is a bind form that frc bind wrote: fahr_bind_text and fahr_bind_view are known
     bool under_prints;                  // what main gives back can be Undefined, and then the program prints it and ends with this
     i64 in 0..256 under_code;
     bool seed_fixed;                    // fahr.config set a fixed map seed, instead of the host's entropy

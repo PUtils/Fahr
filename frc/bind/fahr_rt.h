@@ -26,6 +26,9 @@
 #define FAHR_HALT_ANSWERED 1
 #define FAHR_HALT_NO_EXPORT 3
 
+/* An export whose arguments take as many bytes as the call gives, a str or a T[] among them; the bind entry checks them */
+#define FAHR_IN_ANY UINT64_MAX
+
 typedef enum fahr_status {
     FAHR_OK = 0,
     FAHR_UNDEFINED = 1,      /* the function gave back Undefined */
@@ -85,6 +88,15 @@ fahr_status fahr_init(uint64_t heap_bytes);
 /* Frees every instance. Every module opened before it is then FAHR_STALE. */
 void fahr_clear(void);
 
+/* A str the glue gives back: len bytes of UTF-8 in data, and a 0 after them, in memory the glue allocated. */
+typedef struct fahr_str {
+    char *data;
+    size_t len;
+} fahr_str;
+
+/* Frees what the glue allocated, such as a fahr_str's data. NULL is all right. */
+void fahr_free(void *p);
+
 /* What frc bind writes for a module. */
 typedef struct fahr_image {
     const uint8_t *code;
@@ -98,7 +110,7 @@ typedef struct fahr_image {
     uint64_t modules;
     uint64_t bind_pc;
     uint64_t exports;
-    const uint64_t *in_bytes;  /* for each export, how many bytes its encoded arguments take */
+    const uint64_t *in_bytes;  /* for each export, how many bytes its encoded arguments take, or FAHR_IN_ANY */
 } fahr_image;
 
 typedef struct fahr_module fahr_module;

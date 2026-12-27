@@ -358,7 +358,12 @@ fahr_status s = calc_add(m, 2, 3, &r);   // FAHR_OK, r == 5
   and the function's `requires`, calls it and answers, and a `main` that asks which export to run. It builds that, and adds the bind
   entry after the program's start: the start without its setup, which runs that `main` again. A call sets the instance's `pc` to the
   bind entry, its fuel and its status, and runs it. The arguments and the result cross by `hostio`, so the host never writes into the
-  instance's memory to make a call.
+  instance's memory to make a call: the bind form asks for them, as how many bytes there are and then the arguments, reads them with
+  a cursor, and puts its answer together in a buffer of its own.
+- **A `str` or a `T[]` is made by frc itself.** Fahr has no way to make either from bytes, so frc, given the `K` option, which frc bind
+  asks for, knows two built-ins in the bind form's own functions, those named `fahr_bind_...`: `fahr_bind_text(buf, at, n)`, a `str`
+  of the `n` bytes of `buf` from `at`, and `fahr_bind_view(a, n)`, the array `a` lent to a `T[]` parameter as long as `n`. Both keep
+  to their array even if they are given too much. The bind form checks a `str`'s bytes are UTF-8 before it makes one.
 - **The codes.** `main` halts with 0 when there was no export to run, which is how `open` ends the program's start, 1 when it answered,
   and 3 when the export's number is not one of its own. Any other code is the program ending, as 126 for an assertive number that does
   not fit.
@@ -369,10 +374,22 @@ fahr_status s = calc_add(m, 2, 3, &r);   // FAHR_OK, r == 5
   and which, `FAHR_TRAP`, `FAHR_ENDED` and its code, `FAHR_BUSY` from inside a host handler, and `FAHR_CLOSED` and `FAHR_STALE` for a
   module closed, or opened before `fahr_clear`.
 - **Capabilities** are granted by number with `fahr_grant`, and none is granted otherwise. The header lists those the module asks for.
-- **The bytes layer,** `fahr_call`, takes the export's number and its arguments encoded, eight bytes a word, little-endian; the
-  languages that are not C will sit on it.
-- **What crosses so far:** integers of 8 to 64 bits, in any mode and with or without a range; `bool`; `f64`; and a `void` result.
-  The rest of the design's types, typed host handlers and the other languages are to come, and anything else is refused, with why.
+- **The bytes layer,** `fahr_call`, takes the export's number and its arguments encoded, eight bytes a word, little-endian, and a
+  `str`'s bytes after its length, as `NAME.bind.json` says; the languages that are not C will sit on it.
+- **What crosses so far:** integers of 8 to 64 bits, in any mode and with or without a range; `bool`; `f64`; `str`, read or copied,
+  and as a result; arrays of the numbers, `T[N]` read, copied or lent to `edit`, and `T[]` read or lent to `edit`; and a `void` result.
+  - A `str` is a pointer and a length in C, `const char *s, size_t s_len`, and can hold a 0; one that is not UTF-8 is refused. A `str`
+    given back is a `fahr_str`, its bytes with a 0 after them in memory the glue allocated, which `fahr_free` frees. One longer than
+    the call's I/O, 64 KiB less the answer's head, is `FAHR_TOO_LARGE`.
+  - A `T[N]` is a C pointer to its `N` elements, and a `T[]` a pointer and a count, `const` unless it is lent to `edit`. Each crosses
+    as its count and then each element; the bind entry refuses a wrong count or an element out of its type.
+  - An array lent to `edit` comes back after the result, and the glue writes it over the caller's only when the call ends with
+    `FAHR_OK`; a `panic` element that is `Undefined` after the call makes it `FAHR_UNDEFINED`.
+  - A call's arguments take 4088 bytes at most, so a `T[]` has 510 elements at most; past that it is `FAHR_TOO_LARGE`. More input
+    than the arguments take is `FAHR_BAD_INPUT`.
+
+  A `str` lent to `edit`, an array of `str`, a range on an array's element, a `requires` about a `T[]`, the rest of the design's
+  types, typed host handlers and the other languages are to come, and anything else is refused, with why.
 
 `fahr_rt.c` is built against nanoFahr's `hol/vm/rt/nf_vm.h` and linked with its `build/libnfvm.a`, which `make lib` there builds.
 Nothing frc bind writes is proved: it is marshalling, outside the trusted base, and a bug in it cannot let the instance out.
@@ -682,11 +699,12 @@ where every planted change is caught, and on a file with an untested branch, whe
 signature, contract, struct field, global, label and host capability is in the Markdown, that a contract is not folded into the signature,
 that `--json` parses, that a `///` doc-comment is shown and `--no-doc` leaves it out, and that a file `frc read` refuses `frc doc` refuses too, with nothing on standard output.
 
-**`frc bind` binds.** [`check_bind.py`](../tests/check_bind.py) binds two modules and calls them from C, built with the address and
+**`frc bind` binds.** [`check_bind.py`](../tests/check_bind.py) binds four modules and calls them from C, built with the address and
 undefined-behaviour sanitizers against nanoFahr's `libnfvm.a`: each type that crosses at the ends of its range, refused arguments and
 a refused `requires`, an `Undefined` result, globals kept and reset, a capability not granted and then granted, a host handler that calls
-back in, a program that ends, out of fuel and resumed, a closed and a stale module, and the bytes layer with short, long and 3,000 random
-inputs. It checks the manifest, and that what cannot be bound yet is refused with why.
+back in, a program that ends, out of fuel and resumed, a closed and a stale module, fixed arrays read, copied and lent to `edit` and
+written back, `str` in and out with what is not UTF-8 refused, `T[]` read and lent to `edit`, the limits of the room, and the bytes layer
+with short, long and random inputs, a `str` or an array longer than what is left, and an element out of range. It checks the manifest, and that what cannot be bound yet is refused with why.
 
 ## Limits
 

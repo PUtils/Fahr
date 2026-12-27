@@ -12,7 +12,9 @@
 #define FAHR_ANSWER_OK 0
 #define FAHR_ANSWER_UNDEFINED 1
 #define FAHR_ANSWER_REFUSED 2
-#define FAHR_ANSWER_ROOM 4096   /* the bind entry's buffer, as frc bind writes it */
+#define FAHR_ANSWER_TOO_LARGE 3
+#define FAHR_ANSWER_BAD_INPUT 4
+#define FAHR_IN_ROOM 4088   /* the bind entry's buffer, as frc bind writes it, less the word that says how much is in it */
 
 struct fahr_module {
     nf_instance *inst;
@@ -135,6 +137,11 @@ fahr_status fahr_init(uint64_t heap_bytes)
     return s;
 }
 
+void fahr_free(void *p)
+{
+    free(p);
+}
+
 void fahr_clear(void)
 {
     if (fahr_in_host) {
@@ -165,14 +172,16 @@ static uint64_t host_io(void *ctx, uint32_t cap, uint64_t arg, const uint8_t *in
             if (!m->pending) {
                 return 0;   /* init: no export, so the entry halts ready */
             }
-            if (m->in_len > out_limit) {
+            /* How many bytes the arguments take, then the arguments */
+            if (m->in_len + 8 > out_limit) {
                 m->too_large = 1;
                 return 0;
             }
+            fahr_put64(out, m->in_len);
             if (m->in_len > 0) {
-                memcpy(out, m->in, m->in_len);
+                memcpy(out + 8, m->in, m->in_len);
             }
-            *out_len = m->in_len;
+            *out_len = m->in_len + 8;
             return m->export_no;
         }
         if (ask == FAHR_ASK_PUSH && in_len >= 16) {
@@ -226,8 +235,6 @@ static fahr_status fail(fahr_module *m, fahr_status s)
 static fahr_status run(fahr_module *m)
 {
     nf_state *k = nf_state_of(m->inst);
-    m->answered = 0;
-    m->too_large = 0;
     if (nf_run(m->inst) != NF_API_OK) {
         return fail(m, FAHR_BUSY);
     }
@@ -250,6 +257,12 @@ static fahr_status run(fahr_module *m)
             if (m->answer_status == FAHR_ANSWER_REFUSED) {
                 m->err.param = (uint32_t)m->answer_word;
                 return fail(m, FAHR_REFUSED);
+            }
+            if (m->answer_status == FAHR_ANSWER_TOO_LARGE) {
+                return fail(m, FAHR_TOO_LARGE);
+            }
+            if (m->answer_status == FAHR_ANSWER_BAD_INPUT) {
+                return fail(m, FAHR_BAD_INPUT);
             }
             return fail(m, FAHR_BAD_MODULE);
         }
@@ -280,6 +293,9 @@ static void start_at(fahr_module *m, uint64_t pc, uint64_t fuel)
     k->fuel = fuel;
     k->status = NF_RUNNING;
     k->halt_code = 0;
+    /* What the bind entry says is kept over a run that is out of fuel and resumed, and cleared only here */
+    m->answered = 0;
+    m->too_large = 0;
 }
 
 /* With the lock held: FAHR_OK when m can take a call. */
@@ -434,10 +450,10 @@ fahr_status fahr_call(fahr_module *m, uint32_t export_no, const uint8_t *in, siz
     if (s == FAHR_OK && (export_no == 0 || export_no > m->img.exports)) {
         s = fail(m, FAHR_BAD_MODULE);
     }
-    if (s == FAHR_OK && in_len != m->img.in_bytes[export_no - 1]) {
+    if (s == FAHR_OK && m->img.in_bytes[export_no - 1] != FAHR_IN_ANY && in_len != m->img.in_bytes[export_no - 1]) {
         s = fail(m, FAHR_BAD_INPUT);
     }
-    if (s == FAHR_OK && in_len > FAHR_ANSWER_ROOM) {
+    if (s == FAHR_OK && in_len > FAHR_IN_ROOM) {
         s = fail(m, FAHR_TOO_LARGE);
     }
     if (s == FAHR_OK) {

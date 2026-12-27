@@ -293,6 +293,66 @@ bool type_keep(i64 in 0..NODES n) {
     ret true;
 }
 
+// Whether name w starts with word
+bool name_starts(i64 in 0..NAMES w, read u8[] word) {
+    if (name_len[w] < word.len) { ret false; }
+    for (i64 i = 0; i < word.len; i++) {
+        i64 p = name_at[w] + i else { ret false; };
+        if (not (p in 0..POOL)) { ret false; }
+        if (pool[p] != word[i]) { ret false; }
+    }
+    ret true;
+}
+
+// Whether the function being checked is one of the bind form's own, whose names start with fahr_bind_
+bool in_bind_function() { ret fn != 0 and name_starts(sym_name[fn], "fahr_bind_"); }
+
+// fahr_bind_text(buf, at, n) and fahr_bind_view(a, n), known only in a bind form that frc bind wrote, with the K option: the str of the
+// n bytes of the u8 array buf from at, and the array a as long as its first n elements, for a T[] parameter. The bind form checks
+// what it gives them first; they keep to buf and a even so.
+bool type_bind(i64 in 0..NODES n) {
+    i64 in 0..NODES f = node_child[n];
+    if (not bind_form or not in_bind_function() or sort_of(f) != K_NAME or name_sym[name_at_node(f)] != 0) { ret false; }
+    i64 in 0..NAMES w = name_at_node(f);
+    bool text = name_is(w, "fahr_bind_text");
+    if (not text and not name_is(w, "fahr_bind_view")) { ret false; }
+    i64 in 0..NODES a = first_of(node_next[f]);
+    i64 in 0..5 count = 0;
+    i64 in 0..NODES x = a;
+    for (i64 i = 0; i < 4; i++) {
+        if (x == 0) { break; }
+        count = i + 1;
+        x = next_argument(x);
+    }
+    i64 in 0..3 more = 1;
+    if (text) { more = 2; }
+    if (count != more + 1) {
+        complain(f, "fahr_bind_text takes an array of u8 and two integers, and fahr_bind_view an array and an integer");
+        ret true;
+    }
+    i64 in 0..TYPES t = node_type[a];
+    if (t == 0 or ty_form[t] != F_ARRAY or ty_open[t] or text and (ty_form[ty_elem[t]] != F_INT or ty_int[ty_elem[t]] != 4)) {
+        complain(a, "this has to be an array of a known length, of u8 for fahr_bind_text");
+        ret true;
+    }
+    x = next_argument(a);
+    for (i64 i = 0; i < 2; i++) {
+        if (x == 0) { break; }
+        if (not is_int(x)) { ret true; }
+        x = next_argument(x);
+    }
+    if (text) {
+        node_meth[n] = SM_BIND_TEXT;
+        node_type[n] = t_str;
+    } else {
+        node_meth[n] = SM_BIND_VIEW;
+        node_type[n] = t;
+    }
+    ret true;
+}
+
+bool is_bind(i64 in 0..NODES n, i64 in 0..32 m) { ret (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and node_meth[n] == m and sort_of(node_child[n]) == K_NAME; }
+
 bool is_keep(i64 in 0..NODES n) { ret (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and node_meth[n] == SM_TO_STR and node_type[n] == t_str and sort_of(node_child[n]) == K_NAME; }
 
 // a + b + ..., where a is a str: each has to be one, and each operator a +.
@@ -672,6 +732,8 @@ void size_node(i64 in 0..NODES n) {
         c = node_cap[node_next[first]];
     } else if (is_keep(n)) {
         c = node_cap[first_of(node_next[first])];
+    } else if (is_bind(n, SM_BIND_TEXT)) {
+        c = BIND_TEXT_ROOM;
     } else if (is_call(n) and fallback_of(n) != 0) {
         // What is in the ok or the some, or the fallback
         c = cap_most(inner_cap, node_cap[fallback_value(fallback_of(n))]);

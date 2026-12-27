@@ -1085,6 +1085,7 @@ void type_fnval_call(i64 in 0..NODES n, i64 in 0..SYMS s) {
 
 void type_call(i64 in 0..NODES n) {
     if (type_keep(n)) { ret; }
+    if (type_bind(n)) { ret; }
     i64 in 0..NODES f = node_child[n];
     i64 in 0..NODES args = node_next[f];
     i64 in 0..NAMES name = name_at_node(f);
@@ -1647,6 +1648,17 @@ i64 in 0..NODES variable_of(i64 in 0..NODES n) {
 
 void want_arguments(i64 in 0..NODES call) {
     i64 in 0..SYMS s = node_sym[call];
+    if (s == 0 and (is_bind(call, SM_BIND_TEXT) or is_bind(call, SM_BIND_VIEW))) {
+        // The array, as it is; then the integers, as i64
+        i64 in 0..NODES x = first_argument(call);
+        if (x != 0) { node_want[x] = node_type[x]; }
+        for (i64 i = 0; i < 3; i++) {
+            if (x == 0) { break; }
+            x = next_argument(x);
+            if (x != 0) { node_want[x] = t_i64; }
+        }
+        ret;
+    }
     if (s == 0 and node_case[call] == 0) {
         // round(x, way): x is its own float, and way a word.
         i64 in 0..NODES x = first_argument(call);
@@ -1703,6 +1715,19 @@ void want_arguments(i64 in 0..NODES call) {
                     if (w == 0) { complain(a, "a C string goes only to read i8[]"); } else { complain(a, "text goes only to read u8[]"); }
                 }
                 node_want[a] = part_type[p];
+            } else if (is_bind(a, SM_BIND_VIEW)) {
+                // fahr_bind_view(x, n) lends the variable x, as long as n, to a T[] parameter.
+                i64 in 0..NODES x = first_argument(a);
+                i64 in 0..SYMS v = node_sym[x];
+                if (not ty_open[part_type[p]] or sort_of(x) != K_NAME or v == 0) {
+                    complain(a, "fahr_bind_view lends a variable to a T[] parameter");
+                    ret;
+                }
+                if (not lends(x, node_type[x], part_type[p], part_pass[p] == P_EDIT)) { ret; }
+                if (part_pass[p] == P_EDIT) { written[variable_of(x)] = true; }
+                lent[x] = true;
+                sym_lent[v] = true;
+                node_want[a] = node_type[a];
             } else {
                 i64 in 0..SYMS v = node_sym[a];
                 bool place = sort_of(a) == K_NAME or is_rule(a, R_POSTFIX);
