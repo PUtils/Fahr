@@ -100,9 +100,12 @@ No padding, no alignment, no pointers. Each side checks every length against wha
   what crosses. `option<T>` is `some` 0 and `none` 1, and `result<T, E>` is `ok` 0 and `err` 1. A case with no payload is the case
   number alone.
 - **A `str` in a struct, an array or a case's payload** is encoded as one that stands alone, and holds no more than a `str` there can.
+  frc gives every such `str` in a program one room, so a host whose answer can hold one makes that room 4088 bytes: each `str` in a
+  struct, an array or a payload anywhere in that program then takes 4096 bytes of memory, used or not.
 - **An unsigned integer** is zero-extended to the word, and a word whose upper bits do not match is refused, as for a signed one.
+- **A range on a field** crosses as the field's type does, and is checked on the way in: a value outside it is refused.
 - **What is refused,** on the way in: a length or a count past what is left, a `str` past its room or not UTF-8, a `T[N]` whose count
-  is not `N`, a number that does not fit its type, a `bool` that is neither 0 nor 1, a case number that names no case, and bytes left
+  is not `N`, a number that does not fit its type, a `bool` that is neither 0 nor 1, a field outside its range, a case number that names no case, and bytes left
   over after the value.
 
 **A host's answer** is the value it gives back, so encoded, whole, in the area the call lends it for its output: one room of 4088 bytes
