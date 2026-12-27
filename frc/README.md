@@ -335,6 +335,54 @@ signatures and contracts alone.
 | [`doc.awk`](doc.awk) | `frc doc`: reads a source file and writes its API reference, in Markdown or as JSON |
 | [`doc.sh`](doc.sh) | `frc doc`: validates the file with `frc read`, then runs `doc.awk`, for a file or a whole folder |
 
+## Bindings
+
+**`frc bind`** writes the glue for calling a module's functions from C as typed C functions, as
+[the design](../docs/design/bindings.md) says. The functions bound are those the module's `.ifahr` declares, or those `--export` names.
+
+```
+$ frc/frc bind calc.fahr -o out
+frc bind: calc.h, calc.c, fahr_rt.h, fahr_rt.c and calc.bind.json in out
+```
+
+```c
+calc_module *m;
+fahr_options opts = fahr_defaults();
+calc_open(&opts, &m);
+int64_t r;
+fahr_status s = calc_add(m, 2, 3, &r);   // FAHR_OK, r == 5
+```
+
+- **How a call goes in.** frc bind adds a bind form to a copy of the file, next to it so that `fahr.config` and imports still resolve:
+  a host call on the bind capability, 32, and for each function one that decodes its arguments, checks each against its type's range
+  and the function's `requires`, calls it and answers, and a `main` that asks which export to run. It builds that, and adds the bind
+  entry after the program's start: the start without its setup, which runs that `main` again. A call sets the instance's `pc` to the
+  bind entry, its fuel and its status, and runs it. The arguments and the result cross by `hostio`, so the host never writes into the
+  instance's memory to make a call.
+- **The codes.** `main` halts with 0 when there was no export to run, which is how `open` ends the program's start, 1 when it answered,
+  and 3 when the export's number is not one of its own. Any other code is the program ending, as 126 for an assertive number that does
+  not fit.
+- **One instance, many calls.** `NAME_open` makes the instance and runs the program's start once, so a module's globals keep their
+  values from one call to the next. `NAME_reset` puts it back as it was after `open`.
+- **Every way a call ends** is a `fahr_status`, with what else there is to say in `NAME_error`: `FAHR_REFUSED` and which argument (the
+  number of arguments, for a `requires`), `FAHR_UNDEFINED`, `FAHR_OUT_OF_FUEL`, which `NAME_resume` goes on from, `FAHR_NO_CAPABILITY`
+  and which, `FAHR_TRAP`, `FAHR_ENDED` and its code, `FAHR_BUSY` from inside a host handler, and `FAHR_CLOSED` and `FAHR_STALE` for a
+  module closed, or opened before `fahr_clear`.
+- **Capabilities** are granted by number with `fahr_grant`, and none is granted otherwise. The header lists those the module asks for.
+- **The bytes layer,** `fahr_call`, takes the export's number and its arguments encoded, eight bytes a word, little-endian; the
+  languages that are not C will sit on it.
+- **What crosses so far:** integers of 8 to 64 bits, in any mode and with or without a range; `bool`; `f64`; and a `void` result.
+  The rest of the design's types, typed host handlers and the other languages are to come, and anything else is refused, with why.
+
+`fahr_rt.c` is built against nanoFahr's `hol/vm/rt/nf_vm.h` and linked with its `build/libnfvm.a`, which `make lib` there builds.
+Nothing frc bind writes is proved: it is marshalling, outside the trusted base, and a bug in it cannot let the instance out.
+
+| File | What it does |
+|---|---|
+| [`bind.sh`](bind.sh) | `frc bind`: chooses the functions, writes the bind form, builds it, adds the bind entry, and reads the bytecode out |
+| [`bind.awk`](bind.awk) | The bind form in Fahr, the C header and source, and the manifest, from the functions' signatures |
+| [`bind/fahr_rt.h`](bind/fahr_rt.h), [`bind/fahr_rt.c`](bind/fahr_rt.c) | The runtime every bound module shares: the lock, the instance, the calls and the host |
+
 ## Separate compilation
 
 A library is one or more `.fahr` files with a `.ifahr` next to each, its **interface**: the names it makes public, written as declarations with no body — `struct Shape { panic i64 w; panic i64 h; }` and `ngc panic i64 area(read Shape s);`. The library is checked and proved on its own, and a program that uses it needs only the interface. [`examples/modules`](../examples/modules) is a library, its interface, and a program that imports it.
@@ -633,6 +681,12 @@ where every planted change is caught, and on a file with an untested branch, whe
 **`frc doc` makes the reference.** [`check_doc.py`](../tests/check_doc.py) runs `frc doc` on examples and an interface and checks that each
 signature, contract, struct field, global, label and host capability is in the Markdown, that a contract is not folded into the signature,
 that `--json` parses, that a `///` doc-comment is shown and `--no-doc` leaves it out, and that a file `frc read` refuses `frc doc` refuses too, with nothing on standard output.
+
+**`frc bind` binds.** [`check_bind.py`](../tests/check_bind.py) binds two modules and calls them from C, built with the address and
+undefined-behaviour sanitizers against nanoFahr's `libnfvm.a`: each type that crosses at the ends of its range, refused arguments and
+a refused `requires`, an `Undefined` result, globals kept and reset, a capability not granted and then granted, a host handler that calls
+back in, a program that ends, out of fuel and resumed, a closed and a stale module, and the bytes layer with short, long and 3,000 random
+inputs. It checks the manifest, and that what cannot be bound yet is refused with why.
 
 ## Limits
 
