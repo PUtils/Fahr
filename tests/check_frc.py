@@ -483,6 +483,110 @@ def check_sigdiff(bad):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_trust_verify(bad):
+    """The launcher's `frc trust [PKG]` and `frc verify [PKG]`, both read-only, both --json. trust reports each
+    dependency's source, trust tier and capability demand — read by compiling the dependency, so a capability a library
+    uses privately (not in its interface) still shows. verify re-fetches and re-checks each dependency against what
+    fahr.lock pins, and fails on a tampered blob. A local registry fixture: codec's implementation calls a PRIVATE host
+    on capability 1 that its interface hides."""
+    codec_if = "ngc panic i64 encode(read panic i64 x);\n"
+    codec_fa = "host void trace(read panic u8[] s) = 1;\nngc panic i64 encode(read panic i64 x) { trace(\"e\\n\"); ret x; }\n"
+    main_fa = "import codec { encode };\nngc panic i64 use(read panic i64 x) { ret encode(x); }\n"
+    frc = os.path.join(ROOT, "frc", "frc")
+
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def run(args, reg, cwd):
+        env = dict(os.environ, FRC_COLOR="never")
+        if reg is not None:
+            env["FRC_REGISTRY"] = reg
+        r = subprocess.run([frc, *args], capture_output=True, env=env, cwd=cwd, timeout=300)
+        return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace")
+
+    tmp = tempfile.mkdtemp(prefix="frctrust")
+    try:
+        pkg = os.path.join(tmp, "pkgsrc")
+        write(os.path.join(pkg, "codec.ifahr"), codec_if)
+        write(os.path.join(pkg, "codec.fahr"), codec_fa)
+        reg = os.path.join(tmp, "registry")
+        blob = os.path.join(tmp, "codec.tar")
+        with tarfile.open(blob, "w") as t:
+            for f in ("codec.ifahr", "codec.fahr"):
+                t.add(os.path.join(pkg, f), arcname=f)
+        digest = hashlib.sha256(open(blob, "rb").read()).hexdigest()
+        rel = f"blobs/{digest[:2]}/{digest}.tar"
+        os.makedirs(os.path.dirname(os.path.join(reg, rel)), exist_ok=True)
+        shutil.copyfile(blob, os.path.join(reg, rel))
+        write(os.path.join(reg, "index", "co", "codec"), f"1.0.0 sha256:{digest} {rel}\n")
+        write(os.path.join(reg, "root.txt"), "format 1\nprincipal registry@fahr\n")
+
+        proj = os.path.join(tmp, "proj")
+        write(os.path.join(proj, "main.fahr"), main_fa)
+        write(os.path.join(proj, "fahr.config"), 'libs { codec version "1.0.0"; }\n')
+
+        # trust before any lock: it reports, and leaves no fahr.lock behind (read-only).
+        rc, out, err = run(["trust"], reg, proj)
+        if rc != 0:
+            bad.append(f"trust: should report and exit 0, and gives {rc}, {out!r} and {err!r}")
+        if os.path.exists(os.path.join(proj, "fahr.lock")):
+            bad.append("trust: must not write fahr.lock when none existed (it is read-only)")
+        # The capability the interface hides (a private host on 1) is reported, because trust compiles the dependency.
+        if "checked" not in out or "1 (print)" not in out:
+            bad.append(f"trust: should show codec as checked reaching 1 (print), and gives {out!r}")
+
+        rc, out, err = run(["trust", "--json"], reg, proj)
+        try:
+            obj = json.loads(out.strip().splitlines()[0])
+        except (ValueError, IndexError):
+            obj = None
+        if not obj or obj.get("library") != "codec" or obj.get("tier") != "checked" \
+                or obj.get("capability_source") != "compiled" \
+                or not any(c.get("n") == 1 and c.get("name") == "print" for c in obj.get("capabilities", [])):
+            bad.append(f"trust --json: codec should be checked/compiled reaching capability 1 print, and gives {out!r}")
+
+        # trust names an unknown package as a usage error (it needs no lock).
+        rc, out, err = run(["trust", "nope"], reg, proj)
+        if rc != 2 or "no dependency nope" not in err:
+            bad.append(f"trust nope: should be a usage error naming it, and gives {rc}, {out!r} and {err!r}")
+
+        # verify before a lock: nothing is pinned, so it refuses.
+        rc, out, err = run(["verify"], reg, proj)
+        if rc != 2 or "no fahr.lock" not in err:
+            bad.append(f"verify with no lock: should refuse, and gives {rc}, {out!r} and {err!r}")
+
+        # Build the lock, then verify passes (exit 0, ok).
+        run(["check", "."], reg, proj)
+        if not os.path.exists(os.path.join(proj, "fahr.lock")):
+            bad.append("verify: expected check to write fahr.lock")
+        rc, out, err = run(["verify"], reg, proj)
+        if rc != 0 or " ok" not in out:
+            bad.append(f"verify on a clean lock: should pass, and gives {rc}, {out!r} and {err!r}")
+        rc, out, err = run(["verify", "--json"], reg, proj)
+        if '"result":"ok"' not in out:
+            bad.append(f"verify --json on a clean lock: should be ok, and gives {out!r}")
+        # With a lock present, verify names an unknown package as a usage error too.
+        rc, out, err = run(["verify", "nope"], reg, proj)
+        if rc != 2 or "no dependency nope" not in err:
+            bad.append(f"verify nope: should be a usage error naming it, and gives {rc}, {out!r} and {err!r}")
+
+        # Tamper the blob (and clear the unpacked cache so the digest is recomputed): verify fails, exit 1.
+        shutil.rmtree(os.path.join(proj, "build"), ignore_errors=True)
+        with open(os.path.join(reg, rel), "ab") as f:
+            f.write(b"corrupt")
+        rc, out, err = run(["verify"], reg, proj)
+        if rc != 1 or "may be tampered" not in out:
+            bad.append(f"verify on a tampered blob: should fail and exit 1, and gives {rc}, {out!r} and {err!r}")
+        shutil.rmtree(os.path.join(proj, "build"), ignore_errors=True)
+        rc, out, err = run(["verify", "--json"], reg, proj)
+        if '"result":"failed"' not in out:
+            bad.append(f"verify --json on a tampered blob: should be failed, and gives {out!r}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # A library interface used across the module tests: a struct and a function over it, and a second one-function library.
 GEOM = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
 LIB = "ngc panic i64 twice(panic i64 x);\n"
@@ -1027,6 +1131,7 @@ def main():
     check_registry(bad)
     check_builds(bad)
     check_sigdiff(bad)
+    check_trust_verify(bad)
     # `frc symbols FILE` reports the declarations and references frc's own resolver found, one JSON object a line. A
     # clean program gives every declaration (functions, parameters, locals) and every use that binds to one of them,
     # and a program with an error gives none and fails. The last symbol declared in a scope is the guard here: an
