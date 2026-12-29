@@ -243,6 +243,7 @@ A new page is written once its feature is designed.
 | [`first`](version-config.md) | Written | The earliest available version, for compatibility, resolved at `lock` or `build`. [Packages](../design.md#packages) |
 | [`lock`](version-config.md) | Written | Resolve `latest` or `first` at `frc update`, and pin it in the lock file. [Packages](../design.md#packages) |
 | [`build` in `libs`](libs-config.md) | Written | Resolve `latest` or `first` at every compile, which is not reproducible. [Packages](../design.md#packages) |
+| [`publish`](publish-config.md) | Written | The `fahr.config` statement that says what a library's bundle holds; `frc pack` adds it to a registry. [Packages](../design.md#packages) |
 | `window`, `draw`, `sound` | Pending | The packages for windows and their events, fahrdraw's drawing, and sound out with mixing. Needs their pages: [windows, drawing and sound](../design.md#windows-drawing-and-sound) |
 | [`report`](report-config.md) | Written | `report long;`, the default, or `report short;`: how frc writes errors and warnings. `report short "logs" "frc.log";` also writes them to a log. `--concise` is `report short` for one run. [The compiler and the prover](../design.md#the-compiler-and-the-prover) |
 | Hot reload option | Pending | `hot all;` or `hot file { }`. [Language](../design.md#language) |
