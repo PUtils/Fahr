@@ -1,0 +1,29 @@
+// The file library's tests. They need the fs capability, which the runner grants under the folder MFRUN_FS_ROOT
+// names; every path here is inside it.
+import file { present, writeFileBytes, appendFile, open, readH, closeH, remove, FileError };
+
+ngc panic i64 test_missing_path_is_not_present() {
+    modulo u8[12] p = "no-such-file";
+    if (present(p)) { ret 1; }
+    ret 0;
+}
+
+ngc panic i64 test_written_bytes_read_back() {
+    modulo u8[13] p = "file-test.txt";
+    modulo u8[3] data = "abc";
+    modulo u8[2] more = "de";
+    match (writeFileBytes(p, data)) { ok => { } err => { ret 1; } }
+    match (appendFile(p, more)) { ok => { } err => { ret 2; } }
+    if (not present(p)) { ret 3; }
+    modulo u8[8] buf = 0;
+    i64 in 0..256 h = 0;
+    match (open(p, 1)) { ok v => { h = v.value; } err => { ret 4; } }
+    panic u64 n = 0;
+    match (readH(h, buf)) { ok v => { n = v.value; } err => { ret 5; } }
+    match (closeH(h)) { ok => { } err => { ret 6; } }
+    if (n != 5) { ret 7; }
+    if (buf[0] != 'a' or buf[4] != 'e') { ret 8; }
+    match (remove(p)) { ok => { } err => { ret 9; } }
+    if (present(p)) { ret 10; }
+    ret 0;
+}
