@@ -1136,6 +1136,151 @@ def expected(rules, keywords, src, start):
     return n, toks[far][2] if far < len(toks) else src.rstrip().count("\n") + 1
 
 
+def check_pack(bad):
+    """The launcher's `frc pack NAME VERSION` (frc/pack.sh): it bundles the project's `publish` files, stores the blob
+    content-addressed by its sha256, adds the version to index/<ab>/NAME, and signs the index when given a key. A version
+    is immutable unless --force. The bundle it writes resolves back through the registry source, and a re-signed index
+    stays verifiable (ssh-keygen -Y will not overwrite a .sig, so pack clears it first)."""
+    frc = os.path.join(ROOT, "frc", "frc")
+    geom_if = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
+    geom_fa = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s) { ret s.w; }\n"
+    main_fa = "import geometry { area, Shape };\nngc panic i64 use(read Shape s) { ret area(s); }\n"
+
+    def write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def read(path):
+        return open(path).read() if os.path.exists(path) else None
+
+    def pack(cwd, args, reg, env_extra=None):
+        env = dict(os.environ, FRC_COLOR="never")
+        if env_extra:
+            env.update(env_extra)
+        r = subprocess.run([frc, "pack", *args, "--registry", reg], cwd=cwd, capture_output=True, env=env, timeout=300)
+        return r.returncode, r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+
+    def check(path, reg):
+        env = dict(os.environ, FRC_REGISTRY=reg, FRC_COLOR="never")
+        r = subprocess.run([frc, "check", path], capture_output=True, env=env, timeout=300)
+        return r.returncode, r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+
+    def clean(out):
+        return "".join(ln for ln in errors_in(out).splitlines(True) if "signature not checked" not in ln)
+
+    def idx_lines(reg):
+        return [ln for ln in (read(os.path.join(reg, "index", "ge", "geometry")) or "").splitlines() if ln.strip()]
+
+    def empty_registry(name):
+        reg = os.path.join(tmp, name)
+        os.makedirs(os.path.join(reg, "index"))
+        os.makedirs(os.path.join(reg, "blobs"))
+        return reg
+
+    tmp = tempfile.mkdtemp(prefix="frcpack")
+    try:
+        lib = os.path.join(tmp, "geomlib")
+        write(os.path.join(lib, "geometry.ifahr"), geom_if)
+        write(os.path.join(lib, "geometry.fahr"), geom_fa)
+        write(os.path.join(lib, "fahr.config"), "publish sources;\n")
+        reg = empty_registry("registry")
+
+        # pack writes a content-addressed blob and one index line, the digest the blob's sha256.
+        rc, out = pack(lib, ["geometry", "1.0.0"], reg)
+        digest = None
+        if rc != 0:
+            bad.append(f"pack: packing geometry 1.0.0 should succeed, and gives {rc} and {out!r}")
+        lines = idx_lines(reg)
+        if len(lines) != 1 or not lines[0].startswith("1.0.0 sha256:"):
+            bad.append(f"pack: the index should have one 1.0.0 line, and is {lines!r}")
+        else:
+            _, digest, rel = lines[0].split()
+            blob = os.path.join(reg, rel)
+            if not os.path.exists(blob):
+                bad.append(f"pack: the blob {rel} should exist")
+            elif f"sha256:{hashlib.sha256(open(blob, 'rb').read()).hexdigest()}" != digest:
+                bad.append("pack: the index digest should be the blob's sha256")
+
+        # Round-trip: a consumer resolves the packed library and pins the same digest.
+        proj = os.path.join(tmp, "proj")
+        write(os.path.join(proj, "main.fahr"), main_fa)
+        write(os.path.join(proj, "fahr.config"), 'libs { geometry version "1.0.0"; }\n')
+        rc, out = check(proj, reg)
+        if rc != 0 or clean(out):
+            bad.append(f"pack: the packed library should resolve clean, and gives {rc} and {out!r}")
+        elif digest and digest not in (read(os.path.join(proj, "fahr.lock")) or ""):
+            bad.append("pack: the lock should pin the packed digest")
+
+        # Immutability: an identical re-pack is a no-op; a changed version needs --force, which replaces in place.
+        rc, out = pack(lib, ["geometry", "1.0.0"], reg)
+        if rc != 0 or "nothing to do" not in out or len(idx_lines(reg)) != 1:
+            bad.append(f"pack: an identical re-pack should be a no-op, and gives {rc} and {out!r}")
+        write(os.path.join(lib, "geometry.fahr"), geom_fa + "ngc panic i64 peri(read Shape s) { ret s.w + s.h; }\n")
+        rc, out = pack(lib, ["geometry", "1.0.0"], reg)
+        if rc == 0 or "--force" not in out:
+            bad.append(f"pack: a changed version should need --force, and gives {rc} and {out!r}")
+        rc, out = pack(lib, ["geometry", "1.0.0", "--force"], reg)
+        if rc != 0 or len(idx_lines(reg)) != 1:
+            bad.append(f"pack: --force should replace the version in place, and gives {rc} and lines {idx_lines(reg)!r}")
+
+        # The explicit `publish file { }` form packs the same way.
+        lib2 = os.path.join(tmp, "geomlib2")
+        write(os.path.join(lib2, "geometry.ifahr"), geom_if)
+        write(os.path.join(lib2, "geometry.fahr"), geom_fa)
+        write(os.path.join(lib2, "fahr.config"), 'publish file { "geometry.ifahr"; "geometry.fahr"; }\n')
+        reg2 = empty_registry("registryB")
+        rc, out = pack(lib2, ["geometry", "2.0.0"], reg2)
+        if rc != 0 or len(idx_lines(reg2)) != 1:
+            bad.append(f"pack: a publish file list should pack, and gives {rc} and {out!r}")
+
+        # No publish statement is refused; a list without the interface is refused.
+        nostmt = os.path.join(tmp, "nostmt")
+        write(os.path.join(nostmt, "geometry.ifahr"), geom_if)
+        write(os.path.join(nostmt, "geometry.fahr"), geom_fa)
+        write(os.path.join(nostmt, "fahr.config"), "pedantic all;\n")
+        rc, out = pack(nostmt, ["geometry", "1.0.0"], empty_registry("registryC"))
+        if rc == 0 or "no publish statement" not in out:
+            bad.append(f"pack: no publish statement should be refused, and gives {rc} and {out!r}")
+        noif = os.path.join(tmp, "noif")
+        write(os.path.join(noif, "geometry.ifahr"), geom_if)
+        write(os.path.join(noif, "geometry.fahr"), geom_fa)
+        write(os.path.join(noif, "fahr.config"), 'publish file { "geometry.fahr"; }\n')
+        rc, out = pack(noif, ["geometry", "1.0.0"], empty_registry("registryD"))
+        if rc == 0 or "geometry.ifahr" not in out:
+            bad.append(f"pack: a list without the interface should be refused, and gives {rc} and {out!r}")
+
+        # Signing: a packed, signed index verifies on resolve; a second signed pack re-signs (ssh-keygen -Y will not
+        # overwrite a .sig, so a stale one would brick the registry); an unsigned change to a signed index is refused.
+        if shutil.which("ssh-keygen") is not None:
+            key = os.path.join(tmp, "signer")
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "registry@fahr", "-f", key],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            pub = open(key + ".pub").read().split()
+            sreg = empty_registry("registryS")
+            write(os.path.join(sreg, "allowed_signers"), f"registry@fahr {pub[0]} {pub[1]}\n")
+            write(os.path.join(sreg, "root.txt"), "format 1\nprincipal registry@fahr\n")
+            slib = os.path.join(tmp, "slib")
+            write(os.path.join(slib, "geometry.ifahr"), geom_if)
+            write(os.path.join(slib, "geometry.fahr"), geom_fa)
+            write(os.path.join(slib, "fahr.config"), "publish sources;\n")
+            rc1, o1 = pack(slib, ["geometry", "1.0.0", "--key", key], sreg)
+            rc2, o2 = pack(slib, ["geometry", "1.1.0", "--key", key], sreg)
+            if rc1 != 0 or rc2 != 0:
+                bad.append(f"pack: signed packs should succeed, and give {rc1}/{o1!r} and {rc2}/{o2!r}")
+            sproj = os.path.join(tmp, "sproj")
+            write(os.path.join(sproj, "main.fahr"), main_fa)
+            write(os.path.join(sproj, "fahr.config"), 'libs { geometry version "1.1.0"; }\n')
+            rc, out = check(sproj, sreg)
+            if rc != 0 or clean(out) or "may be tampered" in out or "signature not checked" in out:
+                bad.append(f"pack: a signed, re-signed index should verify on resolve, and gives {rc} and {out!r}")
+            rc, out = pack(slib, ["geometry", "1.2.0"], sreg)
+            if rc == 0 or "signed" not in out:
+                bad.append(f"pack: an unsigned change to a signed index should be refused, and gives {rc} and {out!r}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     sys.setrecursionlimit(100000)
     args = sys.argv[1:]
@@ -1228,6 +1373,7 @@ def main():
     check_builds(bad)
     check_sigdiff(bad)
     check_trust_verify(bad)
+    check_pack(bad)
     # `frc symbols FILE` reports the declarations and references frc's own resolver found, one JSON object a line. A
     # clean program gives every declaration (functions, parameters, locals) and every use that binds to one of them,
     # and a program with an error gives none and fails. The last symbol declared in a scope is the guard here: an

@@ -415,7 +415,7 @@ bool has_package(i64 in 0..NODES root) {
     for (i64 i = 0; i < NODES; i++) {
         if (o == 0) { break; }
         i64 in 0..NODES first = node_child[o];
-        if (word_is(first, "fetch") or word_is(first, "compatible")) { ret true; }
+        if (word_is(first, "fetch") or word_is(first, "compatible") or word_is(first, "publish")) { ret true; }
         if (word_is(first, "libs")) {
             i64 in 0..NODES lib = node_child[o];
             for (i64 j = 0; j < NODES; j++) {
@@ -514,6 +514,30 @@ void write_compatible(i64 in 0..NODES o) {
     put('\n');
 }
 
+// publish<TAB>sources, or publish<TAB>file<TAB>PATH<TAB>PATH... for the files listed. The launcher's pack reads this to decide
+// what a published bundle holds; frc only states what the config says, as it does for the libraries.
+void write_publish(i64 in 0..NODES o) {
+    i64 in 0..NODES mode = node_next[node_child[o]];
+    say("publish");
+    put(9);
+    if (word_is(mode, "sources")) {
+        say("sources");
+        put('\n');
+        ret;
+    }
+    say("file");
+    i64 in 0..NODES s = node_child[node_next[mode]];
+    for (i64 i = 0; i < NODES; i++) {
+        if (s == 0) { break; }
+        if (sort_of(s) == K_STRING) {
+            put(9);
+            say_quoted(s);
+        }
+        s = node_next[s];
+    }
+    put('\n');
+}
+
 void write_packages(i64 in 0..NODES root) {
     i64 in 0..NODES o = root;
     if (is_rule(root, R_CONFIG)) { o = node_child[root]; }
@@ -531,6 +555,8 @@ void write_packages(i64 in 0..NODES root) {
             write_fetch(o);
         } else if (word_is(first, "compatible")) {
             write_compatible(o);
+        } else if (word_is(first, "publish")) {
+            write_publish(o);
         }
         o = node_next[o];
     }

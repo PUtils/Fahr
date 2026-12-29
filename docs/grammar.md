@@ -846,6 +846,7 @@ option = "cbit" ( scope | "exclude" files )
        | "fetch" ( "delete" | "cache" | "vendor" STRING ) ";"
        | "compatible" "lib" ( "all" ";" | "{" { NAME ";" } "}" )
        | "libs" "{" { library } "}"
+       | "publish" ( "sources" ";" | "file" list )
        | "access" "{" { access } "}" ;
 word-order = "(" ordered-word { ordered-word } ")" ;
 ordered-word = "recursive" | "unbound" | "gc" | "hot" | "nondet" | "async" | "throws" ;
@@ -885,6 +886,7 @@ libs {
     nightly latest build;
     mine folder "../mine";
 }
+publish file { "src/draw.fahr"; }
 fileerror obstruct;
 access {
     files "./data" read;
