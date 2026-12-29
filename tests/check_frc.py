@@ -297,6 +297,40 @@ def check_builds(bad):
                     bad.append(f"check {label}: should be refused, saying {part!r}, and gives {r.returncode} and {out!r}")
             elif r.returncode != 0:
                 bad.append(f"check {label}: should check, and gives {r.returncode} and {out!r}")
+        # Generic functions across an interface: their copies are made for the importer's types, written or found from the
+        # arguments, through an array, an option, a list and a function value; and a library is held to the interface's
+        # type parameters and their places.
+        gen = os.path.join(tmp, "gen")
+        write(os.path.join(gen, "fahr.config"), "underentry print 70;\n")
+        write(os.path.join(gen, "g.ifahr"),
+              "ngc T pick<T>(T a, T b, bool c);\ngc option<T> firstOf<T>(read list<T> xs);\n"
+              "gc panic i64 countOf<T>(read list<T> xs);\nngc U apply<T, U>(U fn(T) f, T x);\n")
+        write(os.path.join(gen, "g.fahr"),
+              "ngc T pick<T>(T a, T b, bool c) { ret c ? a : b; }\n"
+              "gc option<T> firstOf<T>(read list<T> xs) {\n    for (T x in xs) {\n"
+              "        if (x is Undefined) { continue; }\n        ret some(x);\n    }\n    ret none;\n}\n"
+              "gc panic i64 countOf<T>(read list<T> xs) { ret xs.len; }\n"
+              "ngc U apply<T, U>(U fn(T) f, T x) { ret f(x); }\n")
+        write(os.path.join(gen, "main.fahr"),
+              "import g { pick, firstOf, countOf, apply };\n"
+              "ngc bool odd(panic i64 x) { if (x is Undefined) { ret false; } ret x % 2 == 1; }\n"
+              "gc panic i64 main() {\n    list<panic i64> xs = [7, 8, 9];\n    list<str> ws = [\"a\"];\n"
+              "    modulo u8[3] p = \"abc\";\n    modulo u8[3] q = \"xyz\";\n    modulo u8[3] r = pick(p, q, false);\n"
+              "    panic i64 n = pick<panic i64>(1, 2, true);\n"
+              "    match (firstOf(xs)) { some e => { n = n + e.value; } none => { n = 50; } }\n"
+              "    if (apply(odd, n)) { n = n + 100; }\n"
+              "    ret n + countOf(xs) + countOf(ws) + r[0] as panic i64 - 120;\n}\n")
+        build_run("generic functions across an interface", os.path.join(gen, "main.fahr"), 12)
+        write(os.path.join(gen, "mixed.fahr"),
+              "import g { pick };\nngc panic i64 main() {\n    panic i64 a = 3;\n    ret pick(a, true, false);\n}\n")
+        build_run("a generic's type given two types", os.path.join(gen, "mixed.fahr"), 0, "two types")
+        write(os.path.join(gen, "h.ifahr"), "ngc T pick<T>(T a, T b, bool c);\nngc T keep<T>(T a);\n")
+        write(os.path.join(gen, "h.fahr"),
+              "ngc T pick<T>(T a, T b, panic i64 c) { ret a; }\nngc U keep<T, U>(U a) { ret a; }\n")
+        write(os.path.join(gen, "useh.fahr"), "import h { pick };\nngc panic i64 main() { ret 0; }\n")
+        build_run("a generic that is not its interface's", os.path.join(gen, "useh.fahr"), 0, "a parameter differs")
+        build_run("a generic with more types than its interface's", os.path.join(gen, "useh.fahr"), 0,
+                  "the number of type parameters differs")
         gaps = os.path.join(tmp, "gaps")
         write(os.path.join(gaps, "fahr.config"), "underentry print 70;\n")
         write(os.path.join(gaps, "geo", "shapes.ifahr"),

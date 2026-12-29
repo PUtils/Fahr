@@ -1152,6 +1152,9 @@ void type_call(i64 in 0..NODES n) {
     if (sym_kind[s] == S_GENERIC and is_rule(sym_node[s], R_FUNCTION)) {
         s = call_copy(n, s, args);
         if (s == 0) { ret; }
+    } else if (sym_kind[s] == S_GENERIC and sym_node[s] == 0 and sym_shape[s] != 0) {
+        s = table_copy(n, s, args);
+        if (s == 0) { ret; }
     } else if (is_rule(node_child[args], R_TYPE_ARGS)) {
         complain(node_child[args], "this function is not generic, so it takes no types");
         ret;

@@ -54,6 +54,7 @@
 @F_PTR (17)         // T * or ptr<T>, with T in ty_elem: a word, the address with its block's generation above it
 @F_ARENA (18)       // arena: a word, the first block allocated in it
 @F_FN (19)          // a function value: R fn(P...), with R in ty_elem and the parameter types in fn_param from ty_pfirst, ty_len of them. A word: the address of an object whose first word is the code
+@F_TPARAM (20)      // a generic's type parameter, number ty_len from 0, in the shape of a generic an interface's table carries
 
 // What a suffix of a str, or toStr() on a value, is
 @SM_UPPER (1)
@@ -657,6 +658,8 @@ global {
     bool[TOKENS] tok_method;            // a function's name that was after a dot: its function is found by the type of the first argument
     i64 in 0..NODES[SYMS] sym_tparams;  // a generic's type parameters
     i64 in 0..SYMS[SYMS] sym_template;  // the generic a copy is made of
+    i64 in 0..SYMS[SYMS] sym_shape;     // a generic function's header with each type parameter an F_TPARAM, as an interface's table carries it
+    i64 in 0..17[SYMS] sym_ntp;         // how many type parameters a generic from a table has
     i64 in 0..BINDS[SYMS] sym_binds;    // where a copy's types start in bind_type
     i64 in 0..NAMES[BINDS] bind_name;   // a type parameter
     i64 in 0..TYPES[BINDS] bind_type;   // and the type it is in one copy

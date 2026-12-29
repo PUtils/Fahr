@@ -455,6 +455,7 @@ void say_core_type(i64 in 0..TYPES type) {
     if (f == F_ARENA) { say("arena"); }
     if (f == F_PTR) { say("ptr<...>"); }
     if (f == F_MAP) { say("map<...>"); }
+    if (f == F_TPARAM) { say("a type parameter"); }
     t = type;
     for (i64 i = 0; i < TYPES; i++) {
         if (ty_form[t] != F_ARRAY) { ret; }
