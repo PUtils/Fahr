@@ -298,11 +298,9 @@ void follow_import(i64 in 0..TOKENS t) {
 void use_label(i64 in 0..NAMES n, i64 in 0..PAST i) {
     i64 in 0..KEPT from = label_from[n];
     i64 in 0..KEPT end = label_to[n];
-    for (i64 k = 0; k < KEPT; k++) {
-        if (k >= from and k < end) {
-            add(kept_kind[k], kept_word[k], kept_name[k], kept_at[k], kept_end[k], i, kept_joined[k]);
-        }
+    for (i64 k = from; k < KEPT; k++) {
         if (k >= end) { ret; }
+        add(kept_kind[k], kept_word[k], kept_name[k], kept_at[k], kept_end[k], i, kept_joined[k]);
     }
 }
 
@@ -320,11 +318,9 @@ void keep_label(i64 in 0..TOKENS a) {
     if (tok_word[a + 3] == first and name_key[tok_name[a + 3]]) { code = true; }
     i64 in 0..TOKENS from = a + 2;
     i64 in 0..TOKENS to = end;
-    for (i64 k = 0; k < TOKENS; k++) {
-        if (k >= a + 3 and k < end) {
-            if (tok_kind[k] == K_EQUALS or tok_kind[k] == K_SEMI) { code = true; }
-        }
+    for (i64 k = a + 3; k < TOKENS; k++) {
         if (k >= end) { break; }
+        if (tok_kind[k] == K_EQUALS or tok_kind[k] == K_SEMI) { code = true; }
     }
     if (code and end > 0) {
         from = a + 3;

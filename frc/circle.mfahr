@@ -70,15 +70,13 @@ void add_rest(i64 v) {
 
 // Adds n times by to the sum. If n is more than variables and numbers, the sum is no good.
 void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
-    i64 in 0..NODES[64] pile = 0;
-    i64 in -999999999..1000000000[64] pile_by = 0;
     i64 in 0..64 top = 1;
-    pile[1] = root;
-    pile_by[1] = times_it;
+    sum_pile[1] = root;
+    sum_pile_by[1] = times_it;
     for (i64 i = 0; i < NODES; i++) {
         if (top < 1 or term_bad) { ret; }
-        i64 in 0..NODES n = no_parens(pile[top]);
-        i64 in -999999999..1000000000 by = pile_by[top];
+        i64 in 0..NODES n = no_parens(sum_pile[top]);
+        i64 in -999999999..1000000000 by = sum_pile_by[top];
         top = top - 1;
         i64 in 0..NODES a = node_child[n];
         if (node_type[n] == t_number) {
@@ -110,9 +108,9 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
                         ret;
                     }
                     top = top + 1;
-                    pile[top] = a;
-                    pile_by[top] = by;
-                    if (minus) { pile_by[top] = 0 - by; }
+                    sum_pile[top] = a;
+                    sum_pile_by[top] = by;
+                    if (minus) { sum_pile_by[top] = 0 - by; }
                 }
                 a = node_next[a];
             }
@@ -122,8 +120,8 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
         } else if (is_rule(n, R_UNARY) and sort_of(a) == K_MINUS) {
             if (term_strict and fit_made[last_kid(n)] != 1) { term_bad = true; }
             if (top < 63) { top = top + 1; }
-            pile[top] = last_kid(n);
-            pile_by[top] = 0 - by;
+            sum_pile[top] = last_kid(n);
+            sum_pile_by[top] = 0 - by;
         } else if (is_rule(n, R_PRODUCT) and is_half(n)) {
             if (term_strict) {
                 term_bad = true;
@@ -136,8 +134,8 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
             }
             add_rest(0 - by);
             if (top < 63) { top = top + 1; }
-            pile[top] = a;
-            pile_by[top] = by;
+            sum_pile[top] = a;
+            sum_pile_by[top] = by;
         } else if (is_rule(n, R_PRODUCT)) {
             // Numbers times something
             i64 in 0..NODES other = 0;
@@ -164,8 +162,8 @@ void add_sum(i64 in 0..NODES root, i64 in -999999999..1000000000 times_it) {
             }
             if (product in -999999999..1000000000 and fine and other != 0) {
                 if (top < 63) { top = top + 1; }
-                pile[top] = other;
-                pile_by[top] = product;
+                sum_pile[top] = other;
+                sum_pile_by[top] = product;
             } else {
                 term_bad = true;
             }

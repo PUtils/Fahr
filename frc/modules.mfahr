@@ -604,6 +604,7 @@ i64 in 0..SYMS declare_sig(i64 in 0..NAMES name, u8 what, i64 in 0..TYPES type) 
     syms = syms + 1;
     i64 in 0..SYMS s = syms;
     sym_kind[s] = what;
+    if (what == S_GLOBAL) { note_global(s); }
     sym_name[s] = name;
     sym_type[s] = type;
     sym_node[s] = 0;

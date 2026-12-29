@@ -306,6 +306,11 @@ void make_types() {
 }
 
 void say_value(i64 in LOW..HIGH v) {
+    // Muted, it would only put, which writes nothing (say).
+    if (mute) {
+        held = false;
+        ret;
+    }
     i64 in 0..2305843009213693953 left = 0;
     u8[20] digits = 0;
     bool started = false;
@@ -609,6 +614,7 @@ i64 in 0..SYMS declare(i64 in 0..NODES n, u8 what, i64 in 0..TYPES type, i64 in 
     syms = syms + 1;
     i64 in 0..SYMS s = syms;
     sym_kind[s] = what;
+    if (what == S_GLOBAL) { note_global(s); }
     sym_name[s] = name_at_node(n);
     sym_type[s] = type;
     sym_node[s] = node;

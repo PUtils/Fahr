@@ -257,7 +257,11 @@ if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = ch
     # The modules the program imports, found first, because resolution is lazy: only a library the program imports is
     # fetched. The imported top-level names (the part before the first dot) decide which libraries pkg.sh resolves.
     progress_step "finding imports"
-    mods=$({ printf 'imports\n%s\n' "$name"; cat "$file"; } | "$exe" 2> /dev/null) || mods=
+    # A file without the word import imports nothing, and frc need not be started to say so.
+    mods=
+    if grep -q import "$file"; then
+        mods=$({ printf 'imports\n%s\n' "$name"; cat "$file"; } | "$exe" 2> /dev/null) || mods=
+    fi
     # The project's dependencies, from fahr.config's libs block, each resolved to a folder to search for an .ifahr, the
     # same way the project folder is. A declared library the program does not import is checked by the config parser but
     # left alone, so a project that imports none builds as though the block were absent. pkg.sh fetches a git library and

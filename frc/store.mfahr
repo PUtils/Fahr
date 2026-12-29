@@ -324,6 +324,8 @@ global {
     i64 in 0..NODES fact_here;          // the statement facts are learnt from now
     i64 in 0..NODES goes_to;            // what a value that is checked goes to: the name or type that says its type, or 0
     i64 in 0..SYMS globals_end;         // the globals are symbols before this one
+    i64 in 0..SYMS[SYMS] global_syms;   // every symbol declared a global, in the order they were, for going through only those
+    i64 in 0..SYMS global_syms_n;
     i64 in 0..TRAIL trail;              // what each fact was, to go back to
     i64 in 0..SYMS[TRAIL] trail_sym;
     bool[TRAIL] trail_known;
@@ -421,6 +423,9 @@ global {
     i64 in 0..16 terms;
     i64 in LOW..HIGH term_rest;
     bool term_bad;
+    // add_sum's pile, kept here so that a call need not clear it: each place is written before it is read
+    i64 in 0..NODES[64] sum_pile;
+    i64 in -999999999..1000000000[64] sum_pile_by;
     u8[SYMS] sym_colour;                // while the calls are followed
     i64 in 0..SYMS[SYMS] sym_stack;
     i64 in 0..NODES[SYMS] sym_at;
