@@ -26,6 +26,16 @@ frc/frc fmt a.fahr                  # writes a.fahr the one canonical way; --wri
 frc/frc repl                        # an interactive session: keeps items and bindings, runs statements, shows an expression's value
 ```
 
+**Progress.** On a terminal, `frc build` shows how far it is while it works: the Fahr banner, a bar for the whole build that counts the
+steps of every file it compiles (each module a program imports is one), a bar for the file it is on with the step it is at (reading
+`fahr.config`, finding imports, resolving packages, reading interfaces, checking names, types and proofs, compiling, assembling,
+linking), the target it makes, and how many nanoFahr instructions it generated. The bars move only when a step is done; between steps
+they glide there, and a spinner turns. When the build ends the display is gone, and what is left is what the build says without it: its
+errors and warnings, which are kept back while it is drawn, so none is drawn over. It is drawn only where stderr is a terminal, and not
+where `TERM` is `dumb` or unset, or `CI` is set; `NO_COLOR` draws it without colour. `--no-progress`, or `FRC_PROGRESS=never` for every
+run, turns it off. A pipe, a file and `--json` never get it. The display is [`progress.sh`](progress.sh) and [`progress.awk`](progress.awk):
+one `awk` that redraws 25 times a second, so it costs a build almost nothing, and nothing at all when it is off.
+
 **No variable is needed where Fahr, nanoFahr and microFahr are checked out side by side,** as `git clone` of each into one folder makes
 them: frc finds microFahr's assembler and runner in `../microFahr/build`, and nanoFahr in `../nanoFahr`, next to this repository, also
 through the link `install.sh` makes. Four variables override that, or add what is not part of the three:
@@ -36,6 +46,7 @@ through the link `install.sh` makes. Four variables override that, or add what i
 | `NANOFAHR` | where nanoFahr is, for `frc version` | only where nanoFahr is not next to Fahr |
 | `HOLDIR` | HOL4's folder | only for `frc prove` |
 | `CAKEMLDIR` | CakeML's folder | only for `frc version` to show it |
+| `FRC_PROGRESS` | `never` turns off `frc build`'s progress display | never |
 
 **To run frc from anywhere,** `sh frc/install.sh` puts a link to this checkout's `frc/frc` in `~/.local/bin`, which needs no sudo, or in the
 folder it is given, as `sudo sh frc/install.sh /usr/local/bin` for every user. The link runs the checkout as it changes. The script says
