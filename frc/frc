@@ -183,7 +183,7 @@ show() {
 dir0=$(mktemp -d) || exit 2
 # A build on a terminal shows how far it is (progress.sh), and the steps below say so; the display goes before frc ends.
 . "$here/progress.sh"
-trap 'progress_stop; rm -rf "$dir0"' EXIT
+trap 'progress_stop $?; rm -rf "$dir0"' EXIT
 [ "$command" = build ] && [ -z "$json" ] && progress_start "$noprogress"
 psteps=0
 [ -n "$config" ] && psteps=2

@@ -17,7 +17,8 @@
 #   progress_step LABEL         the next step begins, or in a run this build started, the next part of the step
 #   progress_target PCT         how far the target, this machine's runner, is made
 #   progress_code FILE          the nanoFahr instructions the assembly FILE has, for the count of code generated
-#   progress_stop               takes the display away and writes what was kept back; the launcher's EXIT trap runs it
+#   progress_stop STATUS        takes the display away and writes what was kept back; the launcher's EXIT trap runs it.
+#                               With STATUS 0 the display shows the build whole for a moment first (progress.awk says why)
 progress_pid= progress_err= progress_tick= progress_seen=
 progress_start() {
     [ "${FRC_PROGRESS:-}" = never ] || [ -n "$1" ] || [ -n "${FRC_PROGRESS_FD:-}" ] && return 0
@@ -83,7 +84,7 @@ progress_step() {
 }
 progress_stop() {
     [ -n "$progress_pid" ] || return 0
-    printf 'end\n' >&7
+    if [ "${1:-1}" = 0 ]; then printf 'end ok\n' >&7; else printf 'end\n' >&7; fi
     wait "$progress_pid" 2> /dev/null
     kill "$progress_tick" 2> /dev/null
     exec 7>&- 2>&8 8>&-
