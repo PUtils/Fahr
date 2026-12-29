@@ -11,6 +11,13 @@
 #   done USER SYS     the CPU time of the build's processes that have ended, as the shell's times says it (1m2.345s)
 #   cpu PID CS        a process of the build running now has used CS hundredths of a second of CPU time
 #   res KIB N         the build's processes running now, N of them, have KIB of resident memory
+#   clock S           the build has run S whole seconds
+#   plan 1 module     a module is known, whose check is a step
+#
+# The time is the clock's, made smooth by the ticks: a tick is measured against the clock as it goes. What is left is
+# estimated from the build's own heavy steps (each module's check, the program's check, its compile): how long those done
+# took on average, times those known to come, less how far the one now is. It shows once one is done, and it does not know
+# of modules not found yet.
 #                     The CPU time shown is what has ended and what runs now, and it never goes back.
 #   end [ok]          the build is over: the display is taken away. With ok, the build was made: the display shows it whole,
 #                     every bar full and the count of code generated up to its number, for seven ticks first. frc writes
@@ -78,6 +85,32 @@ function goal() {
 function clip(s, w) { return length(s) > w ? substr(s, 1, w > 1 ? w - 1 : 0) "~" : s }
 function pct(f) { return sprintf("%3d%%", int(f * 100 + 0.0001)) }
 function mib(k) { return k >= 1048576 ? sprintf("%.1f GB", k / 1048576) : sprintf("%d MB", k / 1024 + 0.5) }
+function now(    t) {
+    t = ticks * (spt > 0 ? spt : 0.043)
+    if (t < csec) t = csec
+    if (t > csec + 1 && csec > 0) t = csec + 1
+    if (t < lastnow) t = lastnow
+    lastnow = t
+    return t
+}
+function dur(t) { return t < 60 ? sprintf("%.1f s", t) : sprintf("%d:%02d", int(t / 60), int(t) % 60) }
+function heavy(l) { return l == "checking" || l == "checking names, types and proofs" || l == "compiling" || l == "checking and compiling" }
+# What is left, estimated: the checks to come, each as long as those done took on average, and the compile of the whole
+# program, which reads every file again: about a sixth of a check a file, as measured on a build of twenty modules, and
+# never less than one check.
+function left(    t, n, into, comp, rest) {
+    if (hdone < 1) return -1
+    t = htime / hdone
+    comp = 0.16 * t * (nmods + 1)
+    if (comp < t) comp = t
+    if (stepl == "assembling" || stepl == "linking") return 0
+    if (instep && (stepl == "compiling" || stepl == "checking and compiling")) { into = now() - stepstart; return comp > into ? comp - into : 0 }
+    n = (whole ? 1 : 0) + nmods - hdone
+    rest = 0
+    if (instep && heavy(stepl)) { into = now() - stepstart; n--; rest = into < t ? t - into : 0 }
+    if (n < 0) n = 0
+    return n * t + rest + comp
+}
 function count(n) {
     if (n < 1000) return sprintf("%d", n)
     if (n < 1e6) return sprintf("%.1fk", n / 1e3)
@@ -92,8 +125,11 @@ function draw(    bw, name, maxn, tail, i, k, out, nfiles, ndone, t, line) {
     nfiles = 0; ndone = 0
     for (k in steps) { nfiles++; if (fdone[k] >= steps[k]) ndone++ }
     nbody = 0
-    tail = nfiles > 1 ? "  " sgr(2) ndone "/" nfiles " files" sgr(0) : ""
-    add(sgr(1) "Project compilation:" sgr(0) tail)
+    tail = nfiles > 1 ? ndone "/" nfiles " files" sep : ""
+    tail = tail dur(closing ? finalt : now())
+    est = closing ? -1 : left()
+    if (est >= 1) tail = tail sep "~" dur(est) " left"; else if (est >= 0) tail = tail sep "under a second left"
+    add(sgr(1) "Project compilation:" sgr(0) "  " sgr(2) tail sgr(0))
     add(bar(shown, bw, "1;32") " " sgr(1) pct(shown) sgr(0))
     add("")
     name = cur
@@ -154,7 +190,11 @@ function finish() {
     exit 0
 }
 # The step now is done, and the file it is a step of has one more done.
-function close_step() { if (instep) { done++; fdone[cur]++; instep = 0 } }
+function close_step() {
+    if (!instep) return
+    done++; fdone[cur]++; instep = 0
+    if (heavy(stepl)) { hdone++; htime += now() - stepstart }
+}
 {
     word = $1
     rest = $0; sub(/^[^ ]* ?/, "", rest)
@@ -171,16 +211,17 @@ word == "t" {
     # Nothing for the first fifth of a second, so a build that is over by then does not flash.
     # The last ticks of a build that was made: each value goes the rest of its way in the ticks left.
     if (closing) {
-        left = 8 - closing
-        shown += (1 - shown) / left; fshown += (1 - fshown) / left
-        for (i = 1; i <= ntargets; i++) tshown[i] += (tgoal[i] - tshown[i]) / left
-        for (i = 1; i <= nunits; i++) cshown[i] += (cgoal[i] - cshown[i]) / left
+        ticksleft = 8 - closing
+        shown += (1 - shown) / ticksleft; fshown += (1 - fshown) / ticksleft
+        for (i = 1; i <= ntargets; i++) tshown[i] += (tgoal[i] - tshown[i]) / ticksleft
+        for (i = 1; i <= nunits; i++) cshown[i] += (cgoal[i] - cshown[i]) / ticksleft
     }
     if (ticks >= 5 && !quiet) draw()
     if (closing && ++closing > 7) finish()
     next
 }
-word == "plan" { total += rest; next }
+word == "plan" { total += $2; if ($3 == "module") nmods++; next }
+word == "clock" { csec = $2; if (csec >= 2 && ticks > 0) spt = csec / ticks; next }
 word == "file" {
     close_step()
     n = rest + 0; sub(/^[^ ]* ?/, "", rest)
@@ -190,7 +231,11 @@ word == "file" {
     label = ""
     next
 }
-word == "step" { close_step(); instep = 1; parts = 0; partsin = 0; label = rest; next }
+word == "step" {
+    close_step(); instep = 1; parts = 0; partsin = 0; label = rest; stepl = rest; stepstart = now()
+    if (rest == "checking names, types and proofs") whole = 1
+    next
+}
 word == "parts" { parts = rest + 0; partsin = 0; next }
 word == "part" { partsin++; label = rest; next }
 word == "target" {
@@ -215,6 +260,7 @@ word == "end" {
     close_step(); done = total; top = 1
     for (k in steps) fdone[k] = steps[k]
     label = "done"
+    finalt = now()
     closing = 1
     next
 }

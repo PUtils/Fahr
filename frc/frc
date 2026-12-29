@@ -268,7 +268,7 @@ if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = ch
     whole=
     if [ -n "$mods" ] && { [ "$command" = asm ] || [ "$command" = build ]; }; then
         whole=1
-        progress_mods $mods
+        progress_scan $mods
         progress_step "checking names, types and proofs"
         "$real" check "$file" > "$dir0/whole" 2>&1 || { cat "$dir0/whole" >&2; exit 1; }
         : > "$dir0/codes"

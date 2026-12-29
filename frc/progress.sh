@@ -12,6 +12,7 @@
 #   progress_start NOPROGRESS   the top build: draws if it should
 #   progress_plan N             N more steps are known to come, for the whole build's bar
 #   progress_mods MODULE...     the modules named, those not known before, are a step each
+#   progress_scan MODULE...     the modules named and those they import, as their sources' import lines say, the same
 #   progress_file NAME STEPS    the file now worked on, and how many steps it has; STEPS 0 goes on with a file seen before.
 #                               In a run this build started, STEPS is how many parts the step it is has, and NAME is not used
 #   progress_step LABEL         the next step begins, or in a run this build started, the next part of the step
@@ -74,14 +75,17 @@ progress_code() {
 }
 # What the build takes now, from this frc and every process it started that is still running, leaving out the display and
 # the loop that ticks it (TICKER): the CPU time each has used, in hundredths of a second, and their resident memory, in KiB,
-# and how many they are. ps gives the time as [[DD-]HH:]MM:SS[.CC].
+# and how many they are; and how long this frc has run, in whole seconds. ps gives times as [[DD-]HH:]MM:SS[.CC].
 progress_res() {
-    ps -A -o pid=,ppid=,rss=,time= 2> /dev/null | LC_ALL=C awk -v root=$$ -v skip=" $1 $progress_pid " '
-        { kids[$2] = kids[$2] " " $1; rss[$1] = $3
-          n = split($4, f, /[-:]/); t = 0; u = 1
-          for (i = n; i >= 1; i--) { t += f[i] * u; u *= (i == n || i == n - 1) ? 60 : 24 }
-          if (n == 4) t = f[1] * 86400 + f[2] * 3600 + f[3] * 60 + f[4]
-          cs[$1] = int(t * 100 + 0.5) }
+    ps -A -o pid=,ppid=,rss=,time=,etime= 2> /dev/null | LC_ALL=C awk -v root=$$ -v skip=" $1 $progress_pid " '
+        function secs(s,    f, n) {
+            n = split(s, f, /[-:]/)
+            if (n == 4) return f[1] * 86400 + f[2] * 3600 + f[3] * 60 + f[4]
+            if (n == 3) return f[1] * 3600 + f[2] * 60 + f[3]
+            return n == 2 ? f[1] * 60 + f[2] : f[1]
+        }
+        { kids[$2] = kids[$2] " " $1; rss[$1] = $3; cs[$1] = int(secs($4) * 100 + 0.5)
+          if ($1 == root) printf "clock %d\n", secs($5) }
         function walk(p,    k, n, i) {
             if (index(skip, " " p " ")) return
             printf "cpu %s %d\n", p, cs[p]; m += rss[p]; np++
@@ -96,7 +100,27 @@ progress_mods() {
     [ -n "$progress_pid" ] || return 0
     for progress_m; do
         [ "$progress_m" = -- ] && break
-        case " $progress_seen " in *" $progress_m "*) ;; *) progress_seen="$progress_seen $progress_m"; printf 'plan 1\n' >&7 ;; esac
+        case " $progress_seen " in *" $progress_m "*) ;; *) progress_seen="$progress_seen $progress_m"; printf 'plan 1 module\n' >&7 ;; esac
+    done
+}
+# The modules a whole-program build will check, found ahead for the display only: the import lines of each module's
+# source, read with awk, a level at a time, from the MODULES the program imports, each resolved as the launcher resolves
+# it. It is quick, and it is not frc reading Fahr, so it only counts; the build finds the modules itself, and progress_mods
+# leaves a module already counted alone.
+progress_scan() {
+    [ -n "$progress_pid" ] || return 0
+    progress_q="$*"
+    while [ -n "$progress_q" ]; do
+        progress_f=
+        for progress_m in $progress_q; do
+            case " $progress_seen " in *" $progress_m "*) continue ;; esac
+            progress_seen="$progress_seen $progress_m"
+            printf 'plan 1 module\n' >&7
+            progress_i=$(resolve "$progress_m")
+            [ -f "${progress_i%.ifahr}.fahr" ] && progress_f="$progress_f ${progress_i%.ifahr}.fahr"
+        done
+        [ -n "$progress_f" ] || break
+        progress_q=$(LC_ALL=C awk '/^[ \t]*import[ \t]/ { sub(/^[ \t]*import[ \t]+/, ""); sub(/[^A-Za-z0-9_.].*/, ""); print }' $progress_f)
     done
 }
 progress_file() {
@@ -118,7 +142,8 @@ progress_stop() {
     [ -n "$progress_pid" ] || return 0
     progress_done
     if [ "${1:-1}" = 0 ]; then printf 'end ok\n' >&7; else printf 'end\n' >&7; fi
-    wait "$progress_pid" 2> /dev/null
+    # Should the display have stopped on its own, the cursor it hid is shown again.
+    wait "$progress_pid" 2> /dev/null || printf '\033[?25h' >&8
     kill "$progress_tick" 2> /dev/null
     exec 7>&- 2>&8 8>&-
     progress_pid=
