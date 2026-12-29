@@ -439,7 +439,9 @@ An `.ifahr` may import other modules and name their structs and enums: their tab
 
 **A build compiles the modules with the program.** For `asm` and `build`, and so for `frc bind`, the launcher checks the program as a check would, then checks each module it imports, and each module those import, on its own against its `.ifahr`, and puts each one's source, the `.fahr` beside that `.ifahr`, after the program's, those a module imports before it. frc makes one program of them before it parses anything ([`units.mfahr`](units.mfahr)): a module's own top-level names become `module.name` wherever it uses them, so a private `helper` in two modules, or in a module and the program, stays two; each unit's imports turn the names it brings in into those same `module.name`s, `alias.x` and `module.x` included; and the imports go. The modules' tokens come before the program's, as a name is known only after it is declared, and every place in the program's source is where it was. The whole program is compiled under the program's own `fahr.config`: whether each module should keep its own, as its own check does, is still open. A module needs its `.fahr` beside its `.ifahr`.
 
-Not yet: calling a qualified name as `geometry.area(s)` (import the name in braces to call it), importing a `@LABEL`, a module name of more than one segment at a use site, and naming library folders with `modules` in `fahr.config`.
+**What an interface's signatures can hold:** the plain types (integers, floats, `bool`, `str`, arrays, structs and enums), and a `list<T>`, a `map<K, V>` or a function value `R fn(P)` whose types are plain, any of them as the `T` and `E` of an `option` or a `result`. A list of lists, or a list of options, is refused at its declaration in the interface.
+
+Not yet: a generic function or a generic type in an interface, a list, a map or a function value of anything but plain types, calling a qualified name as `geometry.area(s)` (import the name in braces to call it), importing a `@LABEL`, a module name of more than one segment at a use site, and naming library folders with `modules` in `fahr.config`.
 
 | File | What it does |
 |---|---|

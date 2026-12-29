@@ -246,6 +246,36 @@ def check_builds(bad):
                      "    ret volume(c) + k + helper() + p.a;\n}\n")
         write(os.path.join(nest, "main.fahr"), nest_main)
         build_run("nested imports", os.path.join(nest, "main.fahr"), 1130 % 256)
+        # An interface with lists, a map, an option of a list and a function value in its signatures, and a program that
+        # uses each across it: 2 words, 40 from the map, 2 even numbers, and 0 incremented twice.
+        coll = os.path.join(tmp, "coll")
+        write(os.path.join(coll, "fahr.config"), "underentry print 70;\n")
+        coll_sigs = ("gc list<str> words(read str a, read str b);\n"
+                     "gc panic i64 lookup(read map<str, panic i64> m, read str k);\n"
+                     "gc option<list<panic i64>> evens(read list<panic i64> xs);\n"
+                     "ngc panic i64 twiceThen(panic i64 fn(panic i64) f, panic i64 x);\n")
+        write(os.path.join(coll, "coll.ifahr"), coll_sigs)
+        write(os.path.join(coll, "coll.fahr"),
+              "gc list<str> words(read str a, read str b) {\n    list<str> out = [a, b];\n    ret out;\n}\n"
+              "gc panic i64 lookup(read map<str, panic i64> m, read str k) {\n"
+              "    ret match (m.get(k)) { some v => v.value, none => 0 };\n}\n"
+              "gc option<list<panic i64>> evens(read list<panic i64> xs) {\n    list<panic i64> out = [];\n"
+              "    for (panic i64 x in xs) {\n        if (x is Undefined) { continue; }\n"
+              "        if (x % 2 == 0) { out.push(x); }\n    }\n    if (out.len == 0) { ret none; }\n    ret some(out);\n}\n"
+              "ngc panic i64 twiceThen(panic i64 fn(panic i64) f, panic i64 x) { ret f(f(x)); }\n")
+        write(os.path.join(coll, "main.fahr"),
+              "import coll { words, lookup, evens, twiceThen };\nngc panic i64 inc(panic i64 x) { ret x + 1; }\n"
+              "gc panic i64 main() {\n    list<str> w = words(\"a\", \"bc\");\n    map<str, panic i64> m = { \"k\": 40 };\n"
+              "    list<panic i64> xs = [1, 2, 3, 4];\n    panic i64 n = 0;\n"
+              "    match (evens(xs)) { some e => { n = e.value.len; } none => { n = 50; } }\n"
+              "    ret w.len + lookup(m, \"k\") + n + twiceThen(inc, 0);\n}\n")
+        build_run("lists, a map and a function value across an interface", os.path.join(coll, "main.fahr"), 46)
+        # A list of lists is more than a table carries yet, and is refused at its declaration, not taken for another type.
+        write(os.path.join(coll, "deep.ifahr"), "ngc panic i64 n(read list<list<panic i64>> xs);\n")
+        write(os.path.join(coll, "deep.fahr"), "ngc panic i64 n(read list<list<panic i64>> xs) { ret xs.len; }\n")
+        write(os.path.join(coll, "usedeep.fahr"),
+              "import deep { n };\ngc panic i64 main() {\n    list<list<panic i64>> a = [];\n    ret n(a);\n}\n")
+        build_run("a list of lists across an interface", os.path.join(coll, "usedeep.fahr"), 0, "frc cannot compile this yet")
         # What is refused: a name the module keeps to itself, a module with no source beside its interface, and a
         # module that does not check.
         write(os.path.join(nest, "private.fahr"), "import geo.shapes { helper };\nngc panic i64 main() { ret 0; }\n")
