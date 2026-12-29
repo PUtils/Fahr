@@ -329,6 +329,10 @@ description and puts it above the signature. Comments are not in frc's tree, so 
 adjacency — a doc-comment is an ordinary `//` comment to the rest of the toolchain. `--no-doc` leaves them out, for a reference of
 signatures and contracts alone.
 
+**The standard library,** the modules in [`lib`](lib) that come with frc, is documented this way: its reference is in
+[`docs/lib`](../docs/lib/README.md), made from each module's interface by [`lib/docs.sh`](lib/docs.sh), and its tests are the
+`*_test.fahr` files beside the modules, which the tests run with `frc test frc/lib`.
+
 | File | What it does |
 |---|---|
 | [`test.sh`](test.sh) | `frc test`: finds the tests, builds and runs each, reports them, and `--coverage` plants changes and counts the ones the tests catch |

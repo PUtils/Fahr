@@ -71,6 +71,22 @@ def run_modules(main_src, sections):
     return r.returncode, r.stdout.decode(errors="replace")
 
 
+def check_stdlib(bad):
+    """The standard library in frc/lib: its tests pass under frc test, with the fs capability granted in a folder of
+    their own, and its reference pages in docs/lib are the ones frc doc makes from its interfaces."""
+    frc = os.path.join(ROOT, "frc", "frc")
+    root = tempfile.mkdtemp(prefix="frclib")
+    env = dict(os.environ, MFRUN_FS_ROOT=root)
+    r = subprocess.run([frc, "test", os.path.join(ROOT, "frc", "lib")], capture_output=True, timeout=1800, env=env)
+    out = r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+    if r.returncode != 0:
+        bad.append(f"the standard library's tests: should pass, and give {r.returncode} and {out!r}")
+    r = subprocess.run(["sh", os.path.join(ROOT, "frc", "lib", "docs.sh"), "--check"], capture_output=True, timeout=600)
+    out = r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
+    if r.returncode != 0:
+        bad.append(f"docs/lib: should be what frc doc makes from frc/lib, and {out!r}")
+
+
 def check_packages(bad):
     """The launcher's package resolver (frc/pkg.sh): a folder dependency and a git dependency resolve to the module roots
     the importer is checked against, fahr.lock pins each, and a bad manifest stops the build."""
@@ -1142,6 +1158,7 @@ def main():
         r = subprocess.run([exe], capture_output=True, timeout=60)
         if r.returncode != 0 or r.stdout != b"x.txt":
             bad.append(f"text into an array: should write x.txt, and ends with {r.returncode} and writes {r.stdout!r}")
+    check_stdlib(bad)
     check_packages(bad)
     check_registry(bad)
     check_builds(bad)
