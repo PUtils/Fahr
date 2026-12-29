@@ -124,6 +124,8 @@ function draw(    bw, name, maxn, tail, i, k, out, nfiles, ndone, t, line) {
     if (bw > 48) bw = 48
     nfiles = 0; ndone = 0
     for (k in steps) { nfiles++; if (fdone[k] >= steps[k]) ndone++ }
+    # The files known: the program and the modules counted so far, or those seen, if more.
+    if (nmods + 1 > nfiles) nfiles = nmods + 1
     nbody = 0
     tail = nfiles > 1 ? ndone "/" nfiles " files" sep : ""
     tail = tail dur(closing ? finalt : now())
