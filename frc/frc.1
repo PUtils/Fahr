@@ -13,6 +13,7 @@
 .Ar file
 .Op Fl o Ar out
 .Op Fl g
+.Op Fl \-no-progress
 .Op Ar report-flag ...
 .Nm
 .Cm prove
@@ -463,6 +464,22 @@ Write the built program to
 Also write
 .Ar out Ns Pa .nfdbg ,
 the debug-info sidecar.
+.It Fl \-no-progress
+Draw no progress display.
+On a terminal,
+.Cm build
+otherwise shows the Fahr banner, a bar for the whole build, one for the
+file it is on with the step it is at, the target it makes and how many
+nanoFahr instructions it generated, and takes it all away when it ends.
+Errors and warnings are written after the display is gone.
+It is drawn only where standard error is a terminal,
+.Ev TERM
+is set and is not
+.Ic dumb ,
+and
+.Ev CI
+is unset; never into a pipe, a file, or with
+.Fl \-json .
 .El
 .Ss fix
 .Bl -tag -width "--pick n"
@@ -611,7 +628,7 @@ and
 only lets
 .Cm version
 show CakeML.
-.Bl -tag -width "FRC_COLOR"
+.Bl -tag -width "FRC_PROGRESS"
 .It Ev HOLDIR
 HOL4's folder, needed by
 .Cm prove .
@@ -647,6 +664,15 @@ Unset, messages are coloured only when they go to a terminal.
 When set, and
 .Ev FRC_COLOR
 is unset, messages are never coloured.
+.It Ev FRC_PROGRESS
+.Ic never
+turns off the progress display of
+.Cm build
+for every run, as
+.Fl \-no-progress
+does for one.
+.Ev NO_COLOR
+draws it without colour.
 .It Ev FRC_LIMIT
 How long, in seconds,
 .Cm prove

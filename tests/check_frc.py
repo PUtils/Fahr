@@ -306,6 +306,76 @@ def check_builds(bad):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_progress(bad):
+    """frc build's progress display (frc/progress.sh) is drawn only on a terminal: never into a pipe or a file, and not
+    with --no-progress, FRC_PROGRESS=never, TERM=dumb or CI. On a terminal it goes before frc ends, and an error is
+    written after it is gone. The builds run on a pseudo-terminal; they need microFahr's nfas and mfrun."""
+    import pty  # noqa: F401  (a pseudo-terminal is needed; where there is none, the cases are skipped)
+    import select
+    frc = os.path.join(ROOT, "frc", "frc")
+    tools = os.environ.get("MFAHR", os.path.join(ROOT, "..", "microFahr", "build"))
+    if not (os.path.exists(os.path.join(tools, "nfas")) and os.path.exists(os.path.join(tools, "mfrun"))):
+        print("frc: the progress display cases were skipped: microFahr's nfas and mfrun are not in " + tools)
+        return
+    base = {k: v for k, v in os.environ.items() if k not in ("CI", "NO_COLOR", "FRC_PROGRESS", "FRC_PROGRESS_FD", "FRC_COLOR")}
+    base.update(TERM="xterm-256color", LANG="en_US.UTF-8", COLUMNS="90", LINES="30")
+    main = os.path.join(ROOT, "examples", "modules", "main.fahr")
+    tmp = tempfile.mkdtemp(prefix="frcprogress")
+
+    def on_tty(args, env):
+        m, s = os.openpty()
+        p = subprocess.Popen([frc, "build"] + args, stdin=s, stdout=s, stderr=s, env=env, start_new_session=True)
+        os.close(s)
+        out = b""
+        while True:
+            r, _, _ = select.select([m], [], [], 0.1)
+            if r:
+                try:
+                    d = os.read(m, 65536)
+                except OSError:
+                    d = b""
+                if not d:
+                    break
+                out += d
+            elif p.poll() is not None:
+                break
+        os.close(m)
+        return p.wait(timeout=600), out.decode(errors="replace")
+
+    try:
+        exe = os.path.join(tmp, "run")
+        r = subprocess.run([frc, "build", main, "-o", exe], capture_output=True, env=base, timeout=600)
+        piped = r.stdout + r.stderr
+        if r.returncode != 0 or b"\x1b" in piped or b"Project compilation" in piped:
+            bad.append(f"progress: a build into pipes should write nothing, and gives {r.returncode} and {piped!r}")
+        for label, args, env in [("--no-progress", ["--no-progress"], base), ("FRC_PROGRESS=never", [], dict(base, FRC_PROGRESS="never")),
+                                 ("TERM=dumb", [], dict(base, TERM="dumb")), ("CI", [], dict(base, CI="true"))]:
+            rc, out = on_tty(args + [main, "-o", exe], env)
+            if rc != 0 or "Project compilation" in out or "\x1b[?25l" in out:
+                bad.append(f"progress: {label} on a terminal should draw nothing, and gives {rc} and {out!r}")
+        rc, out = on_tty([main, "-o", exe], base)
+        if rc != 0 or "Project compilation" not in out or not out.endswith("\x1b[J\x1b[?25h") \
+                or out.count("\x1b[J") != 1:
+            bad.append(f"progress: a build on a terminal should draw the display and take it away, and gives {rc} and {out[-300:]!r}")
+        r = subprocess.run([exe], capture_output=True, timeout=300)
+        if r.returncode != 6:
+            bad.append(f"progress: the program built on a terminal should end with 6, and ends with {r.returncode}")
+        # A module with an error: the error comes after the display is gone, and the display is not drawn again.
+        proj = os.path.join(tmp, "mods")
+        shutil.copytree(os.path.join(ROOT, "examples", "modules"), proj)
+        g = os.path.join(proj, "geometry.fahr")
+        with open(g) as f:
+            text = f.read()
+        with open(g, "w") as f:
+            f.write(text.replace("ret s.w;", "ret s.zz;"))
+        rc, out = on_tty([os.path.join(proj, "main.fahr"), "-o", exe], base)
+        after = out.rsplit("\x1b[J\x1b[?25h", 1)[-1] if "\x1b[J\x1b[?25h" in out else ""
+        if rc != 1 or "Project compilation" not in out or "has an error" not in after or "Project compilation" in after:
+            bad.append(f"progress: an error should be written after the display is gone, and gives {rc} and {out[-400:]!r}")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_registry(bad):
     """The launcher's registry source (frc/pkg.sh with FRC_REGISTRY): a library is fetched from a local registry by
     version, its bundle checked against the sha256 src-digest (always) and the index signature (best-effort,
@@ -1026,6 +1096,7 @@ def main():
     check_packages(bad)
     check_registry(bad)
     check_builds(bad)
+    check_progress(bad)
     check_sigdiff(bad)
     # `frc symbols FILE` reports the declarations and references frc's own resolver found, one JSON object a line. A
     # clean program gives every declaration (functions, parameters, locals) and every use that binds to one of them,
