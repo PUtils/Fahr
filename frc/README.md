@@ -27,11 +27,13 @@ frc/frc repl                        # an interactive session: keeps items and bi
 ```
 
 **Progress.** On a terminal, `frc build` shows how far it is while it works: the Fahr banner, a bar for the whole build that counts the
-steps of every file it compiles (each module a program imports is one), a bar for the file it is on with the step it is at (reading
+steps of every file it compiles (each module a program imports is one), how long it has taken and about how long is left, a bar for the file it is on with the step it is at (reading
 `fahr.config`, finding imports, resolving packages, reading interfaces, checking names, types and proofs, compiling, assembling,
 linking), the target it makes, how many nanoFahr instructions it generated, and what it takes from the machine: the CPU time its
 processes have used, those that have ended (as the shell's `times` says) and those running (as `ps` says, twice a second), their
-memory now and at its peak, and how many are running. The bars move only when a step is done; between steps
+memory now and at its peak, and how many are running. What is left is an estimate from the build itself: the checks to come, each as
+long as those done took on average, and the compile of the whole program, about a sixth of a check for each file. The modules to come
+are counted ahead from their sources' `import` lines, for the display only; the build still finds them as it always has. The bars move only when a step is done; between steps
 they glide there, and a spinner turns. frc writes a program's code all at once, at the end, so the count of instructions is only
 known then: a build that is made shows the display whole, every bar full and the count at its number, for about a quarter of a second,
 and then it is gone. When the build ends the display is gone, and what is left is what the build says without it: its
