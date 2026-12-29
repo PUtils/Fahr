@@ -26,11 +26,11 @@ Each line names a library and, optionally, a version selector and where it comes
 
 A public library can be fetched at compile time, checked against the hash in the lock file, compiled, then handled as [`fetch`](../design.md#packages) says: deleted by default, cached, or vendored into the project. The lock file is `fahr.lock`, in the config's own style. Two libraries that need different versions of a third get one version that fits both, unless `compatible lib` turns that error off.
 
-**What `frc` accepts today.** The `libs` block parses, and so do all its forms of version and source. Resolving, fetching and locking dependencies, and the `frc add`, `frc remove` and `frc update` commands, are not yet built: a registry comes last, after a folder and git. A project that does not `import` from a declared library builds as though the block were absent. The block is documented here as it parses; its resolution is noted as pending.
+**What `frc` accepts today.** The `libs` block parses in all its forms of version and source, and `frc build` and `frc check` resolve it. A library the program `import`s is fetched from its folder, git repository or registry, compiled, and pinned in `fahr.lock` by exact version or commit and by content hash; the lock is honoured on later builds and rewritten by `frc update`. Resolution is lazy: a library that is declared but never `import`ed is checked by the config parser and otherwise left alone, so a project that imports none builds as though the block were absent. A registry is a content-addressed store named by the `$FRC_REGISTRY` environment variable (a local folder so far); a fetched library's hash is always checked against the lock, and its signature where it has one. The convenience commands `frc add` and `frc remove`, which would edit this block for you, are not yet built — edit `fahr.config` by hand for now.
 
 ## Example
 
-A `libs` block naming three dependencies, from a registry version, from git, and from a folder. The program itself only returns, since dependency resolution is not yet built; the block parses and is carried by the build.
+A `libs` block naming three dependencies: a pinned registry version, a registry library tracked at `latest` and re-resolved at every build, and a local folder. `main` imports none of them, so — resolution being lazy — the block is carried by the build without any of them being fetched.
 
 ```fahr-config
 libs {
