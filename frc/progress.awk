@@ -8,6 +8,10 @@
 #   part LABEL        the next part of the step begins
 #   target PCT NAME   a target the build makes, and how far it is made, in percent
 #   code N UNIT       N instructions of UNIT (nanoFahr, native) are generated, in all so far
+#   done USER SYS     the CPU time of the build's processes that have ended, as the shell's times says it (1m2.345s)
+#   cpu PID CS        a process of the build running now has used CS hundredths of a second of CPU time
+#   res KIB N         the build's processes running now, N of them, have KIB of resident memory
+#                     The CPU time shown is what has ended and what runs now, and it never goes back.
 #   end [ok]          the build is over: the display is taken away. With ok, the build was made: the display shows it whole,
 #                     every bar full and the count of code generated up to its number, for seven ticks first. frc writes
 #                     its code all at once at the end, so the count is only known then; without these ticks it would not be seen.
@@ -37,10 +41,10 @@ BEGIN {
     withbanner = rows == 0 || rows >= 19
     if (utf) {
         split("▏ ▎ ▍ ▌ ▋ ▊ ▉", eighth, " ")
-        full = "█"; empty = "·"
+        full = "█"; empty = "·"; sep = " · "
         split("⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏", spin, " "); spins = 10
     } else {
-        full = "#"; empty = " "
+        full = "#"; empty = " "; sep = " - "
         split("| / - \\", spin, " "); spins = 4
     }
     total = 0; done = 0; instep = 0; parts = 0; partsin = 0
@@ -73,6 +77,7 @@ function goal() {
 }
 function clip(s, w) { return length(s) > w ? substr(s, 1, w > 1 ? w - 1 : 0) "~" : s }
 function pct(f) { return sprintf("%3d%%", int(f * 100 + 0.0001)) }
+function mib(k) { return k >= 1048576 ? sprintf("%.1f GB", k / 1048576) : sprintf("%d MB", k / 1024 + 0.5) }
 function count(n) {
     if (n < 1000) return sprintf("%d", n)
     if (n < 1e6) return sprintf("%.1fk", n / 1e3)
@@ -114,6 +119,12 @@ function draw(    bw, name, maxn, tail, i, k, out, nfiles, ndone, t, line) {
         add("")
         add(sgr(1) "Codegen:" sgr(0))
         for (i = 1; i <= nunits; i++) add(sgr(35) count(int(cshown[i])) sgr(0) " " uname[i] " instructions generated")
+    }
+    if (rprocs > 0) {
+        add("")
+        add(sgr(1) "Resources:" sgr(0))
+        add(sgr(33) sprintf("CPU time %.1f s", rcpu / 100) sgr(0) sgr(2) sep sgr(0) sgr(33) "memory " mib(rrss) sgr(0) \
+            sgr(2) " (peak " mib(rpeak) ")" sep rprocs (rprocs == 1 ? " process" : " processes") sgr(0))
     }
     out = ""
     if (!drawn) {
@@ -194,6 +205,11 @@ word == "code" {
     cgoal[cindex[rest]] = n
     next
 }
+function secs(s,    m) { m = s; sub(/m.*/, "", m); sub(/^[0-9]*m/, "", s); sub(/s$/, "", s); return m * 60 + s }
+function cputime() { if (ended + live > rcpu) rcpu = ended + live }
+word == "done" { ended = int((secs($2) + secs($3)) * 100 + 0.5); cputime(); next }
+word == "cpu" { sample += $3; next }
+word == "res" { live = sample; sample = 0; cputime(); rrss = $2; rprocs = $3; if (rrss > rpeak) rpeak = rrss; next }
 word == "end" {
     if (rest != "ok" || !drawn || quiet) finish()
     close_step(); done = total; top = 1
