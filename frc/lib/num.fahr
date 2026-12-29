@@ -1,0 +1,119 @@
+// num: whole numbers to and from text. Reading keeps the magnitude in a u64 and checks it against the
+// largest the type can take before each digit; writing collects the digits low first and joins them high first.
+
+enum NumError { empty, badDigit, tooLarge }
+
+// The value of the digit c, or 99 when c is not a digit in any base up to 36.
+ngc i64 in 0..100 digitOf(modulo u32 c) {
+    if (c >= '0' and c <= '9') {
+        panic i64 d = (c - '0') as panic i64;
+        if (d in 0..10) { ret d; }
+    }
+    if (c >= 'a' and c <= 'z') {
+        panic i64 d = (c - 'a') as panic i64 + 10;
+        if (d in 10..36) { ret d; }
+    }
+    if (c >= 'A' and c <= 'Z') {
+        panic i64 d = (c - 'A') as panic i64 + 10;
+        if (d in 10..36) { ret d; }
+    }
+    ret 99;
+}
+
+// The magnitude of s in base, at most limit; signed says whether a sign may come first, and neg is set when it is -.
+ngc result<modulo u64, NumError> magnitude(read str s, i64 in 2..37 base, modulo u64 limit, bool signed, edit bool neg) {
+    modulo u64 mag = 0;
+    bool first = true;
+    bool seen = false;
+    modulo u64 b = base as modulo u64;
+    for (modulo u32 c in s) {
+        if (first and signed and (c == '-' or c == '+')) {
+            neg = c == '-';
+            first = false;
+            continue;
+        }
+        first = false;
+        i64 in 0..100 d = digitOf(c);
+        if (d >= base) { ret err(NumError.badDigit); }
+        modulo u64 dv = d as modulo u64;
+        if (mag > (limit - dv) / b) { ret err(NumError.tooLarge); }
+        mag = mag * b + dv;
+        seen = true;
+    }
+    if (not seen) { ret err(NumError.empty); }
+    ret ok(mag);
+}
+
+ngc result<panic i64, NumError> fromBase(read str s, i64 in 2..37 base) {
+    // A panic i64 holds -(2^63 - 1) to 2^63 - 1: the one bit pattern past them is its Undefined.
+    bool neg = false;
+    modulo u64 most = 9223372036854775807;
+    modulo u64 mag = 0;
+    match (magnitude(s, base, most, true, neg)) { ok m => { mag = m.value; } err e => { ret err(e.value); } }
+    panic i64 v = mag as panic i64;
+    if (neg) { ret ok(0 - v); }
+    ret ok(v);
+}
+
+ngc result<panic i64, NumError> fromStr(read str s) {
+    ret fromBase(s, 10);
+}
+
+ngc result<modulo u64, NumError> unsignedFromBase(read str s, i64 in 2..37 base) {
+    bool neg = false;
+    modulo u64 all = 18446744073709551615;
+    ret magnitude(s, base, all, false, neg);
+}
+
+// The k-th character of the n digits kept low first in low, counted from the highest; "" past the last. A str is
+// joined to itself only a bounded number of times, so the 64 places are joined once each, outside any loop.
+ngc str piece(read modulo u8[64] low, i64 in 0..65 n, i64 in 0..64 k) {
+    str digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+    if (k >= n) { ret ""; }
+    panic i64 at = n - 1 - k;
+    if (at in 0..64) {
+        panic i64 d = low[at] as panic i64;
+        if (d in 0..digits.count()) { ret digits.at(d); }
+    }
+    ret "";
+}
+
+ngc str unsignedToBase(modulo u64 x, i64 in 2..37 base) {
+    modulo u64 b = base as modulo u64;
+    modulo u8[64] low = 0;
+    i64 in 0..65 n = 0;
+    modulo u64 v = x;
+    for (panic i64 i = 0; i < 64; i++) {
+        if (n < 64) {
+            low[n] = (v % b) as modulo u8;
+            n = n + 1;
+        }
+        v = v / b;
+        if (v == 0) { break; }
+    }
+    str g0 = piece(low, n, 0) + piece(low, n, 1) + piece(low, n, 2) + piece(low, n, 3) + piece(low, n, 4) + piece(low, n, 5) + piece(low, n, 6) + piece(low, n, 7);
+    str g1 = piece(low, n, 8) + piece(low, n, 9) + piece(low, n, 10) + piece(low, n, 11) + piece(low, n, 12) + piece(low, n, 13) + piece(low, n, 14) + piece(low, n, 15);
+    str g2 = piece(low, n, 16) + piece(low, n, 17) + piece(low, n, 18) + piece(low, n, 19) + piece(low, n, 20) + piece(low, n, 21) + piece(low, n, 22) + piece(low, n, 23);
+    str g3 = piece(low, n, 24) + piece(low, n, 25) + piece(low, n, 26) + piece(low, n, 27) + piece(low, n, 28) + piece(low, n, 29) + piece(low, n, 30) + piece(low, n, 31);
+    str g4 = piece(low, n, 32) + piece(low, n, 33) + piece(low, n, 34) + piece(low, n, 35) + piece(low, n, 36) + piece(low, n, 37) + piece(low, n, 38) + piece(low, n, 39);
+    str g5 = piece(low, n, 40) + piece(low, n, 41) + piece(low, n, 42) + piece(low, n, 43) + piece(low, n, 44) + piece(low, n, 45) + piece(low, n, 46) + piece(low, n, 47);
+    str g6 = piece(low, n, 48) + piece(low, n, 49) + piece(low, n, 50) + piece(low, n, 51) + piece(low, n, 52) + piece(low, n, 53) + piece(low, n, 54) + piece(low, n, 55);
+    str g7 = piece(low, n, 56) + piece(low, n, 57) + piece(low, n, 58) + piece(low, n, 59) + piece(low, n, 60) + piece(low, n, 61) + piece(low, n, 62) + piece(low, n, 63);
+    ret g0 + g1 + g2 + g3 + g4 + g5 + g6 + g7;
+}
+
+ngc str toBase(panic i64 x, i64 in 2..37 base) {
+    if (x is Undefined) { ret "Undefined"; }
+    if (x >= 0) {
+        modulo u64 m = x as modulo u64;
+        ret unsignedToBase(m, base);
+    }
+    panic i64 mag = 0 - x;
+    if (mag is Undefined) { ret "Undefined"; }
+    modulo u64 m = mag as modulo u64;
+    ret "-" + unsignedToBase(m, base);
+}
+
+ngc str toHex(modulo u64 x) {
+    ret unsignedToBase(x, 16);
+}

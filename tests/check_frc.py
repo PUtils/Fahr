@@ -331,6 +331,37 @@ def check_builds(bad):
         build_run("a generic that is not its interface's", os.path.join(gen, "useh.fahr"), 0, "a parameter differs")
         build_run("a generic with more types than its interface's", os.path.join(gen, "useh.fahr"), 0,
                   "the number of type parameters differs")
+        # An option or a result among a function's parameters, read from a table, generic or not: the parts of its cases
+        # are not taken for the function's own.
+        write(os.path.join(gen, "o.ifahr"),
+              "ngc T orElse<T>(option<T> o, T d);\nngc panic i64 sizeOf(result<panic i64, bool> r, panic i64 d);\n")
+        write(os.path.join(gen, "o.fahr"),
+              "ngc T orElse<T>(option<T> o, T d) { match (o) { some v => { ret v.value; } none => { ret d; } } }\n"
+              "ngc panic i64 sizeOf(result<panic i64, bool> r, panic i64 d) { match (r) { ok v => { ret v.value; } err => { ret d; } } }\n")
+        write(os.path.join(gen, "useo.fahr"),
+              "import o { orElse, sizeOf };\ngc panic i64 main() {\n    option<modulo u8> a = some(4);\n    option<modulo u8> b = none;\n"
+              "    result<panic i64, bool> r = err(true);\n"
+              "    ret (orElse(a, 1) + orElse(b, 2)) as panic i64 + sizeOf(r, 30);\n}\n")
+        build_run("an option and a result among a table's parameters", os.path.join(gen, "useo.fahr"), 36)
+        # Two str compared where a condition is: by what they hold, not where they are.
+        write(os.path.join(gen, "strif.fahr"),
+              "ngc panic i64 main() {\n    str a = \"f\" + \"f\";\n    str b = \"ff\";\n    panic i64 n = 0;\n"
+              "    if (a == b) { n = n + 1; }\n    if (b == \"ff\") { n = n + 2; }\n    if (a != \"ff\") { n = n + 100; }\n"
+              "    if (a < \"fg\" and \"g\" > a) { n = n + 4; }\n    while (a != \"ff\") { ret 99; }\n    ret n;\n}\n")
+        build_run("str compared in a condition", os.path.join(gen, "strif.fahr"), 7)
+        # x is Undefined in a copy of a generic, for a type that has no Undefined, is false; written out where nothing is
+        # generic, it is refused as a test that can do nothing.
+        write(os.path.join(gen, "never.fahr"),
+              "ngc T least<T>(T a, T b) {\n    if (a is Undefined) { ret a; }\n    if (b is Undefined) { ret b; }\n"
+              "    if (b < a) { ret b; }\n    ret a;\n}\n"
+              "ngc panic i64 main() {\n    panic i64 x = least<panic i64>(3, 5);\n    modulo u8 y = least<modulo u8>(200, 100);\n"
+              "    str s = least<str>(\"b\", \"a\");\n    f64 f = least<f64>(1.5, 2.5);\n    i64 in 0..10 r = least<i64 in 0..10>(4, 7);\n"
+              "    if (f > 2.0) { ret 1; }\n    ret x + y as panic i64 + s.len + r;\n}\n")
+        build_run("is Undefined in a copy of a generic, for a type with no Undefined", os.path.join(gen, "never.fahr"), 108)
+        write(os.path.join(gen, "neverplain.fahr"),
+              "ngc panic i64 main() {\n    modulo u8 a = 3;\n    if (a is Undefined) { ret 1; }\n    ret 0;\n}\n")
+        build_run("is Undefined where nothing is generic, for a type with no Undefined", os.path.join(gen, "neverplain.fahr"), 0,
+                  "is never Undefined")
         gaps = os.path.join(tmp, "gaps")
         write(os.path.join(gaps, "fahr.config"), "underentry print 70;\n")
         write(os.path.join(gaps, "geo", "shapes.ifahr"),

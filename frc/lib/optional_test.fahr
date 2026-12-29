@@ -1,0 +1,24 @@
+// The optional library's tests.
+import optional { isSome, isNone, someOr, someOrErr, mapSome };
+
+ngc modulo u8 twice(modulo u8 x) { ret x * 2; }
+
+ngc panic i64 test_asks() {
+    option<modulo u8> a = some(4);
+    option<modulo u8> b = none;
+    if (not isSome(a) or isSome(b)) { ret 1; }
+    if (isNone(a) or not isNone(b)) { ret 2; }
+    if (someOr(a, 9) != 4 or someOr(b, 9) != 9) { ret 3; }
+    ret 0;
+}
+
+ngc panic i64 test_changes() {
+    option<modulo u8> a = some(4);
+    option<modulo u8> b = none;
+    str missing = "missing";
+    match (someOrErr(a, missing)) { ok v => { if (v.value != 4) { ret 1; } } err => { ret 2; } }
+    match (someOrErr(b, missing)) { ok => { ret 3; } err e => { if (e.value != "missing") { ret 4; } } }
+    if (someOr(mapSome(a, twice), 0) != 8) { ret 5; }
+    if (isSome(mapSome(b, twice))) { ret 6; }
+    ret 0;
+}

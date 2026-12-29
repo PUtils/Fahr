@@ -1,0 +1,35 @@
+// The cmp library's tests, over a type that can be Undefined, one that cannot, a range, a float and str.
+import cmp { compare, min, max, limit, between, Order };
+
+ngc panic i64 test_compare() {
+    panic i64 three = 3;
+    panic i64 five = 5;
+    match (compare(three, five)) { less => { } equal => { ret 1; } greater => { ret 2; } }
+    match (compare(five, three)) { less => { ret 3; } equal => { ret 4; } greater => { } }
+    match (compare(five, five)) { less => { ret 5; } equal => { } greater => { ret 6; } }
+    str a = "apple";
+    str b = "pear";
+    match (compare(a, b)) { less => { } equal => { ret 7; } greater => { ret 8; } }
+    ret 0;
+}
+
+ngc panic i64 test_min_max_limit() {
+    modulo u8 a = 200;
+    modulo u8 b = 100;
+    if (min(a, b) != 100 or max(a, b) != 200) { ret 1; }
+    i64 in 0..10 r = 4;
+    i64 in 0..10 s = 7;
+    if (min(r, s) != 4) { ret 2; }
+    f64 f = 1.5;
+    f64 g = 2.5;
+    if (max(f, g) < 2.0) { ret 3; }
+    modulo u8 lo = 10;
+    modulo u8 hi = 20;
+    modulo u8 low = 5;
+    if (limit(low, lo, hi) != 10 or limit(a, lo, hi) != 20 or limit(hi, lo, hi) != 20) { ret 4; }
+    if (not between(lo, lo, hi) or between(a, lo, hi)) { ret 5; }
+    str p = "b";
+    str q = "a";
+    if (min(p, q) != "a") { ret 6; }
+    ret 0;
+}

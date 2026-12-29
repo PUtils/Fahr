@@ -12,6 +12,11 @@ makes them again, and `sh frc/lib/docs.sh --check`, which the tests run, says wh
 
 | Area | Module | What it has | Capabilities |
 |---|---|---|---|
+| Core | [`cmp`](cmp.md) | Where one value is against another, the smaller or larger of two, a value kept between two others | none |
+| Core | [`bits`](bits.md) | The bits of a 64-bit word: count them, find the highest and lowest, powers of two, reverse the bits or the bytes | none |
+| Core | [`num`](num.md) | Whole numbers read from text and written in any base from 2 to 36 | none |
+| Core | [`optional`](optional.md) | Questions to ask an `option`, its value or a fallback, and a `result` or another `option` made from it | none |
+| Core | [`outcome`](outcome.md) | Questions to ask a `result`, its value or error as an `option`, and the value or error changed by a function | none |
 | Files and I/O | [`file`](file.md) | Files and folders as bytes: open, read, write, close, make, remove, whether a path is there | `fs` (10) |
 
 ## How a module is laid out

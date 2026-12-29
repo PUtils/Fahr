@@ -1677,7 +1677,8 @@ void do_test(i64 in 0..NODES node, bool sense, i64 in 0..DEEP temp, i64 in 0..ME
         do_next(V_TEST, last_kid(n), turned_way, 0, temp, l);
     } else if (sort_of(n) == K_TRUE or sort_of(n) == K_FALSE) {
         if ((sort_of(n) == K_TRUE) == sense) { jump(l); }
-    } else if (is_rule(n, R_COMPARISON) and sort_of(node_next[first]) != K_IS and ty_form[node_over[n]] != F_FLOAT) {
+    } else if (is_rule(n, R_COMPARISON) and sort_of(node_next[first]) != K_IS and ty_form[node_over[n]] != F_FLOAT and not is_text(node_over[n])) {
+        // Two str are compared by the routine, as a value; two numbers here, with the jump.
         do_next(V_JUDGE, n, way, 0, temp, l);
         do_sides(n, temp);
     } else if (is_rule(n, R_AND) or is_rule(n, R_OR)) {
@@ -1818,6 +1819,11 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         do_str_place(n, temp);
     } else if (is_text(node_type[n]) and is_rule(n, R_SUM)) {
         do_str_join(n, temp);
+    } else if (is_rule(n, R_COMPARISON) and never_undefined[n]) {
+        // x is Undefined, in a copy of a generic, for a type that has no Undefined
+        i64 in 0..16 r = into(temp, SA);
+        li(r, 0);
+        hold(temp, r);
     } else if (is_rule(n, R_COMPARISON) and is_text(node_over[n])) {
         do_next(V_SORDER, n, 0, 0, temp, 0);
         do_next(V_VALUE, last_kid(n), 0, t_str, above(temp), 0);

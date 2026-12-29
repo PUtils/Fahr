@@ -1,0 +1,29 @@
+// outcome: small functions over result<T, E>, each one match.
+
+ngc bool isOk<T, E>(result<T, E> r) {
+    match (r) { ok => { ret true; } err => { ret false; } }
+}
+
+ngc bool isErr<T, E>(result<T, E> r) {
+    match (r) { ok => { ret false; } err => { ret true; } }
+}
+
+ngc T okOr<T, E>(result<T, E> r, T fallback) {
+    match (r) { ok v => { ret v.value; } err => { ret fallback; } }
+}
+
+ngc option<T> okValue<T, E>(result<T, E> r) {
+    match (r) { ok v => { ret some(v.value); } err => { ret none; } }
+}
+
+ngc option<E> errValue<T, E>(result<T, E> r) {
+    match (r) { ok => { ret none; } err e => { ret some(e.value); } }
+}
+
+ngc result<U, E> mapOk<T, U, E>(result<T, E> r, U fn(T) f) {
+    match (r) { ok v => { ret ok(f(v.value)); } err e => { ret err(e.value); } }
+}
+
+ngc result<T, F> mapErr<T, E, F>(result<T, E> r, F fn(E) f) {
+    match (r) { ok v => { ret ok(v.value); } err e => { ret err(f(e.value)); } }
+}

@@ -51,6 +51,12 @@ for want in ["### Shape", "struct Shape {", "panic i64 w;",
     if want not in out:
         bad.append(f"doc geometry.ifahr: missing {want!r}")
 
+# A generic function is named without its type parameters.
+code, out, err = run("doc", os.path.join(ROOT, "frc", "lib", "optional.ifahr"))
+for want in ["### someOr", "ngc T someOr<T>(option<T> o, T fallback)", "### mapSome"]:
+    if want not in out:
+        bad.append(f"doc optional.ifahr: missing {want!r}")
+
 # A global { } block is documented as one entry a global.
 code, out, err = run("doc", os.path.join(ROOT, "examples", "life.fahr"))
 for want in ["## Globals", "### a", "ngc panic u8[H][W] a;", "## Host capabilities", "### print"]:

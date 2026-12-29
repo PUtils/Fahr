@@ -1,0 +1,57 @@
+// The num library's tests.
+import num { fromStr, fromBase, unsignedFromBase, toBase, unsignedToBase, toHex, NumError };
+
+// Whether r is ok with the value want.
+ngc bool gives(result<panic i64, NumError> r, panic i64 want) {
+    match (r) {
+        ok v => {
+            panic i64 x = v.value;
+            if (x is Undefined or want is Undefined) { ret false; }
+            ret x == want;
+        }
+        err => { ret false; }
+    }
+}
+
+ngc bool givesU(result<modulo u64, NumError> r, modulo u64 want) {
+    match (r) { ok v => { ret v.value == want; } err => { ret false; } }
+}
+
+ngc panic i64 test_reads_base_ten() {
+    if (not gives(fromStr("42"), 42)) { ret 1; }
+    if (not gives(fromStr("-17"), -17)) { ret 3; }
+    if (not gives(fromStr("+0"), 0)) { ret 5; }
+    if (not gives(fromStr("9223372036854775807"), 9223372036854775807)) { ret 7; }
+    panic i64 most = 9223372036854775807;
+    if (not gives(fromStr("-9223372036854775807"), 0 - most)) { ret 9; }
+    match (fromStr("-9223372036854775808")) { ok => { ret 10; } err => { } }
+    ret 0;
+}
+
+ngc panic i64 test_refuses_what_is_not_a_number() {
+    match (fromStr("")) { ok => { ret 1; } err e => { match (e.value) { empty => { } badDigit => { ret 2; } tooLarge => { ret 3; } } } }
+    match (fromStr("-")) { ok => { ret 4; } err e => { match (e.value) { empty => { } badDigit => { ret 5; } tooLarge => { ret 6; } } } }
+    match (fromStr("12x")) { ok => { ret 7; } err e => { match (e.value) { empty => { ret 8; } badDigit => { } tooLarge => { ret 9; } } } }
+    match (fromStr("9223372036854775808")) { ok => { ret 10; } err e => { match (e.value) { empty => { ret 11; } badDigit => { ret 12; } tooLarge => { } } } }
+    match (unsignedFromBase("-1", 10)) { ok => { ret 13; } err => { } }
+    ret 0;
+}
+
+ngc panic i64 test_reads_other_bases() {
+    if (not gives(fromBase("ff", 16), 255)) { ret 1; }
+    if (not gives(fromBase("-Z", 36), -35)) { ret 3; }
+    match (fromBase("102", 2)) { ok => { ret 5; } err => { } }
+    if (not givesU(unsignedFromBase("ffffffffffffffff", 16), 18446744073709551615)) { ret 6; }
+    match (unsignedFromBase("10000000000000000", 16)) { ok => { ret 8; } err => { } }
+    ret 0;
+}
+
+ngc panic i64 test_writes_bases() {
+    if (toBase(255, 16) != "ff" or toBase(-5, 2) != "-101" or toBase(0, 7) != "0") { ret 1; }
+    if (toHex(18446744073709551615) != "ffffffffffffffff") { ret 2; }
+    if (unsignedToBase(35, 36) != "z") { ret 3; }
+    panic i64 most = 9223372036854775807;
+    if (toBase(0 - most, 10) != "-9223372036854775807") { ret 4; }
+    if (toBase(0 - most, 2).len != 64) { ret 5; }
+    ret 0;
+}

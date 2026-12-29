@@ -701,6 +701,15 @@ void type_comparison(i64 in 0..NODES n) {
     i64 in 0..KINDS k = sort_of(o);
     i64 in 0..TYPES t = node_type[a];
     if (failed or t == 0) { ret; }
+    if (k == K_IS and sym_template[fn] != 0 and not is_ptr(t) and not can_be_undefined(t)) {
+        // In a copy of a generic a type parameter can be a type with no Undefined, and then the test is false. A body
+        // that is right for every type tests what only some can be; written out for one type, the test does nothing,
+        // and is refused.
+        never_undefined[n] = true;
+        node_over[n] = t;
+        node_type[n] = t_bool;
+        ret;
+    }
     if (is_text(t) or k != K_IS and k != K_IN and is_text(node_type[b])) {
         if (k == K_IS) {
             complain(o, "a str is never Undefined");

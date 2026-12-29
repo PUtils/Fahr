@@ -2823,6 +2823,7 @@ void undo_body(i64 in 0..SYMS s, i64 in 0..SYMS mark) {
         is_last[p] = false;
         bits_of_node[p] = 0;
         part_known[p] = false;
+        never_undefined[p] = false;
         part_from[p] = 0;
         part_to[p] = 0;
         part_below[p] = 0;
@@ -2901,6 +2902,20 @@ void learn_type(i64 in 0..NODES q, i64 in 0..TYPES t, i64 in 0..NODES tp, edit i
             learn_name(ka, key_type(e), tp, got);
             learn_name(node_next[node_next[ka]], ty_elem[e], tp, got);
             ret;
+        }
+        if (ty_form[e] == F_STRUCT and sym_kind[ty_struct[e]] == S_ENUM and is_rule(args, R_TYPE_ARGS)) {
+            // option<T>, given an option, and result<T, E>, given a result: what their cases carry
+            u8 kind = sym_generic[ty_struct[e]];
+            i64 in 0..NODES ta = node_next[node_child[args]];
+            if (kind == 1 and name_is(name_at_node(node_child[base]), "option")) {
+                learn_name(ta, payload_of(e, 1), tp, got);
+                ret;
+            }
+            if (kind == 2 and name_is(name_at_node(node_child[base]), "result")) {
+                learn_name(ta, payload_of(e, 1), tp, got);
+                learn_name(node_next[node_next[ta]], payload_of(e, 2), tp, got);
+                ret;
+            }
         }
         if (g == 0 or sym_kind[g] != S_GENERIC or ty_form[e] != F_STRUCT or not is_rule(args, R_TYPE_ARGS)) { ret; }
         i64 in 0..SYMS c = ty_struct[e];

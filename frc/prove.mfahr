@@ -969,7 +969,7 @@ void do_comparison(i64 in 0..NODES n) {
     of_type(n, t_bool);
     if (ty_form[t] != F_INT) { ret; }
     if (o == K_IS) {
-        if (not can_be_undefined(node_type[a])) {
+        if (not can_be_undefined(node_type[a]) and not never_undefined[n]) {
             if (wrong(a)) {
                 say("this is never Undefined, as ");
                 say_type(node_type[a]);

@@ -678,17 +678,30 @@ i64 in 0..SYMS shape_of(i64 in 0..SYMS g) {
     ret s;
 }
 
-// A function record's parameters, into symbol s
+// A function record's parameters, into symbol s. Each type is read before any is added, as reading an option or a
+// result can make the parts of its cases, which would come between the function's own.
 void read_fn_parts(i64 in 0..SYMS s, i64 in 0..PARTS np) {
-    for (i64 p = 0; p < PARTS; p++) {
+    if (np > 64) {
+        too_big("a function in a signature table with more than 64 parameters");
+        ret;
+    }
+    i64 in 0..NAMES[64] pnames = 0;
+    i64 in 0..TYPES[64] kinds = 0;
+    u8[64] passes = 0;
+    for (i64 p = 0; p < 64; p++) {
         if (p >= np) { break; }
         i64 pass = sig_int();
-        i64 in 0..NAMES pname = sig_token();
-        i64 in 0..TYPES pt = read_type_sig();
-        u8 pp = P_COPY;
-        if (pass == 1) { pp = P_READ; }
-        if (pass == 2) { pp = P_EDIT; }
-        add_part_sig(s, pname, pt, pp);
+        pnames[p] = sig_token();
+        kinds[p] = read_type_sig();
+        passes[p] = P_COPY;
+        if (pass == 1) { passes[p] = P_READ; }
+        if (pass == 2) { passes[p] = P_EDIT; }
+    }
+    sym_first[s] = parts;
+    sym_count[s] = 0;
+    for (i64 p = 0; p < 64; p++) {
+        if (p >= np) { break; }
+        add_part_sig(s, pnames[p], kinds[p], passes[p]);
     }
 }
 
@@ -1009,11 +1022,23 @@ i64 in 0..SYMS make_table_copy(i64 in 0..SYMS g, read i64 in 0..TYPES[16] got, i
     i64 in 0..SYMS s = declare_copy(0, S_FUNCTION, gives, 0);
     making = was_making;
     if (s == 0) { ret 0; }
+    // The types first, as making an option or a result makes the parts of its cases
+    if (sym_count[sh] > 64) {
+        too_big("a generic function with more than 64 parameters");
+        ret 0;
+    }
+    i64 in 0..TYPES[64] kinds = 0;
+    for (i64 i = 0; i < 64; i++) {
+        if (i >= sym_count[sh]) { break; }
+        i64 p = sym_first[sh] + i else { ret 0; };
+        if (p in 0..PARTS) { kinds[i] = subst_sig(part_type[p], got); }
+    }
     sym_first[s] = parts;
     sym_count[s] = 0;
-    for (i64 p = sym_first[sh]; p < PARTS; p++) {
-        if (p - sym_first[sh] >= sym_count[sh]) { break; }
-        add_part_sig(s, part_name[p], subst_sig(part_type[p], got), part_pass[p]);
+    for (i64 i = 0; i < 64; i++) {
+        if (i >= sym_count[sh]) { break; }
+        i64 p = sym_first[sh] + i else { ret 0; };
+        if (p in 0..PARTS) { add_part_sig(s, part_name[p], kinds[i], part_pass[p]); }
     }
     sym_module[s] = sym_module[g];
     sym_imported[s] = true;
@@ -1087,16 +1112,9 @@ void read_record(u8 tag, i64 in 0..NAMES module) {
             sym_unbound[s] = b == 1;
         }
         name_sym[name] = s;
-        for (i64 p = 0; p < PARTS; p++) {
-            if (p >= np) { break; }
-            i64 pass = sig_int();
-            i64 in 0..NAMES pname = sig_token();
-            i64 in 0..TYPES pt = read_type_sig();
-            u8 pp = P_COPY;
-            if (pass == 1) { pp = P_READ; }
-            if (pass == 2) { pp = P_EDIT; }
-            add_part_sig(s, pname, pt, pp);
-        }
+        i64 in 0..PARTS count_p = 0;
+        if (np in 0..PARTS) { count_p = np; }
+        read_fn_parts(s, count_p);
         name_sym[name] = 0;
     } else if (head == nm_enum) {
         i64 width = sig_int();

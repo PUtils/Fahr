@@ -1,0 +1,19 @@
+//! Comparing two values of any type that has `<` and `==`: integers of every width and mode, floats and `str`.
+//! An `Undefined` comes before every number, and the smaller or larger of two values is `Undefined` when either
+//! is. A float that is not a number is not before, after or the same as anything, so it is `greater` than all.
+//!
+//! Capabilities: none.
+
+/// Where one value is against another.
+enum Order { less, equal, greater }
+
+/// Where `a` is against `b`.
+ngc Order compare<T>(T a, T b);
+/// The smaller of `a` and `b`, and `a` when they are the same.
+ngc T min<T>(T a, T b);
+/// The larger of `a` and `b`, and `a` when they are the same.
+ngc T max<T>(T a, T b);
+/// `x`, kept from `lo` up to `hi`: `lo` when it is below, `hi` when it is above. `lo` should not be above `hi`.
+ngc T limit<T>(T x, T lo, T hi);
+/// Whether `x` is from `lo` up to `hi`, both of them included.
+ngc bool between<T>(T x, T lo, T hi);

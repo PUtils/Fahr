@@ -1,0 +1,20 @@
+//! Questions to ask a `result`, and ways to change what it holds without taking it apart. A `match` and `?`
+//! are the language's own ways to reach the value or pass the error on; these are for the cases they make
+//! long, such as keeping only the value, or giving an error a type of the caller's.
+//!
+//! Capabilities: none.
+
+/// Whether `r` is `ok`.
+ngc bool isOk<T, E>(result<T, E> r);
+/// Whether `r` is `err`.
+ngc bool isErr<T, E>(result<T, E> r);
+/// The value `r` holds when it is `ok`, or `fallback` when it is `err`.
+ngc T okOr<T, E>(result<T, E> r, T fallback);
+/// `some` with the value of an `ok`, and `none` for an `err`.
+ngc option<T> okValue<T, E>(result<T, E> r);
+/// `some` with the error of an `err`, and `none` for an `ok`.
+ngc option<E> errValue<T, E>(result<T, E> r);
+/// `ok` with what `f` makes of the value of an `ok`; an `err` is given on as it is.
+ngc result<U, E> mapOk<T, U, E>(result<T, E> r, U fn(T) f);
+/// `err` with what `f` makes of the error of an `err`; an `ok` is given on as it is.
+ngc result<T, F> mapErr<T, E, F>(result<T, E> r, F fn(E) f);

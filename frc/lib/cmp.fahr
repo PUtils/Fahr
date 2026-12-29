@@ -1,0 +1,43 @@
+// cmp: comparisons over any ordered type. Each body tests for Undefined first, which in a copy for a type that has
+// no Undefined is false.
+
+enum Order { less, equal, greater }
+
+ngc Order compare<T>(T a, T b) {
+    if (a is Undefined) {
+        if (b is Undefined) { ret Order.equal; }
+        ret Order.less;
+    }
+    if (b is Undefined) { ret Order.greater; }
+    if (a < b) { ret Order.less; }
+    if (a == b) { ret Order.equal; }
+    ret Order.greater;
+}
+
+ngc T min<T>(T a, T b) {
+    if (a is Undefined) { ret a; }
+    if (b is Undefined) { ret b; }
+    if (b < a) { ret b; }
+    ret a;
+}
+
+ngc T max<T>(T a, T b) {
+    if (a is Undefined) { ret a; }
+    if (b is Undefined) { ret b; }
+    if (a < b) { ret b; }
+    ret a;
+}
+
+ngc T limit<T>(T x, T lo, T hi) {
+    if (x is Undefined) { ret x; }
+    if (lo is Undefined or hi is Undefined) { ret x; }
+    if (x < lo) { ret lo; }
+    if (hi < x) { ret hi; }
+    ret x;
+}
+
+ngc bool between<T>(T x, T lo, T hi) {
+    if (x is Undefined or lo is Undefined or hi is Undefined) { ret false; }
+    if (x < lo or hi < x) { ret false; }
+    ret true;
+}
