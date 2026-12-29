@@ -81,6 +81,9 @@ void say_base_sig(i64 in 0..TYPES t0) {
     } else if (f == F_FLOAT) {
         say("f ");
         say_value(ty_int[t]);
+    } else if (f == F_TPARAM) {
+        say("T ");
+        say_value(ty_len[t]);
     } else {
         say("?");
     }
@@ -174,7 +177,7 @@ bool sig_base_ok(i64 in 0..TYPES t0) {
     }
     u8 f = ty_form[t];
     if (f == F_STRUCT) { ret sym_generic[ty_struct[t]] == 0; }
-    ret f == F_BOOL or f == F_VOID or f == F_TEXT or f == F_STR or f == F_INT or f == F_FLOAT;
+    ret f == F_BOOL or f == F_VOID or f == F_TEXT or f == F_STR or f == F_INT or f == F_FLOAT or f == F_TPARAM;
 }
 
 bool sig_arg_ok(i64 in 0..TYPES t) {
@@ -222,10 +225,16 @@ bool sigs_carry_all() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
         if (sigs_qualify and sym_imported[s]) { continue; }
-        if (sym_kind[s] != S_FUNCTION and sym_kind[s] != S_HOST) { continue; }
-        bool ok = sig_type_ok(sym_type[s]);
-        for (i64 p = sym_first[s]; p < PARTS; p++) {
-            if (p - sym_first[s] >= sym_count[s]) { break; }
+        i64 in 0..SYMS f = s;
+        if (sym_kind[s] == S_GENERIC and is_rule(sym_node[s], R_HEADER)) {
+            f = shape_of(s);
+            if (f == 0) { ret false; }
+        } else if (sym_kind[s] != S_FUNCTION and sym_kind[s] != S_HOST) {
+            continue;
+        }
+        bool ok = sig_type_ok(sym_type[f]);
+        for (i64 p = sym_first[f]; p < PARTS; p++) {
+            if (p - sym_first[f] >= sym_count[f]) { break; }
             if (not sig_type_ok(part_type[p])) { ok = false; }
         }
         if (not ok) {
@@ -314,6 +323,32 @@ void write_sigs() {
             say_type_sig(sym_type[s]);
             say_parts_sig(s);
             put('\n');
+        } else if (kind == S_GENERIC and sigs_qualify and is_rule(sym_node[s], R_HEADER)) {
+            // A generic function: its type parameters' names, then its shape, written as a function's record is.
+            i64 in 0..SYMS sh = shape_of(s);
+            if (sh != 0) {
+                say("gfn ");
+                say_name(sym_name[s]);
+                put(' ');
+                say_value(count_params(sym_tparams[s]));
+                i64 in 0..NODES k = next_param(sym_tparams[s], 0);
+                for (i64 i = 0; i < 16; i++) {
+                    if (k == 0) { break; }
+                    put(' ');
+                    say_name(name_at_node(param_name(k)));
+                    k = next_param(sym_tparams[s], k);
+                }
+                put(' ');
+                say_flag(sym_recursive[sh]);
+                put(' ');
+                say_flag(sym_unbound[sh]);
+                put(' ');
+                say_value(sym_count[sh]);
+                put(' ');
+                say_type_sig(sym_type[sh]);
+                say_parts_sig(sh);
+                put('\n');
+            }
         } else if (kind == S_HOST) {
             say("host ");
             say_name(sym_name[s]);
@@ -345,7 +380,18 @@ void register_interface(i64 in 0..NODES root) {
         } else if (is_rule(n, R_HOST)) {
             read_host(n);
         } else if (is_rule(n, R_HEADER)) {
-            i64 in 0..SYMS hs = read_header_body(n, n);
+            // a generic function's header is a generic, with its shape; any other is a function with no body
+            i64 in 0..SYMS hs = read_head(n, n);
+            if (hs != 0 and sym_kind[hs] == S_GENERIC) {
+                // a table carries no bounds, so an importer could not hold a type to one
+                i64 in 0..NODES k = next_param(sym_tparams[hs], 0);
+                for (i64 j = 0; j < 16; j++) {
+                    if (k == 0) { break; }
+                    if (node_rule[k] != 0) { not_yet(k, "a bound on a type parameter of a generic function in an interface"); }
+                    k = next_param(sym_tparams[hs], k);
+                }
+                if (not failed) { i64 in 0..SYMS sh = shape_of(hs); }
+            }
         } else if (is_rule(n, R_ENUM)) {
             read_enum(n);
         } else {
@@ -475,6 +521,10 @@ i64 in 0..TYPES read_base_sig() {
                 t = int_type(width, mode);
             }
         }
+    } else if (h == 'T') {
+        sig_token();
+        i64 k = sig_int();
+        if (k in 0..17) { t = tparam_type(k); }
     } else if (h == 's') {
         sig_token();
         i64 in 0..NAMES name = sig_token();
@@ -574,6 +624,407 @@ void add_part_sig(i64 in 0..SYMS s, i64 in 0..NAMES name, i64 in 0..TYPES type, 
     sym_count[s] = count + 1;
 }
 
+// ---- Generic functions in a signature table ----
+
+// Type parameter k of a generic, as its shape has it
+i64 in 0..TYPES tparam_type(i64 in 0..17 k) {
+    ret make_type(F_TPARAM, 0, M_NONE, false, 0, 0, 0, k, false, 0);
+}
+
+// The shape of generic function g: its header read once with each type parameter a type of its own, so that an
+// interface's table can carry it, and a library's generic can be compared with its interface's. It is a function the
+// program cannot name or call, and is never checked or compiled.
+i64 in 0..SYMS shape_of(i64 in 0..SYMS g) {
+    if (sym_shape[g] != 0) { ret sym_shape[g]; }
+    i64 in 0..NODES h = sym_node[g];
+    if (not is_rule(h, R_HEADER)) { h = node_child[h]; }
+    if (not is_rule(h, R_HEADER)) { ret 0; }
+    i64 in 0..BINDS many = count_params(sym_tparams[g]);
+    if (many > 16) {
+        not_yet(sym_tparams[g], "more than 16 type parameters");
+        ret 0;
+    }
+    i64 in 0..17 count = 0;
+    if (many in 0..17) { count = many; }
+    i64 in 0..TYPES[16] got = 0;
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= count) { break; }
+        got[i] = tparam_type(i);
+    }
+    i64 in 0..BINDS from = keep_types(g, got, count);
+    if (failed) { ret 0; }
+    i64 in 0..NODES copy = copy_tree(h);
+    if (copy == 0) { ret 0; }
+    i64 in 0..BINDS was_from = named_from;
+    i64 in 0..BINDS was_to = named_to;
+    i64 in 0..TYPES was_impl = impl_type;
+    i64 in 0..SYMS was_making = making;
+    named_from = from;
+    i64 end = from + count else { ret 0; };
+    if (end in 0..BINDS) { named_to = end; }
+    making = g;
+    impl_type = 0;
+    i64 in 0..SYMS s = read_header_body(copy, copy);
+    named_from = was_from;
+    named_to = was_to;
+    making = was_making;
+    impl_type = was_impl;
+    if (s == 0) { ret 0; }
+    sym_template[s] = g;
+    sym_binds[s] = from;
+    sym_imported[s] = true;
+    sym_module[s] = 0;
+    sym_shape[g] = s;
+    ret s;
+}
+
+// A function record's parameters, into symbol s
+void read_fn_parts(i64 in 0..SYMS s, i64 in 0..PARTS np) {
+    for (i64 p = 0; p < PARTS; p++) {
+        if (p >= np) { break; }
+        i64 pass = sig_int();
+        i64 in 0..NAMES pname = sig_token();
+        i64 in 0..TYPES pt = read_type_sig();
+        u8 pp = P_COPY;
+        if (pass == 1) { pp = P_READ; }
+        if (pass == 2) { pp = P_EDIT; }
+        add_part_sig(s, pname, pt, pp);
+    }
+}
+
+// A gfn record: a generic function of module, whose copies are made as a program calls it, each trusted at its signature
+// as the module's other functions are. Its shape is kept apart, under no module, so an import finds only the generic.
+void read_generic_sig(i64 in 0..NAMES name, i64 in 0..NAMES module) {
+    i64 ntp = sig_int();
+    i64 in 0..17 count = 0;
+    if (ntp in 0..17) { count = ntp; }
+    i64 in 0..BINDS from = binds;
+    i64 end = from + count else { ret; };
+    if (end >= BINDS) {
+        too_big("too many copies of generics");
+        ret;
+    }
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= count) { break; }
+        i64 b = from + i else { ret; };
+        if (b in 0..BINDS) {
+            bind_name[b] = sig_token();
+            bind_type[b] = tparam_type(i);
+        }
+    }
+    if (end in 0..BINDS) { binds = end; }
+    i64 a = sig_int();
+    i64 u = sig_int();
+    i64 np = sig_int();
+    i64 in 0..TYPES ret_type = read_type_sig();
+    i64 in 0..SYMS sh = declare_sig(name, S_FUNCTION, ret_type);
+    if (sh == 0) { ret; }
+    sym_first[sh] = parts;
+    sym_count[sh] = 0;
+    sym_module[sh] = 0;
+    sym_imported[sh] = true;
+    sym_proved[sh] = true;
+    sym_recursive[sh] = a == 1;
+    sym_unbound[sh] = u == 1;
+    i64 in 0..PARTS count_p = 0;
+    if (np in 0..PARTS) { count_p = np; }
+    read_fn_parts(sh, count_p);
+    i64 in 0..SYMS g = declare_sig(name, S_GENERIC, 0);
+    if (g == 0) { ret; }
+    sym_module[g] = module;
+    sym_imported[g] = true;
+    sym_shape[g] = sh;
+    sym_ntp[g] = count;
+    sym_binds[g] = from;
+    name_sym[name] = 0;
+}
+
+// A gfn record of the interface a library is checked against: the library's generic of that name has the same number
+// of type parameters and the same shape.
+void check_expected_generic(i64 in 0..NAMES name) {
+    i64 in 0..SYMS s = name_sym[name];
+    i64 ntp = sig_int();
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= ntp) { break; }
+        i64 in 0..NAMES ignored = sig_token();
+    }
+    sig_int();
+    sig_int();
+    i64 np = sig_int();
+    i64 in 0..TYPES rt = read_type_sig();
+    if (s == 0 or sym_kind[s] != S_GENERIC or not is_rule(sym_node[s], R_FUNCTION)) {
+        conform_missing(name, "generic function");
+        ret;
+    }
+    if (count_params(sym_tparams[s]) != ntp) {
+        conform_bad(s, "the number of type parameters differs");
+        ret;
+    }
+    i64 in 0..SYMS sh = shape_of(s);
+    if (sh == 0) { ret; }
+    if (sym_type[sh] != rt) { conform_bad(s, "what it gives differs"); }
+    if (sym_count[sh] != np) { conform_bad(s, "the number of parameters differs"); }
+    bool count_ok = sym_count[sh] == np;
+    i64 in 0..PARTS ai = sym_first[sh];
+    for (i64 p = 0; p < PARTS; p++) {
+        if (p >= np) { break; }
+        i64 pass = sig_int();
+        i64 in 0..NAMES pname = sig_token();
+        i64 in 0..TYPES pt = read_type_sig();
+        u8 pp = P_COPY;
+        if (pass == 1) { pp = P_READ; }
+        if (pass == 2) { pp = P_EDIT; }
+        if (count_ok) {
+            if (part_type[ai] != pt or part_pass[ai] != pp) { conform_bad(s, "a parameter differs"); }
+            if (ai < PARTS - 1) { ai = ai + 1; }
+        }
+    }
+}
+
+// What a parameter of a shape, of type pt0, says of the type parameters, given an argument of type t0: a type parameter,
+// or an array of one, is t0, or what t0 is an array of. at is where to say it when the arguments disagree.
+void learn_base(i64 in 0..TYPES pt0, i64 in 0..TYPES t0, edit i64 in 0..TYPES[16] got, i64 in 0..NODES at) {
+    if (t0 == 0 or t0 == t_number or t0 == t_text) { ret; }
+    i64 in 0..TYPES pt = pt0;
+    i64 in 0..TYPES t = t0;
+    for (i64 depth = 0; depth < TYPES; depth++) {
+        if (ty_form[pt] != F_ARRAY) { break; }
+        if (ty_form[t] != F_ARRAY) { ret; }
+        pt = ty_elem[pt];
+        t = ty_elem[t];
+    }
+    if (ty_form[pt] != F_TPARAM) { ret; }
+    i64 k = ty_len[pt];
+    if (k in 0..16) {
+        if (got[k] == 0) {
+            got[k] = t;
+        } else if (got[k] != t) {
+            complain(at, "the arguments give a type parameter two types: write the types, as in f<T>(...)");
+        }
+    }
+}
+
+// The same, through a list, a map or a function value
+void learn_arg(i64 in 0..TYPES pt, i64 in 0..TYPES t, edit i64 in 0..TYPES[16] got, i64 in 0..NODES at) {
+    u8 f = ty_form[pt];
+    if (f == F_LIST) {
+        if (ty_form[t] == F_LIST) { learn_base(ty_elem[pt], ty_elem[t], got, at); }
+        ret;
+    }
+    if (f == F_MAP) {
+        if (ty_form[t] == F_MAP) {
+            learn_base(key_type(pt), key_type(t), got, at);
+            learn_base(ty_elem[pt], ty_elem[t], got, at);
+        }
+        ret;
+    }
+    if (f == F_FN) {
+        if (ty_form[t] == F_FN and ty_len[t] == ty_len[pt]) {
+            learn_base(ty_elem[pt], ty_elem[t], got, at);
+            for (i64 i = 0; i < FNPARTS; i++) {
+                if (i >= ty_len[pt]) { break; }
+                i64 a = ty_pfirst[pt] + i else { ret; };
+                i64 b = ty_pfirst[t] + i else { ret; };
+                if (a in 0..FNPARTS and b in 0..FNPARTS) { learn_base(fn_param[a], fn_param[b], got, at); }
+            }
+        }
+        ret;
+    }
+    learn_base(pt, t, got, at);
+}
+
+// The payload type of case c (1 or 2) of the option or result instance t, or 0
+i64 in 0..TYPES payload_of(i64 in 0..TYPES t, i64 in 0..3 c) {
+    i64 in 0..SYMS st = ty_struct[t];
+    i64 n = st + c else { ret 0; };
+    if (n in 0..SYMS) {
+        if (sym_count[n] == 0) { ret 0; }
+        ret part_type[sym_first[n]];
+    }
+    ret 0;
+}
+
+// The same, through an option or a result
+void learn_sig(i64 in 0..TYPES pt, i64 in 0..TYPES t, edit i64 in 0..TYPES[16] got, i64 in 0..NODES at) {
+    if (ty_form[pt] == F_STRUCT and sym_kind[ty_struct[pt]] == S_ENUM and sym_generic[ty_struct[pt]] != 0) {
+        u8 kind = sym_generic[ty_struct[pt]];
+        if (ty_form[t] == F_STRUCT and sym_kind[ty_struct[t]] == S_ENUM and sym_generic[ty_struct[t]] == kind) {
+            learn_arg(payload_of(pt, 1), payload_of(t, 1), got, at);
+            if (kind == 2) { learn_arg(payload_of(pt, 2), payload_of(t, 2), got, at); }
+        }
+        ret;
+    }
+    learn_arg(pt, t, got, at);
+}
+
+// The type pt of a shape with the types in got for its type parameters: one, or an array of one
+i64 in 0..TYPES subst_base(i64 in 0..TYPES pt, read i64 in 0..TYPES[16] got) {
+    bool[16] arr_open = 0;
+    i64 in 0..LONG[16] arr_len = 0;
+    i64 in 0..17 depth = 0;
+    i64 in 0..TYPES t = pt;
+    for (i64 i = 0; i < 16; i++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        if (depth < 16) {
+            arr_open[depth] = ty_open[t];
+            arr_len[depth] = ty_len[t];
+            depth = depth + 1;
+        }
+        t = ty_elem[t];
+    }
+    if (ty_form[t] != F_TPARAM) { ret pt; }
+    i64 k = ty_len[t];
+    if (k in 0..16) { t = got[k]; } else { ret 0; }
+    for (i64 d = 15; d >= 0; d--) {
+        if (d < depth and t != 0) { t = array_type(t, arr_len[d], arr_open[d]); }
+    }
+    ret t;
+}
+
+// The same, through a list, a map or a function value
+i64 in 0..TYPES subst_arg(i64 in 0..TYPES pt, read i64 in 0..TYPES[16] got) {
+    u8 f = ty_form[pt];
+    if (f == F_LIST) { ret make_type(F_LIST, 0, M_NONE, false, 0, 0, subst_base(ty_elem[pt], got), 0, false, 0); }
+    if (f == F_MAP) {
+        i64 in 0..TYPES k = subst_base(key_type(pt), got);
+        ret make_type(F_MAP, 0, M_NONE, false, 0, 0, subst_base(ty_elem[pt], got), k, false, 0);
+    }
+    if (f == F_FN) {
+        i64 in 0..TYPES gives = subst_base(ty_elem[pt], got);
+        i64 in 0..FNPARTS first = fn_params;
+        i64 in 0..FNPARTS n = 0;
+        for (i64 i = 0; i < FNPARTS; i++) {
+            if (i >= ty_len[pt]) { break; }
+            i64 a = ty_pfirst[pt] + i else { ret 0; };
+            i64 in 0..TYPES pti = 0;
+            if (a in 0..FNPARTS) { pti = subst_base(fn_param[a], got); }
+            if (fn_params >= FNPARTS - 1) {
+                too_big("too many function-type parameters");
+                ret 0;
+            }
+            if (a in 0..FNPARTS) {
+                fn_param[fn_params] = pti;
+                fn_params = fn_params + 1;
+                if (n < FNPARTS - 1) { n = n + 1; }
+            }
+        }
+        ret fn_type(gives, first, n);
+    }
+    ret subst_base(pt, got);
+}
+
+// The same, through an option or a result
+i64 in 0..TYPES subst_sig(i64 in 0..TYPES pt, read i64 in 0..TYPES[16] got) {
+    if (ty_form[pt] == F_STRUCT and sym_kind[ty_struct[pt]] == S_ENUM and sym_generic[ty_struct[pt]] != 0) {
+        u8 kind = sym_generic[ty_struct[pt]];
+        i64 in 0..TYPES a = subst_arg(payload_of(pt, 1), got);
+        if (kind == 1) { ret built_enum(0, 1, a, 0); }
+        ret built_enum(0, 2, a, subst_arg(payload_of(pt, 2), got));
+    }
+    ret subst_arg(pt, got);
+}
+
+// The copy of the generic g of a signature table that call n is of, for the types it writes or those of its arguments.
+i64 in 0..SYMS table_copy(i64 in 0..NODES n, i64 in 0..SYMS g, i64 in 0..NODES args) {
+    i64 in 0..SYMS sh = sym_shape[g];
+    i64 in 0..17 count = sym_ntp[g];
+    i64 in 0..TYPES[16] got = 0;
+    i64 in 0..NODES ta = node_child[args];
+    if (is_rule(ta, R_TYPE_ARGS)) {
+        i64 in 0..NODES a = node_next[node_child[ta]];
+        i64 in 0..17 i = 0;
+        for (i64 j = 0; j < NODES; j++) {
+            if (a == 0 or failed or sort_of(a) == K_MORE) { break; }
+            if (sort_of(a) != K_COMMA) {
+                if (i < 16) { got[i] = node_given[a]; }
+                if (i < 16) { i = i + 1; }
+            }
+            a = node_next[a];
+        }
+        if (i != count) {
+            if (wrong(ta)) {
+                say_name(sym_name[g]);
+                say(" takes ");
+                say_value(count);
+                if (count == 1) { say(" type\n"); } else { say(" types\n"); }
+            }
+            ret 0;
+        }
+    } else {
+        i64 in 0..NODES a = first_argument(n);
+        for (i64 p = sym_first[sh]; p < PARTS; p++) {
+            if (p - sym_first[sh] >= sym_count[sh] or a == 0 or failed) { break; }
+            learn_sig(part_type[p], node_type[a], got, a);
+            a = next_argument(a);
+        }
+        if (failed) { ret 0; }
+        for (i64 i = 0; i < 16; i++) {
+            if (i >= count) { break; }
+            if (got[i] == 0) {
+                if (wrong(node_child[n])) {
+                    say("the arguments do not give ");
+                    i64 b = sym_binds[g] + i else { ret 0; };
+                    if (b in 0..BINDS) { say_name(bind_name[b]); }
+                    say(" a type: write the types, as in ");
+                    say_name(sym_name[g]);
+                    say("<T>(...)\n");
+                }
+                ret 0;
+            }
+        }
+    }
+    i64 in 0..SYMS found = find_copy(g, got, count);
+    if (found != 0) { ret found; }
+    // As for a generic of the program, the copy is made where the body this is in is checked from, which checks it again.
+    copy_wanted = g;
+    wanted_types = got;
+    wanted_count = count;
+    failed = true;
+    ret 0;
+}
+
+// The copy of the generic g of a signature table for the count types in got: a function with the copy's types and no
+// body, trusted at its signature as the module's other functions are.
+i64 in 0..SYMS make_table_copy(i64 in 0..SYMS g, read i64 in 0..TYPES[16] got, i64 in 0..17 count) {
+    i64 in 0..SYMS sh = sym_shape[g];
+    i64 in 0..BINDS from = binds;
+    i64 end = from + count else { ret 0; };
+    if (end >= BINDS) {
+        too_big("too many copies of generics");
+        ret 0;
+    }
+    for (i64 i = 0; i < 16; i++) {
+        if (i >= count) { break; }
+        i64 b = from + i else { ret 0; };
+        i64 nb = sym_binds[g] + i else { ret 0; };
+        if (b in 0..BINDS and nb in 0..BINDS) {
+            bind_name[b] = bind_name[nb];
+            bind_type[b] = got[i];
+        }
+    }
+    if (end in 0..BINDS) { binds = end; }
+    i64 in 0..TYPES gives = subst_sig(sym_type[sh], got);
+    i64 in 0..SYMS was_making = making;
+    making = g;
+    i64 in 0..SYMS s = declare_copy(0, S_FUNCTION, gives, 0);
+    making = was_making;
+    if (s == 0) { ret 0; }
+    sym_first[s] = parts;
+    sym_count[s] = 0;
+    for (i64 p = sym_first[sh]; p < PARTS; p++) {
+        if (p - sym_first[sh] >= sym_count[sh]) { break; }
+        add_part_sig(s, part_name[p], subst_sig(part_type[p], got), part_pass[p]);
+    }
+    sym_module[s] = sym_module[g];
+    sym_imported[s] = true;
+    sym_proved[s] = true;
+    sym_recursive[s] = sym_recursive[sh];
+    sym_unbound[s] = sym_unbound[sh];
+    sym_template[s] = g;
+    sym_binds[s] = from;
+    ret s;
+}
+
 // One record of a signature table. For an import, it becomes a symbol of the module; for an expect it is compared
 // against the unit's own symbol of the same name (conformance). `module` is the section's module name, `tag` its kind.
 void read_record(u8 tag, i64 in 0..NAMES module) {
@@ -583,8 +1034,17 @@ void read_record(u8 tag, i64 in 0..NAMES module) {
     i64 in 0..NAMES nm_fn = name_of("fn", 0, 2);
     i64 in 0..NAMES nm_host = name_of("host", 0, 4);
     i64 in 0..NAMES nm_enum = name_of("enum", 0, 4);
+    i64 in 0..NAMES nm_gfn = name_of("gfn", 0, 3);
+    if (tag == 'e' and head == nm_gfn) {
+        check_expected_generic(name);
+        ret;
+    }
     if (tag == 'e') {
         check_expected(head, name, nm_struct, nm_fn, nm_host, nm_enum);
+        ret;
+    }
+    if (head == nm_gfn) {
+        read_generic_sig(name, module);
         ret;
     }
     if (head == nm_struct) {

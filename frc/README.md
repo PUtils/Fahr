@@ -441,7 +441,9 @@ An `.ifahr` may import other modules and name their structs and enums: their tab
 
 **What an interface's signatures can hold:** the plain types (integers, floats, `bool`, `str`, arrays, structs and enums), and a `list<T>`, a `map<K, V>` or a function value `R fn(P)` whose types are plain, any of them as the `T` and `E` of an `option` or a `result`. A list of lists, or a list of options, is refused at its declaration in the interface.
 
-Not yet: a generic function or a generic type in an interface, a list, a map or a function value of anything but plain types, calling a qualified name as `geometry.area(s)` (import the name in braces to call it), importing a `@LABEL`, a module name of more than one segment at a use site, and naming library folders with `modules` in `fahr.config`.
+**A generic function in an interface** is declared as in a program, with no body: `ngc T pick<T>(T a, T b, bool c);`. Its table records its type parameters and its signature with each of them in its place. A program that imports it gets a copy for each list of types it calls it with, written or found from the arguments as for a generic of its own, and checks that copy at its signature; a build compiles the library's body for those types. The library's generic of that name must have as many type parameters, in the same places.
+
+Not yet: a generic type or a generic enum in an interface, a bound on a type parameter of a generic function in an interface, a list, a map or a function value of anything but plain types, calling a qualified name as `geometry.area(s)` (import the name in braces to call it), importing a `@LABEL`, a module name of more than one segment at a use site, and naming library folders with `modules` in `fahr.config`.
 
 | File | What it does |
 |---|---|
@@ -504,8 +506,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   have a method of a name. From there a method is a function. `trait` is a list of headers, and `impl Trait for T` has to give each one, with `T` for `self`.
   A trait is only that for now. Not yet: a method's value that is not in a variable given to `read self`, a trait with type parameters, and `T.f(x)`.
 - **Generics.** `struct Pair<A, B>` and `T max<T>(T a, T b)` are copied once for each list of types they are used with, and each copy is checked and
-  compiled as if it were written out. A call's types are written, as `max<i64>(a, b)`, or come from its arguments: a parameter of type `T`, `T[]` or
-  `G<T, U>` gives them. A bound, as `T : Shape + Named`, refuses a type with no `impl` of the trait at the use. As frc has no recursion, a body that calls
+  compiled as if it were written out. A call's types are written, as `max<i64>(a, b)`, or come from its arguments: a parameter of type `T`, `T[]`,
+  `G<T, U>` or `R fn(T)` gives them. A bound, as `T : Shape + Named`, refuses a type with no `impl` of the trait at the use. As frc has no recursion, a body that calls
   a copy not made yet is checked again once it is made. Not yet: generic enums and traits, a generic method, an array as a type's argument, and
   generics in HOL4's form.
 - **`list<T>`** is three words where its variable is: its first node, its last, and how many there are. A node is the next one, the one before, and the element. Nodes
