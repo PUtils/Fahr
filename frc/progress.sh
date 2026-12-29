@@ -17,6 +17,7 @@
 #   progress_step LABEL         the next step begins, or in a run this build started, the next part of the step
 #   progress_target PCT         how far the target, this machine's runner, is made
 #   progress_code FILE          the nanoFahr instructions the assembly FILE has, for the count of code generated
+#   progress_done               the CPU time that the processes this frc started and that have ended took; each step says it
 #   progress_stop STATUS        takes the display away and writes what was kept back; the launcher's EXIT trap runs it.
 #                               With STATUS 0 the display shows the build whole for a moment first (progress.awk says why)
 progress_pid= progress_err= progress_tick= progress_seen=
@@ -42,8 +43,14 @@ progress_start() {
     FRC_PROGRESS_FD=7
     export FRC_PROGRESS_FD
     # 25 ticks a second; where sleep takes whole seconds only, one. It stops with the display, or when this frc is gone, so
-    # that the display, at the end of its pipe, takes itself away then too.
-    (while kill -0 $$ && printf 't\n' >&7; do sleep 0.04 || sleep 1; done) 2> /dev/null &
+    # that the display, at the end of its pipe, takes itself away then too. Every twelfth tick, about twice a second, it says
+    # what the build takes from the machine (progress_res), which is one ps.
+    (me=$(exec sh -c 'echo $PPID') n=0
+     while kill -0 $$ && printf 't\n' >&7; do
+         [ $((n % 12)) -eq 0 ] && progress_res "$me"
+         n=$((n + 1))
+         sleep 0.04 || sleep 1
+     done) 2> /dev/null &
     progress_tick=$!
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -65,6 +72,24 @@ progress_code() {
         s ~ /^[A-Za-z_.][A-Za-z0-9_.]*:/ { sub(/^[A-Za-z_.][A-Za-z0-9_.]*:[ \t]*/, "", s); if (s == "") next }
         { n++ } END { print n + 0 }' "$1")" >&7
 }
+# What the build takes now, from this frc and every process it started that is still running, leaving out the display and
+# the loop that ticks it (TICKER): the CPU time each has used, in hundredths of a second, and their resident memory, in KiB,
+# and how many they are. ps gives the time as [[DD-]HH:]MM:SS[.CC].
+progress_res() {
+    ps -A -o pid=,ppid=,rss=,time= 2> /dev/null | LC_ALL=C awk -v root=$$ -v skip=" $1 $progress_pid " '
+        { kids[$2] = kids[$2] " " $1; rss[$1] = $3
+          n = split($4, f, /[-:]/); t = 0; u = 1
+          for (i = n; i >= 1; i--) { t += f[i] * u; u *= (i == n || i == n - 1) ? 60 : 24 }
+          if (n == 4) t = f[1] * 86400 + f[2] * 3600 + f[3] * 60 + f[4]
+          cs[$1] = int(t * 100 + 0.5) }
+        function walk(p,    k, n, i) {
+            if (index(skip, " " p " ")) return
+            printf "cpu %s %d\n", p, cs[p]; m += rss[p]; np++
+            n = split(kids[p], k, " ")
+            for (i = 1; i <= n; i++) walk(k[i])
+        }
+        END { walk(root); printf "res %d %d\n", m, np }' >&7
+}
 progress_plan() { [ -n "$progress_pid" ] && printf 'plan %s\n' "$1" >&7; return 0; }
 # The modules of a whole-program build, each a step once it is known, so the bar knows them as soon as it can.
 progress_mods() {
@@ -80,10 +105,18 @@ progress_file() {
 }
 progress_step() {
     [ -n "${FRC_PROGRESS_FD:-}" ] || return 0
-    if [ -n "$progress_pid" ]; then printf 'step %s\n' "$1" >&7; else printf 'part %s\n' "$1" >&7; fi
+    if [ -n "$progress_pid" ]; then progress_done; printf 'step %s\n' "$1" >&7; else printf 'part %s\n' "$1" >&7; fi
+}
+# The CPU time of every process this frc started that has ended, their own processes with them, as the builtin times says
+# it on its second line (user, then system, each as 1m2.345s); ps cannot see a process once it has ended.
+progress_done() {
+    times > "$dir0/progress.t"
+    { read -r progress_u progress_s; read -r progress_u progress_s; } < "$dir0/progress.t"
+    printf 'done %s %s\n' "$progress_u" "$progress_s" >&7
 }
 progress_stop() {
     [ -n "$progress_pid" ] || return 0
+    progress_done
     if [ "${1:-1}" = 0 ]; then printf 'end ok\n' >&7; else printf 'end\n' >&7; fi
     wait "$progress_pid" 2> /dev/null
     kill "$progress_tick" 2> /dev/null
