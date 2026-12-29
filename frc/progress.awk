@@ -8,7 +8,9 @@
 #   part LABEL        the next part of the step begins
 #   target PCT NAME   a target the build makes, and how far it is made, in percent
 #   code N UNIT       N instructions of UNIT (nanoFahr, native) are generated, in all so far
-#   end               the build is over: the display is taken away
+#   end [ok]          the build is over: the display is taken away. With ok, the build was made: the display shows it whole,
+#                     every bar full and the count of code generated up to its number, for seven ticks first. frc writes
+#                     its code all at once at the end, so the count is only known then; without these ticks it would not be seen.
 #
 # What the bars show is only ever the steps done, and the part of a step done; the ticks make the bars go there smoothly,
 # and turn the spinner, but never move them on by themselves. The whole build's bar never goes back, even when more
@@ -156,7 +158,15 @@ word == "t" {
     for (i = 1; i <= ntargets; i++) if (tshown[i] < tgoal[i]) { tshown[i] += (tgoal[i] - tshown[i]) * 0.25 + 0.5; if (tshown[i] > tgoal[i]) tshown[i] = tgoal[i] }
     for (i = 1; i <= nunits; i++) if (cshown[i] < cgoal[i]) { cshown[i] += (cgoal[i] - cshown[i]) * 0.45 + 1; if (cshown[i] > cgoal[i]) cshown[i] = cgoal[i] }
     # Nothing for the first fifth of a second, so a build that is over by then does not flash.
+    # The last ticks of a build that was made: each value goes the rest of its way in the ticks left.
+    if (closing) {
+        left = 8 - closing
+        shown += (1 - shown) / left; fshown += (1 - fshown) / left
+        for (i = 1; i <= ntargets; i++) tshown[i] += (tgoal[i] - tshown[i]) / left
+        for (i = 1; i <= nunits; i++) cshown[i] += (cgoal[i] - cshown[i]) / left
+    }
     if (ticks >= 5 && !quiet) draw()
+    if (closing && ++closing > 7) finish()
     next
 }
 word == "plan" { total += rest; next }
@@ -184,5 +194,12 @@ word == "code" {
     cgoal[cindex[rest]] = n
     next
 }
-word == "end" { finish() }
+word == "end" {
+    if (rest != "ok" || !drawn || quiet) finish()
+    close_step(); done = total; top = 1
+    for (k in steps) fdone[k] = steps[k]
+    label = "done"
+    closing = 1
+    next
+}
 END { finish() }
