@@ -34,6 +34,24 @@ function ty_read(    h, id, a, b, open, len, w, mode, ranged, from, to, key, nam
         id = ty_make("r " TKEY[a] " " TKEY[b]); TK[id] = "res"; TA[id] = a; TE[id] = b
         return id
     }
+    # A list, a map and a function value are read whole, so the record goes on in step, and cannot cross yet.
+    if (h == "L") {
+        a = ty_read()
+        id = ty_make("L " TKEY[a]); TK[id] = "bad"
+        return id
+    }
+    if (h == "M") {
+        a = ty_read(); b = ty_read()
+        id = ty_make("M " TKEY[a] " " TKEY[b]); TK[id] = "bad"
+        return id
+    }
+    if (h == "F") {
+        len = TOK[TI++]
+        key = "F " len " " TKEY[ty_read()]
+        for (w = 0; w < len + 0; w++) key = key " " TKEY[ty_read()]
+        id = ty_make(key); TK[id] = "bad"
+        return id
+    }
     if (h == "b") { id = ty_make("b"); TK[id] = "bool"; return id }
     if (h == "v") { id = ty_make("v"); TK[id] = "void"; return id }
     if (h == "S") { id = ty_make("S"); TK[id] = "str"; return id }

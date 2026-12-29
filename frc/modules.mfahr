@@ -33,7 +33,7 @@ void write_imports(i64 in 0..NODES root) {
 
 // A type in prefix form, without the option and result forms, which say_type_sig wraps round this. Arrays nest
 // through ty_elem, so the array prefixes come off in a loop, then the base.
-void say_arg_sig(i64 in 0..TYPES t0) {
+void say_base_sig(i64 in 0..TYPES t0) {
     i64 in 0..TYPES t = t0;
     for (i64 depth = 0; depth < TYPES; depth++) {
         if (ty_form[t] != F_ARRAY) { break; }
@@ -86,6 +86,40 @@ void say_arg_sig(i64 in 0..TYPES t0) {
     }
 }
 
+// A list, a map or a function value is written ahead of the types it is made of, each a plain type as say_base_sig writes
+// it: `L T` is list<T>, `M K V` map<K, V>, and `F n R P1 .. Pn` the function value R fn(P1, .., Pn). Their parts are not
+// themselves lists, maps, function values, option or result, as frc writes no function that calls itself.
+void say_arg_sig(i64 in 0..TYPES t0) {
+    u8 f = ty_form[t0];
+    if (f == F_LIST) {
+        say("L ");
+        say_base_sig(ty_elem[t0]);
+    } else if (f == F_MAP) {
+        say("M ");
+        i64 in 0..TYPES k = 0;
+        i64 kl = ty_len[t0];
+        if (kl in 0..TYPES) { k = kl; }
+        say_base_sig(k);
+        put(' ');
+        say_base_sig(ty_elem[t0]);
+    } else if (f == F_FN) {
+        say("F ");
+        say_value(ty_len[t0]);
+        put(' ');
+        say_base_sig(ty_elem[t0]);
+        for (i64 i = 0; i < FNPARTS; i++) {
+            if (i >= ty_len[t0]) { break; }
+            i64 pi = ty_pfirst[t0] + i;
+            if (pi in 0..FNPARTS) {
+                put(' ');
+                say_base_sig(fn_param[pi]);
+            }
+        }
+    } else {
+        say_base_sig(t0);
+    }
+}
+
 // A type in prefix form. option<T> is written `o T` and result<T, E> `r T E`, so the consumer re-makes the same
 // instance for its own types; any other type, and the T and E of these, go through say_arg_sig. A plain enum has its
 // own record and is named like a struct. (The arguments of option and result are not themselves option or result.)
@@ -130,7 +164,81 @@ void say_parts_sig(i64 in 0..SYMS s) {
 }
 
 // Every symbol registered from an .ifahr is public, so each becomes a record.
+// Whether a signature table can carry type t, as say_type_sig writes it: a plain type, or a list, a map or a function
+// value of plain types, each of which may be the T and E of an option or a result.
+bool sig_base_ok(i64 in 0..TYPES t0) {
+    i64 in 0..TYPES t = t0;
+    for (i64 depth = 0; depth < TYPES; depth++) {
+        if (ty_form[t] != F_ARRAY) { break; }
+        t = ty_elem[t];
+    }
+    u8 f = ty_form[t];
+    if (f == F_STRUCT) { ret sym_generic[ty_struct[t]] == 0; }
+    ret f == F_BOOL or f == F_VOID or f == F_TEXT or f == F_STR or f == F_INT or f == F_FLOAT;
+}
+
+bool sig_arg_ok(i64 in 0..TYPES t) {
+    u8 f = ty_form[t];
+    if (f == F_LIST) { ret sig_base_ok(ty_elem[t]); }
+    if (f == F_MAP) {
+        i64 kl = ty_len[t];
+        if (kl in 0..TYPES) { ret sig_base_ok(kl) and sig_base_ok(ty_elem[t]); }
+        ret false;
+    }
+    if (f == F_FN) {
+        if (not sig_base_ok(ty_elem[t])) { ret false; }
+        for (i64 i = 0; i < FNPARTS; i++) {
+            if (i >= ty_len[t]) { break; }
+            i64 pi = ty_pfirst[t] + i;
+            if (pi in 0..FNPARTS) {
+                if (not sig_base_ok(fn_param[pi])) { ret false; }
+            }
+        }
+        ret true;
+    }
+    ret sig_base_ok(t);
+}
+
+bool sig_type_ok(i64 in 0..TYPES t) {
+    if (ty_form[t] == F_STRUCT) {
+        i64 in 0..SYMS st = ty_struct[t];
+        i64 in 0..SYMS c1 = 0;
+        i64 in 0..SYMS c2 = 0;
+        i64 n1 = st + 1;
+        i64 n2 = st + 2;
+        if (n1 in 0..SYMS) { c1 = n1; }
+        if (n2 in 0..SYMS) { c2 = n2; }
+        if (sym_kind[st] == S_ENUM and sym_generic[st] == 1) { ret sig_arg_ok(part_type[sym_first[c1]]); }
+        if (sym_kind[st] == S_ENUM and sym_generic[st] == 2) {
+            ret sig_arg_ok(part_type[sym_first[c1]]) and sig_arg_ok(part_type[sym_first[c2]]);
+        }
+    }
+    ret sig_arg_ok(t);
+}
+
+// Refuses, at its declaration, a function or a host call of the table whose types it cannot carry.
+bool sigs_carry_all() {
+    bool all = true;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (sigs_qualify and sym_imported[s]) { continue; }
+        if (sym_kind[s] != S_FUNCTION and sym_kind[s] != S_HOST) { continue; }
+        bool ok = sig_type_ok(sym_type[s]);
+        for (i64 p = sym_first[s]; p < PARTS; p++) {
+            if (p - sym_first[s] >= sym_count[s]) { break; }
+            if (not sig_type_ok(part_type[p])) { ok = false; }
+        }
+        if (not ok) {
+            not_yet(sym_node[s], "a list, a map or a function value in an interface that holds one of these, a generic enum, or an option or a result");
+            all = false;
+        }
+    }
+    ret all;
+}
+
 void write_sigs() {
+    // An interface's table is what a program that imports it reads, so a type it cannot carry is refused there.
+    if (sigs_qualify and not sigs_carry_all()) { ret; }
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
         // an interface's table carries only its own names, not those of the modules it imports
@@ -316,7 +424,7 @@ void sig_line_end() {
 
 // A type in prefix form, without the option and result forms, which read_type_sig wraps round this. Arrays are
 // collected in a small stack, then wrapped round the base.
-i64 in 0..TYPES read_arg_sig() {
+i64 in 0..TYPES read_base_sig() {
     bool[16] arr_open = 0;
     i64 in LOW..HIGH[16] arr_len = 0;
     i64 in 0..17 depth = 0;
@@ -382,6 +490,42 @@ i64 in 0..TYPES read_arg_sig() {
         }
     }
     ret t;
+}
+
+// A type as say_arg_sig writes it: a list, a map or a function value of plain types, or a plain type.
+i64 in 0..TYPES read_arg_sig() {
+    u8 h = sig_look();
+    if (h == 'L') {
+        sig_token();
+        i64 in 0..TYPES e = read_base_sig();
+        if (e == 0) { ret 0; }
+        ret make_type(F_LIST, 0, M_NONE, false, 0, 0, e, 0, false, 0);
+    } else if (h == 'M') {
+        sig_token();
+        i64 in 0..TYPES k = read_base_sig();
+        i64 in 0..TYPES v = read_base_sig();
+        if (k == 0 or v == 0) { ret 0; }
+        ret make_type(F_MAP, 0, M_NONE, false, 0, 0, v, k, false, 0);
+    } else if (h == 'F') {
+        sig_token();
+        i64 count = sig_int();
+        i64 in 0..TYPES gives = read_base_sig();
+        i64 in 0..FNPARTS first = fn_params;
+        i64 in 0..FNPARTS n = 0;
+        for (i64 i = 0; i < FNPARTS; i++) {
+            if (i >= count) { break; }
+            i64 in 0..TYPES pt = read_base_sig();
+            if (fn_params >= FNPARTS - 1) {
+                too_big("too many function-type parameters");
+                ret 0;
+            }
+            fn_param[fn_params] = pt;
+            fn_params = fn_params + 1;
+            if (n < FNPARTS - 1) { n = n + 1; }
+        }
+        ret fn_type(gives, first, n);
+    }
+    ret read_base_sig();
 }
 
 // A type in prefix form. `o T` is option<T> and `r T E` is result<T, E>; built_enum re-makes the same instance this
