@@ -138,7 +138,8 @@ function name_of(i,    s, w, t, nm) {
     if (w == "@") { if (match(s, /@[A-Za-z0-9_]+/)) return substr(s, RSTART, RLENGTH); return s }
     if (w == "struct" || w == "enum") { t = s; sub(/^(struct|enum)[ \t]+/, "", t); sub(/[ \t{(].*/, "", t); return t }
     if (w == "import") { t = s; sub(/^import[ \t]+/, "", t); sub(/[ \t{;].*/, "", t); return t }
-    if (s ~ /\(/) { t = s; sub(/\(.*/, "", t); if (match(t, /[A-Za-z_][A-Za-z0-9_]*[ \t]*$/)) return trim(substr(t, RSTART, RLENGTH)) }
+    # A generic function has its type parameters, as pick<T>, between its name and the (.
+    if (s ~ /\(/) { t = s; sub(/\(.*/, "", t); sub(/[ \t]*<[^<>]*>[ \t]*$/, "", t); if (match(t, /[A-Za-z_][A-Za-z0-9_]*[ \t]*$/)) return trim(substr(t, RSTART, RLENGTH)) }
     t = s; sub(/[ \t]*[=;].*/, "", t); if (match(t, /[A-Za-z_][A-Za-z0-9_]*[ \t]*$/)) return trim(substr(t, RSTART, RLENGTH))
     return ""
 }

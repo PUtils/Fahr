@@ -1,0 +1,27 @@
+// The outcome library's tests.
+import outcome { isOk, isErr, okOr, okValue, errValue, mapOk, mapErr };
+
+ngc modulo u8 twice(modulo u8 x) { ret x * 2; }
+ngc modulo u8 code(bool e) { if (e) { ret 1; } ret 2; }
+
+ngc panic i64 test_asks() {
+    result<modulo u8, bool> a = ok(4);
+    result<modulo u8, bool> b = err(true);
+    if (not isOk(a) or isOk(b) or isErr(a) or not isErr(b)) { ret 1; }
+    if (okOr(a, 9) != 4 or okOr(b, 9) != 9) { ret 2; }
+    match (okValue(a)) { some v => { if (v.value != 4) { ret 3; } } none => { ret 4; } }
+    match (okValue(b)) { some => { ret 5; } none => { } }
+    match (errValue(b)) { some v => { if (not v.value) { ret 6; } } none => { ret 7; } }
+    match (errValue(a)) { some => { ret 8; } none => { } }
+    ret 0;
+}
+
+ngc panic i64 test_changes() {
+    result<modulo u8, bool> a = ok(4);
+    result<modulo u8, bool> b = err(true);
+    if (okOr(mapOk(a, twice), 0) != 8) { ret 1; }
+    if (isOk(mapOk(b, twice))) { ret 2; }
+    match (mapErr(b, code)) { ok => { ret 3; } err e => { if (e.value != 1) { ret 4; } } }
+    if (okOr(mapErr(a, code), 0) != 4) { ret 5; }
+    ret 0;
+}

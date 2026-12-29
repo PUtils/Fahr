@@ -507,8 +507,9 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   A trait is only that for now. Not yet: a method's value that is not in a variable given to `read self`, a trait with type parameters, and `T.f(x)`.
 - **Generics.** `struct Pair<A, B>` and `T max<T>(T a, T b)` are copied once for each list of types they are used with, and each copy is checked and
   compiled as if it were written out. A call's types are written, as `max<i64>(a, b)`, or come from its arguments: a parameter of type `T`, `T[]`,
-  `G<T, U>` or `R fn(T)` gives them. A bound, as `T : Shape + Named`, refuses a type with no `impl` of the trait at the use. As frc has no recursion, a body that calls
-  a copy not made yet is checked again once it is made. Not yet: generic enums and traits, a generic method, an array as a type's argument, and
+  `G<T, U>`, `R fn(T)`, `option<T>` or `result<T, E>` gives them. A bound, as `T : Shape + Named`, refuses a type with no `impl` of the trait at the use. As frc has no recursion, a body that calls
+  a copy not made yet is checked again once it is made. In a copy, `x is Undefined` for a type that has no `Undefined` is `false`, where in other code it
+  is refused. Not yet: generic enums and traits, a generic method, an array as a type's argument, and
   generics in HOL4's form.
 - **`list<T>`** is three words where its variable is: its first node, its last, and how many there are. A node is the next one, the one before, and the element. Nodes
   are taken from 16 MB after the globals, which a program has only if it uses a list, and one that is let go is kept for the next node of its size. A program that

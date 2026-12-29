@@ -1,0 +1,16 @@
+//! Questions to ask an `option`, and ways to change what it holds without taking it apart. A `match`, a
+//! call's fallback and `?` are the language's own ways to reach the value; these are for the cases they
+//! make long, such as handing the answer on to a function that wants a `bool` or a `result`.
+//!
+//! Capabilities: none.
+
+/// Whether `o` holds a value.
+ngc bool isSome<T>(option<T> o);
+/// Whether `o` holds nothing.
+ngc bool isNone<T>(option<T> o);
+/// The value `o` holds, or `fallback` when it holds nothing.
+ngc T someOr<T>(option<T> o, T fallback);
+/// `ok` with the value `o` holds, or `err` with `e` when it holds nothing.
+ngc result<T, E> someOrErr<T, E>(option<T> o, E e);
+/// `some` with what `f` makes of the value `o` holds, or `none` when it holds nothing.
+ngc option<U> mapSome<T, U>(option<T> o, U fn(T) f);

@@ -1,0 +1,84 @@
+// bits: word-level bit counting, built on x#n. Each answer is a loop over the 64 places of the word.
+
+ngc i64 in 0..65 popCount(modulo u64 x) {
+    i64 in 0..65 n = 0;
+    for (panic i64 i = 0; i < 64; i++) {
+        if (i in 0..64) {
+            if (x#i and n < 64) { n = n + 1; }
+        }
+    }
+    ret n;
+}
+
+ngc i64 in 0..65 leadingZeros(modulo u64 x) {
+    i64 in 0..65 n = 0;
+    for (panic i64 i = 63; i >= 0; i--) {
+        if (i in 0..64) {
+            if (x#i) { ret n; }
+            if (n < 64) { n = n + 1; }
+        }
+    }
+    ret 64;
+}
+
+ngc i64 in 0..65 trailingZeros(modulo u64 x) {
+    for (panic i64 i = 0; i < 64; i++) {
+        if (i in 0..64) {
+            if (x#i) { ret i; }
+        }
+    }
+    ret 64;
+}
+
+ngc i64 in 0..65 bitLength(modulo u64 x) {
+    i64 in 0..65 z = leadingZeros(x);
+    ret 64 - z;
+}
+
+ngc bool isPowerOfTwo(modulo u64 x) {
+    ret popCount(x) == 1;
+}
+
+ngc option<modulo u64> nextPowerOfTwo(modulo u64 x) {
+    if (x <= 1) { ret some(1); }
+    modulo u64 p = 1;
+    for (panic i64 i = 0; i < 64; i++) {
+        if (p >= x) { ret some(p); }
+        if (p#63) { ret none; }
+        p = p << 1;
+    }
+    ret none;
+}
+
+ngc modulo u64 lowBits(i64 in 0..65 n) {
+    modulo u64 w = 0;
+    for (panic i64 i = 0; i < 64; i++) {
+        if (i >= n) { break; }
+        if (i in 0..64) { w#i = true; }
+    }
+    ret w;
+}
+
+ngc modulo u64 reverseBits(modulo u64 x) {
+    modulo u64 w = 0;
+    for (panic i64 i = 0; i < 64; i++) {
+        if (i in 0..64) {
+            panic i64 j = 63 - i;
+            if (j in 0..64) {
+                bool b = x#i;
+                w#j = b;
+            }
+        }
+    }
+    ret w;
+}
+
+ngc modulo u64 swapBytes(modulo u64 x) {
+    modulo u64 w = 0;
+    modulo u64 v = x;
+    for (panic i64 i = 0; i < 8; i++) {
+        w = (w << 8) || (v && 255);
+        v = v >> 8;
+    }
+    ret w;
+}

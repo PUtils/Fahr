@@ -14,6 +14,8 @@ value is Undefined
 
 It is one of the three ways to handle a possibly-`Undefined` value, beside [`else`](default.md) on a declaration and [`skip`](skip.md); a value that is used without one of them where it must be defined is a compile error.
 
+Only a type that can hold `Undefined`, a `panic` signed integer with no range, or a pointer, can be tested. On any other type, such as a `modulo` integer, a range, a float or a `str`, the test could never hold, so it is a compile error. The one exception is a copy of a [generic](../design.md#generics) function: its body is written for every type it is used with, so `x is Undefined` there, for a type parameter made a type with no `Undefined`, is `false`, and the code under it is never run. The same test written out in a function that is not generic is still an error.
+
 ## Example
 
 ```fahr

@@ -1,0 +1,30 @@
+// The bits library's tests.
+import bits { popCount, leadingZeros, trailingZeros, bitLength, isPowerOfTwo, nextPowerOfTwo, lowBits, reverseBits, swapBytes };
+
+ngc panic i64 test_counts() {
+    modulo u64 top = 9223372036854775808;
+    if (popCount(0) != 0 or popCount(255) != 8 or popCount(lowBits(64)) != 64) { ret 1; }
+    if (leadingZeros(0) != 64 or leadingZeros(1) != 63 or leadingZeros(lowBits(64)) != 0) { ret 2; }
+    if (trailingZeros(0) != 64 or trailingZeros(8) != 3 or trailingZeros(top) != 63) { ret 3; }
+    if (bitLength(0) != 0 or bitLength(1) != 1 or bitLength(256) != 9) { ret 4; }
+    ret 0;
+}
+
+ngc panic i64 test_powers_of_two() {
+    modulo u64 top = 9223372036854775808;
+    if (not isPowerOfTwo(64) or isPowerOfTwo(0) or isPowerOfTwo(6)) { ret 1; }
+    match (nextPowerOfTwo(0)) { some p => { if (p.value != 1) { ret 2; } } none => { ret 3; } }
+    match (nextPowerOfTwo(65)) { some p => { if (p.value != 128) { ret 4; } } none => { ret 5; } }
+    match (nextPowerOfTwo(top)) { some p => { if (p.value != top) { ret 6; } } none => { ret 7; } }
+    match (nextPowerOfTwo(top + 1)) { some p => { ret 8; } none => { } }
+    ret 0;
+}
+
+ngc panic i64 test_reorders() {
+    modulo u64 top = 9223372036854775808;
+    modulo u64 byte7 = 72057594037927936;
+    if (lowBits(0) != 0 or lowBits(4) != 15) { ret 1; }
+    if (reverseBits(1) != top or reverseBits(reverseBits(12345)) != 12345) { ret 2; }
+    if (swapBytes(1) != byte7 or swapBytes(swapBytes(258)) != 258) { ret 3; }
+    ret 0;
+}

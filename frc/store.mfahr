@@ -345,6 +345,7 @@ global {
 
     // The same about the parts of an expression
     bool[NODES] part_known;
+    bool[NODES] never_undefined;        // x is Undefined in a copy of a generic, for a type of x that has no Undefined: false
     i64 in LOW..HIGH[NODES] part_from;
     i64 in LOW..HIGH[NODES] part_to;
     i64 in 0..SYMS[NODES] part_below;

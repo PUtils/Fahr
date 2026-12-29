@@ -1,0 +1,21 @@
+// optional: small functions over option<T>, each one match.
+
+ngc bool isSome<T>(option<T> o) {
+    match (o) { some => { ret true; } none => { ret false; } }
+}
+
+ngc bool isNone<T>(option<T> o) {
+    match (o) { some => { ret false; } none => { ret true; } }
+}
+
+ngc T someOr<T>(option<T> o, T fallback) {
+    match (o) { some v => { ret v.value; } none => { ret fallback; } }
+}
+
+ngc result<T, E> someOrErr<T, E>(option<T> o, E e) {
+    match (o) { some v => { ret ok(v.value); } none => { ret err(e); } }
+}
+
+ngc option<U> mapSome<T, U>(option<T> o, U fn(T) f) {
+    match (o) { some v => { ret some(f(v.value)); } none => { ret none; } }
+}
