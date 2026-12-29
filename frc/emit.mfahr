@@ -411,15 +411,13 @@ void lay_out(i64 in 0..SYMS s) {
     i64 in 0..MEM at = 0;
     i64 in 0..MEM most = 1;
     i64 in 0..PARTS from = sym_first[s];
-    for (i64 p = 0; p < PARTS; p++) {
-        if (p >= from) {
-            if (p - from >= sym_count[s]) { break; }
-            i64 in 0..MEM a = align_of(part_type[p]);
-            if (a > most) { most = a; }
-            at = round_up(at, a);
-            part_at[p] = at;
-            at = plus(at, bytes_of(part_type[p]));
-        }
+    for (i64 p = from; p < PARTS; p++) {
+        if (p - from >= sym_count[s]) { break; }
+        i64 in 0..MEM a = align_of(part_type[p]);
+        if (a > most) { most = a; }
+        at = round_up(at, a);
+        part_at[p] = at;
+        at = plus(at, bytes_of(part_type[p]));
     }
     sym_size[s] = round_up(at, most);
     sym_align[s] = most;

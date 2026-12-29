@@ -459,29 +459,29 @@ void check_words(i64 in 0..TOKENS a, i64 in 0..TOKENS b) {
     i64 in 0..TOKENS memory = 0;
     i64 in 0..TOKENS unbound_at = 0;
     bool recursive = false;
-    for (i64 t = 1; t < TOKENS; t++) {
+    i64 in 0..TOKENS first = a;
+    if (first < 1) { first = 1; }
+    for (i64 t = first; t < TOKENS; t++) {
         if (t >= b) { break; }
-        if (t >= a) {
-            i64 in 0..KINDS w = tok_word[t];
-            if (w == K_RPAREN and depth > 0) { depth = depth - 1; }
-            if (depth == 0 and w != K_RPAREN) {
-                for (i64 u = 1; u < TOKENS; u++) {
-                    if (u >= t) { break; }
-                    if (u >= a and tok_word[u] == w and w != 0) {
-                        if (error_at(tok_use[t])) { say("this word is already in front of the function\n"); }
-                    }
+        i64 in 0..KINDS w = tok_word[t];
+        if (w == K_RPAREN and depth > 0) { depth = depth - 1; }
+        if (depth == 0 and w != K_RPAREN) {
+            for (i64 u = first; u < TOKENS; u++) {
+                if (u >= t) { break; }
+                if (tok_word[u] == w and w != 0) {
+                    if (error_at(tok_use[t])) { say("this word is already in front of the function\n"); }
                 }
-                if (w == K_GC or w == K_NGC) {
-                    if (memory != 0) {
-                        if (error_at(tok_use[t])) { say("a function is gc or ngc, and not both\n"); }
-                    }
-                    memory = t;
-                }
-                if (w == K_RECURSIVE) { recursive = true; }
-                if (w == K_UNBOUND) { unbound_at = t; }
             }
-            if (w == K_LPAREN and depth < TOKENS - 1) { depth = depth + 1; }
+            if (w == K_GC or w == K_NGC) {
+                if (memory != 0) {
+                    if (error_at(tok_use[t])) { say("a function is gc or ngc, and not both\n"); }
+                }
+                memory = t;
+            }
+            if (w == K_RECURSIVE) { recursive = true; }
+            if (w == K_UNBOUND) { unbound_at = t; }
         }
+        if (w == K_LPAREN and depth < TOKENS - 1) { depth = depth + 1; }
     }
     if (memory == 0) {
         if (error_at(tok_use[a])) { say("this function does not say where its memory is: write gc or ngc in front of it\n"); }

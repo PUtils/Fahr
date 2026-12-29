@@ -743,6 +743,10 @@ fail, and its flags.
 with the next or by a character put in, 300 times, and frc has to end, with 0 or 1, and write only errors, warnings and notes at places in the file. A seed
 makes a failure happen again: `python3 tests/fuzz_frc.py 300 SEED`.
 
+**How long a build takes.** [`frc_speed.py`](../tests/frc_speed.py) times `frc build`, best of three, on the examples, `tests/pointers.fahr` and
+two made-up programs of about 1,000 and 10,000 lines, and runs the made-up ones, which have to print what they should. It is there to see the
+time per line as programs grow.
+
 **microFahr's checker, on microFahr's tests.** [`against_mfc.py`](../tests/against_mfc.py) turns microFahr's 340 or so checker tests and reference examples into Fahr, and frc has to take
 what microFahr takes and refuse what it refuses, but for a list of differences that are meant.
 

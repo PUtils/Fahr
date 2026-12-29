@@ -886,7 +886,10 @@ bool in_order(i64 in 0..TOKENS a, i64 in 0..TOKENS b) {
 bool follows(i64 in 0..TOKENS a, i64 in 0..TOKENS b, i64 in 0..1025 from) {
     i64 in 0..1025 last = from;
     i64 in 0..TOKENS depth = 0;
-    for (i64 t = 1; t < TOKENS; t++) {
+    // The tokens before a are not looked at, so they are not gone through.
+    i64 in 0..TOKENS first = a;
+    if (first < 1) { first = 1; }
+    for (i64 t = first; t < TOKENS; t++) {
         if (t >= b) { ret true; }
         if (t >= a) {
             i64 in 0..KINDS w = tok_word[t];

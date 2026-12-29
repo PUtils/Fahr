@@ -896,8 +896,9 @@ void type_place(i64 in 0..NODES n) {
             if (ty_form[t] == F_STRUCT) {
                 i64 in 0..SYMS s = ty_struct[t];
                 i64 in 0..PARTS from = sym_first[s];
-                for (i64 p = 0; p < PARTS; p++) {
-                    if (p >= from and p - from < sym_count[s] and part_name[p] == name) { found = part_type[p]; }
+                for (i64 p = from; p < PARTS; p++) {
+                    if (p - from >= sym_count[s]) { break; }
+                    if (part_name[p] == name) { found = part_type[p]; }
                 }
                 // over(p.f, mode) on the base variable gives its field f that mode here.
                 if (found != 0 and at_var) {

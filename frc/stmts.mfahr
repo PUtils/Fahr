@@ -949,8 +949,9 @@ void check_over_field(i64 in 0..NODES x, i64 in 0..7 mode) {
     i64 in 0..SYMS st = ty_struct[bt];
     i64 in 0..PARTS from = sym_first[st];
     i64 in 0..TYPES ft = 0;
-    for (i64 p = 0; p < PARTS; p++) {
-        if (p >= from and p - from < sym_count[st] and part_name[p] == name) { ft = part_type[p]; }
+    for (i64 p = from; p < PARTS; p++) {
+        if (p - from >= sym_count[st]) { break; }
+        if (part_name[p] == name) { ft = part_type[p]; }
     }
     if (ft == 0) {
         if (wrong(node_next[node_child[suf]])) { say_type(bt); say(" has no "); say_name(name); put('\n'); }
@@ -2020,15 +2021,14 @@ void check_body(i64 in 0..SYMS s) {
     // A parameter's name is the last part of it.
     i64 in 0..NODES k = params_start(h);
     if (is_rule(k, R_PARAMS)) { k = node_child[k]; }
-    for (i64 p = 0; p < PARTS; p++) {
-        if (p >= from and p - from < count) {
-            i64 in 0..NODES name = k;
-            if (node_rule[k] != 0) { name = last_kid(k); }
-            i64 in 0..SYMS v = declare(name, S_LOCAL, part_type[p], k);
-            if (v == 0) { ret; }
-            sym_pass[v] = part_pass[p];
-            k = node_next[node_next[k]];
-        }
+    for (i64 p = from; p < PARTS; p++) {
+        if (p - from >= count) { break; }
+        i64 in 0..NODES name = k;
+        if (node_rule[k] != 0) { name = last_kid(k); }
+        i64 in 0..SYMS v = declare(name, S_LOCAL, part_type[p], k);
+        if (v == 0) { ret; }
+        sym_pass[v] = part_pass[p];
+        k = node_next[node_next[k]];
     }
     i64 in 0..NODES c = node_child[h];
     for (i64 i = 0; i < NODES; i++) {
@@ -2712,6 +2712,7 @@ i64 in 0..SYMS declare_copy(i64 in 0..NODES k, u8 what, i64 in 0..TYPES t, i64 i
     syms = syms + 1;
     i64 in 0..SYMS s = syms;
     sym_kind[s] = what;
+    if (what == S_GLOBAL) { note_global(s); }
     sym_name[s] = copy_name(making, number);
     sym_type[s] = t;
     sym_node[s] = n;

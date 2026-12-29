@@ -428,6 +428,8 @@ void visit_method(i64 in 0..NODES k, edit i64 in 0..FRAMES waiting) {
 // What was proved below the count of str s is not known once s changes.
 void forget_below(i64 in 0..SYMS s) {
     for (i64 j = 1; j < SYMS; j++) {
+        // Past the symbols declared, every fact_below is 0.
+        if (j > syms and s != 0) { break; }
         if (fact_below[j] == s) { set_fact(j, fact_known[j], fact_from[j], fact_to[j], 0, fact_has[j]); }
     }
 }
@@ -746,6 +748,8 @@ void size_node(i64 in 0..NODES n) {
         through_value(node_sym[n], node_type[n]);
         ret;
     }
+    // Any other token that is not a str is not sized.
+    if (node_rule[n] == 0 and not is_text(node_type[n])) { ret; }
     bool place = is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE);
     if (is_call(n) and fallback_of(n) != 0) {
         // A str in an err that a fallback makes is kept as one in a struct is.
@@ -824,6 +828,8 @@ void size_node(i64 in 0..NODES n) {
 
 // What the statement or call n puts in a str variable, or gives back from function f.
 void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
+    // A token is none of what follows, unless it is a case.
+    if (node_rule[n] == 0 and node_case[n] == 0) { ret; }
     i64 in 0..NODES first = node_child[n];
     if (is_rule(n, R_DECLARATION)) {
         i64 in 0..NODES name = node_next[first];

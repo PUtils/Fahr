@@ -50,8 +50,18 @@ void forget(i64 in 0..SYMS s) {
     if (is_text(t)) { forget_below(s); }
 }
 
+// The symbols declared globals are kept in order as they are, so that what is known of them can be forgotten without going through every symbol.
+void note_global(i64 in 0..SYMS s) {
+    if (global_syms_n < SYMS - 1) {
+        global_syms[global_syms_n] = s;
+        global_syms_n = global_syms_n + 1;
+    }
+}
+
 void forget_globals() {
-    for (i64 s = 1; s < SYMS; s++) {
+    for (i64 i = 0; i < SYMS; i++) {
+        if (i >= global_syms_n) { ret; }
+        i64 in 0..SYMS s = global_syms[i];
         if (s >= globals_end) { ret; }
         if (sym_kind[s] == S_GLOBAL) { forget(s); }
     }

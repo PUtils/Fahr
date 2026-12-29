@@ -50,6 +50,11 @@ void raw_put(u8 c) {
 }
 
 void say(read u8[] text) {
+    // Muted, put only writes out what was held back, which writes nothing.
+    if (mute) {
+        if (text.len > 0) { held = false; }
+        ret;
+    }
     for (i64 i = 0; i < text.len; i++) { put(text[i]); }
 }
 
