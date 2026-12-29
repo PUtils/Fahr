@@ -1023,6 +1023,21 @@ def main():
     proj_out = r.stdout.decode(errors="replace")
     if r.returncode != 0 or errors_in(proj_out):
         bad.append(f"the examples/fileio project: should check clean, and gives {r.returncode} and {proj_out!r}")
+    # Text in quotes that starts an array is its bytes: a host is given those, not the str's length in the word before them.
+    tmp = tempfile.mkdtemp(prefix="frctext")
+    src = os.path.join(tmp, "a.fahr")
+    with open(src, "w") as f:
+        f.write("host panic i64 out(panic i64 arg, read modulo u8[] b, edit modulo u8[] o) = 1;\n"
+                "ngc panic i64 main() {\n    modulo u8[5] q = \"x.txt\";\n    modulo u8[1] none = 0;\n"
+                "    panic i64 n = out(0, q, none) else { ret 9; };\n    if (n == 5) { ret 0; }\n    ret 8;\n}\n")
+    exe = os.path.join(tmp, "a")
+    r = subprocess.run([os.path.join(ROOT, "frc", "frc"), "build", src, "-o", exe], capture_output=True, timeout=300)
+    if r.returncode != 0:
+        bad.append(f"text into an array: should build, and gives {r.returncode} and {r.stderr.decode(errors='replace')!r}")
+    else:
+        r = subprocess.run([exe], capture_output=True, timeout=60)
+        if r.returncode != 0 or r.stdout != b"x.txt":
+            bad.append(f"text into an array: should write x.txt, and ends with {r.returncode} and writes {r.stdout!r}")
     check_packages(bad)
     check_registry(bad)
     check_builds(bad)

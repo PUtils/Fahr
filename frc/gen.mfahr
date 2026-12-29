@@ -1049,11 +1049,12 @@ void do_text(i64 in 0..NODES n, i64 in 0..DEEP temp, bool with_length) {
     mute = true;
     i64 in 0..MEM count = say_text(n);
     if (not failed) { mute = loud; }
-    // The function is gone through more than once, and a text is kept once.
+    // The function is gone through more than once, and a text is kept once. The same text kept as a str has its length
+    // in the word in front of it, so it is not this one, which is the bytes alone.
     i64 in 0..CONSTS which = texts;
     for (i64 i = 0; i < CONSTS; i++) {
         if (i >= texts) { break; }
-        if (text_node[i] == n) {
+        if (text_node[i] == n and not text_word[i]) {
             which = i;
             break;
         }
@@ -1064,6 +1065,7 @@ void do_text(i64 in 0..NODES n, i64 in 0..DEEP temp, bool with_length) {
             ret;
         }
         text_node[texts] = n;
+        text_word[texts] = false;
         text_at[texts] = text_end;
         texts = texts + 1;
         text_end = plus(text_end, count);
@@ -1794,6 +1796,9 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         if (is_wide(node_over[n])) { do_next(V_LOW, 0, 0, 0, above(temp), 0); }
         do_next(V_VALUE, bit_value(kid(n, 3)), 0, node_over[n], above(temp), 0);
         do_next(V_VALUE, first, 0, node_type[first], temp, 0);
+    } else if (k == K_STRING and ty_form[way] == F_ARRAY) {
+        // Text in quotes going into an array is its bytes, with no length in front.
+        do_text(n, temp, false);
     } else if (k == K_STRING) {
         do_str_text(n, temp);
     } else if (is_keep(n)) {
