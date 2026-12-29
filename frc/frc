@@ -283,14 +283,15 @@ if [ "$name" != fahr.config ] && [ "${file##*.}" = fahr ] && { [ "$command" = ch
             [ -n "$ifile" ] || { echo "frc: cannot find the module $1 that $name uses" >&2; exit 1; }
             mfile=${ifile%.ifahr}.fahr
             [ -f "$mfile" ] || { echo "frc: the module $1 has no source beside $ifile, so $name cannot be built with it" >&2; exit 1; }
-            progress_mods "$1"
-            progress_file "$(basename "$mfile")" 1
-            progress_step "checking"
-            add_labels "$1" "$ifile"
-            "$real" check "$mfile" > "$dir0/whole" 2>&1 || { cat "$dir0/whole" >&2; echo "frc: the module $1 does not check, so $name cannot be built with it" >&2; exit 1; }
+            mod=$1
             # Only the arguments are a call's own, so the module and its file wait at their end while those it imports go first.
+            # The modules it imports are known before it is checked, so the progress display counts them the sooner.
             set -- $({ printf 'imports\n%s\n' "$(basename "$mfile")"; cat "$mfile"; } | "$exe" 2> /dev/null) -- "$1" "$mfile"
-            progress_mods "$@"
+            progress_mods "$mod" "$@"
+            progress_file "${mfile#"$root"/}" 1
+            progress_step "checking"
+            add_labels "$mod" "$ifile"
+            "$real" check "$mfile" > "$dir0/whole" 2>&1 || { cat "$dir0/whole" >&2; echo "frc: the module $mod does not check, so $name cannot be built with it" >&2; exit 1; }
             while [ "$1" != -- ]; do add_module "$1"; shift; done
             shift
             { printf '\n%s code %s\n' "$(printf '\036')" "$1"; cat "$2"; } >> "$dir0/codes"
