@@ -1137,10 +1137,12 @@ def expected(rules, keywords, src, start):
 
 
 def check_pack(bad):
-    """The launcher's `frc pack NAME VERSION` (frc/pack.sh): it bundles the project's `publish` files, stores the blob
-    content-addressed by its sha256, adds the version to index/<ab>/NAME, and signs the index when given a key. A version
-    is immutable unless --force. The bundle it writes resolves back through the registry source, and a re-signed index
-    stays verifiable (ssh-keygen -Y will not overwrite a .sig, so pack clears it first)."""
+    """The launcher's `frc pack` (frc/pack.sh): the library's name and version come from fahr.config's `package` block,
+    not the command line. It bundles the project's `publish` files, stores the blob content-addressed by its sha256, adds
+    the version to index/<ab>/NAME, and signs the index when given a key. A version is immutable unless --force. When the
+    project is a git work tree whose HEAD carries tags, the version must be one of them, or --force. The bundle it writes
+    resolves back through the registry source, and a re-signed index stays verifiable (ssh-keygen -Y will not overwrite a
+    .sig, so pack clears it first)."""
     frc = os.path.join(ROOT, "frc", "frc")
     geom_if = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n"
     geom_fa = "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s) { ret s.w; }\n"
@@ -1154,11 +1156,15 @@ def check_pack(bad):
     def read(path):
         return open(path).read() if os.path.exists(path) else None
 
-    def pack(cwd, args, reg, env_extra=None):
+    def cfg(version, publish, name="geometry"):
+        return f'package {{ name "{name}"; version "{version}"; }}\n{publish}\n'
+
+    def pack(cwd, flags, reg, env_extra=None):
         env = dict(os.environ, FRC_COLOR="never")
         if env_extra:
             env.update(env_extra)
-        r = subprocess.run([frc, "pack", *args, "--registry", reg], cwd=cwd, capture_output=True, env=env, timeout=300)
+        r = subprocess.run([frc, "pack", *flags, "--registry", reg], cwd=cwd,
+                           stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=300)
         return r.returncode, r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
 
     def check(path, reg):
@@ -1183,11 +1189,16 @@ def check_pack(bad):
         lib = os.path.join(tmp, "geomlib")
         write(os.path.join(lib, "geometry.ifahr"), geom_if)
         write(os.path.join(lib, "geometry.fahr"), geom_fa)
-        write(os.path.join(lib, "fahr.config"), "publish sources;\n")
+        write(os.path.join(lib, "fahr.config"), cfg("1.0.0", "publish sources;"))
         reg = empty_registry("registry")
 
+        # Identity comes from the config; a name or version on the command line is refused.
+        rc, out = pack(lib, ["geometry"], reg)
+        if rc == 0 or "no name or version" not in out:
+            bad.append(f"pack: a positional argument should be refused, and gives {rc} and {out!r}")
+
         # pack writes a content-addressed blob and one index line, the digest the blob's sha256.
-        rc, out = pack(lib, ["geometry", "1.0.0"], reg)
+        rc, out = pack(lib, [], reg)
         digest = None
         if rc != 0:
             bad.append(f"pack: packing geometry 1.0.0 should succeed, and gives {rc} and {out!r}")
@@ -1213,14 +1224,14 @@ def check_pack(bad):
             bad.append("pack: the lock should pin the packed digest")
 
         # Immutability: an identical re-pack is a no-op; a changed version needs --force, which replaces in place.
-        rc, out = pack(lib, ["geometry", "1.0.0"], reg)
+        rc, out = pack(lib, [], reg)
         if rc != 0 or "nothing to do" not in out or len(idx_lines(reg)) != 1:
             bad.append(f"pack: an identical re-pack should be a no-op, and gives {rc} and {out!r}")
         write(os.path.join(lib, "geometry.fahr"), geom_fa + "ngc panic i64 peri(read Shape s) { ret s.w + s.h; }\n")
-        rc, out = pack(lib, ["geometry", "1.0.0"], reg)
+        rc, out = pack(lib, [], reg)
         if rc == 0 or "--force" not in out:
             bad.append(f"pack: a changed version should need --force, and gives {rc} and {out!r}")
-        rc, out = pack(lib, ["geometry", "1.0.0", "--force"], reg)
+        rc, out = pack(lib, ["--force"], reg)
         if rc != 0 or len(idx_lines(reg)) != 1:
             bad.append(f"pack: --force should replace the version in place, and gives {rc} and lines {idx_lines(reg)!r}")
 
@@ -1228,27 +1239,63 @@ def check_pack(bad):
         lib2 = os.path.join(tmp, "geomlib2")
         write(os.path.join(lib2, "geometry.ifahr"), geom_if)
         write(os.path.join(lib2, "geometry.fahr"), geom_fa)
-        write(os.path.join(lib2, "fahr.config"), 'publish file { "geometry.ifahr"; "geometry.fahr"; }\n')
+        write(os.path.join(lib2, "fahr.config"), cfg("2.0.0", 'publish file { "geometry.ifahr"; "geometry.fahr"; }'))
         reg2 = empty_registry("registryB")
-        rc, out = pack(lib2, ["geometry", "2.0.0"], reg2)
+        rc, out = pack(lib2, [], reg2)
         if rc != 0 or len(idx_lines(reg2)) != 1:
             bad.append(f"pack: a publish file list should pack, and gives {rc} and {out!r}")
 
-        # No publish statement is refused; a list without the interface is refused.
+        # No package block is refused; a config without publish is refused; a list without the interface is refused.
+        nopkg = os.path.join(tmp, "nopkg")
+        write(os.path.join(nopkg, "geometry.ifahr"), geom_if)
+        write(os.path.join(nopkg, "fahr.config"), "publish sources;\n")
+        rc, out = pack(nopkg, [], empty_registry("registryP"))
+        if rc == 0 or "no package block" not in out:
+            bad.append(f"pack: no package block should be refused, and gives {rc} and {out!r}")
         nostmt = os.path.join(tmp, "nostmt")
         write(os.path.join(nostmt, "geometry.ifahr"), geom_if)
         write(os.path.join(nostmt, "geometry.fahr"), geom_fa)
-        write(os.path.join(nostmt, "fahr.config"), "pedantic all;\n")
-        rc, out = pack(nostmt, ["geometry", "1.0.0"], empty_registry("registryC"))
+        write(os.path.join(nostmt, "fahr.config"), cfg("1.0.0", "pedantic all;"))
+        rc, out = pack(nostmt, [], empty_registry("registryC"))
         if rc == 0 or "no publish statement" not in out:
             bad.append(f"pack: no publish statement should be refused, and gives {rc} and {out!r}")
         noif = os.path.join(tmp, "noif")
         write(os.path.join(noif, "geometry.ifahr"), geom_if)
         write(os.path.join(noif, "geometry.fahr"), geom_fa)
-        write(os.path.join(noif, "fahr.config"), 'publish file { "geometry.fahr"; }\n')
-        rc, out = pack(noif, ["geometry", "1.0.0"], empty_registry("registryD"))
+        write(os.path.join(noif, "fahr.config"), cfg("1.0.0", 'publish file { "geometry.fahr"; }'))
+        rc, out = pack(noif, [], empty_registry("registryD"))
         if rc == 0 or "geometry.ifahr" not in out:
             bad.append(f"pack: a list without the interface should be refused, and gives {rc} and {out!r}")
+
+        # In a git work tree, the config version must match a tag on HEAD; --force packs past a mismatch.
+        if shutil.which("git") is not None:
+            glib = os.path.join(tmp, "gitlib")
+            write(os.path.join(glib, "geometry.ifahr"), geom_if)
+            write(os.path.join(glib, "geometry.fahr"), geom_fa)
+            write(os.path.join(glib, "fahr.config"), cfg("1.0.0", "publish sources;"))
+            genv = dict(os.environ, GIT_AUTHOR_NAME="x", GIT_AUTHOR_EMAIL="x@y.z",
+                        GIT_COMMITTER_NAME="x", GIT_COMMITTER_EMAIL="x@y.z")
+
+            def git(*a):
+                subprocess.run(["git", "-C", glib, *a], env=genv, stdin=subprocess.DEVNULL,
+                               capture_output=True, timeout=60)
+
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-qm", "init")
+            git("tag", "v2.0.0")                      # HEAD is tagged 2.0.0, the config says 1.0.0
+            greg = empty_registry("registryG")
+            rc, out = pack(glib, [], greg)
+            if rc == 0 or "not a git tag" not in out:
+                bad.append(f"pack: a version off the HEAD tag should be refused, and gives {rc} and {out!r}")
+            rc, out = pack(glib, ["--force"], greg)
+            if rc != 0:
+                bad.append(f"pack: --force should pack past a tag mismatch, and gives {rc} and {out!r}")
+            git("tag", "v1.0.0")                      # HEAD now also carries the matching tag
+            greg2 = empty_registry("registryG2")
+            rc, out = pack(glib, [], greg2)
+            if rc != 0 or len(idx_lines(greg2)) != 1:
+                bad.append(f"pack: a version matching a HEAD tag should pack, and gives {rc} and {out!r}")
 
         # Signing: a packed, signed index verifies on resolve; a second signed pack re-signs (ssh-keygen -Y will not
         # overwrite a .sig, so a stale one would brick the registry); an unsigned change to a signed index is refused.
@@ -1263,9 +1310,10 @@ def check_pack(bad):
             slib = os.path.join(tmp, "slib")
             write(os.path.join(slib, "geometry.ifahr"), geom_if)
             write(os.path.join(slib, "geometry.fahr"), geom_fa)
-            write(os.path.join(slib, "fahr.config"), "publish sources;\n")
-            rc1, o1 = pack(slib, ["geometry", "1.0.0", "--key", key], sreg)
-            rc2, o2 = pack(slib, ["geometry", "1.1.0", "--key", key], sreg)
+            write(os.path.join(slib, "fahr.config"), cfg("1.0.0", "publish sources;"))
+            rc1, o1 = pack(slib, ["--key", key], sreg)
+            write(os.path.join(slib, "fahr.config"), cfg("1.1.0", "publish sources;"))
+            rc2, o2 = pack(slib, ["--key", key], sreg)
             if rc1 != 0 or rc2 != 0:
                 bad.append(f"pack: signed packs should succeed, and give {rc1}/{o1!r} and {rc2}/{o2!r}")
             sproj = os.path.join(tmp, "sproj")
@@ -1274,7 +1322,8 @@ def check_pack(bad):
             rc, out = check(sproj, sreg)
             if rc != 0 or clean(out) or "may be tampered" in out or "signature not checked" in out:
                 bad.append(f"pack: a signed, re-signed index should verify on resolve, and gives {rc} and {out!r}")
-            rc, out = pack(slib, ["geometry", "1.2.0"], sreg)
+            write(os.path.join(slib, "fahr.config"), cfg("1.2.0", "publish sources;"))
+            rc, out = pack(slib, [], sreg)
             if rc == 0 or "signed" not in out:
                 bad.append(f"pack: an unsigned change to a signed index should be refused, and gives {rc} and {out!r}")
     finally:

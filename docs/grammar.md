@@ -847,6 +847,7 @@ option = "cbit" ( scope | "exclude" files )
        | "compatible" "lib" ( "all" ";" | "{" { NAME ";" } "}" )
        | "libs" "{" { library } "}"
        | "publish" ( "sources" ";" | "file" list )
+       | "package" "{" { ( "name" | "version" ) STRING ";" } "}"
        | "access" "{" { access } "}" ;
 word-order = "(" ordered-word { ordered-word } ")" ;
 ordered-word = "recursive" | "unbound" | "gc" | "hot" | "nondet" | "async" | "throws" ;
@@ -885,6 +886,10 @@ libs {
     geometry version "1.4.2" git "https://example.com/geometry";
     nightly latest build;
     mine folder "../mine";
+}
+package {
+    name "geometry";
+    version "1.4.2";
 }
 publish file { "src/draw.fahr"; }
 fileerror obstruct;

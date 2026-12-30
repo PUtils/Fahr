@@ -33,7 +33,7 @@ The options are each on their own reference page:
 | [`cbit`](cbit-config.md) | Swap `&&`, `\|\|` with `&`, `\|`, as in C |
 | [`report`](report-config.md) | How `frc` writes errors and warnings |
 | [`libs`](libs-config.md), [`version`](version-config.md) | The project's dependencies and how their versions are pinned |
-| [`publish`](publish-config.md) | What a library's bundle holds, for `frc pack` |
+| [`package`](package-config.md), [`publish`](publish-config.md) | A library's name and version, and what its bundle holds, for `frc pack` |
 | [`access`](access.md), [`fileerror`](fileerror.md) | The filesystem and network reach, and how a refusal is disclosed |
 | `underentry`, `entry` | Where the program starts and what an `Undefined` result does: [the entry point](../design.md#the-entry-point) |
 

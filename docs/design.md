@@ -1497,7 +1497,7 @@ compatible lib {            // for the libraries listed
 - **What happens to fetched libraries:** `fetch delete;`, the default, `fetch cache;`, or `fetch vendor "lib";`.
 - **The lock file is `fahr.lock`,** in the config's own style.
 - **The commands are part of `frc`:** `frc add http`, `frc remove http` and `frc update`.
-- **A library is published with `frc pack NAME VERSION`,** which bundles the files a [`publish`](reference/publish-config.md) statement names, stores the bundle in a registry by its sha256, adds it to the index, and signs the index with a key when given one. A version is immutable. The registry is a local folder (`$FRC_REGISTRY`) today; `pack` writes it and never pushes.
+- **A library is published with `frc pack`,** which takes its name and version from a [`package`](reference/package-config.md) block in `fahr.config`, bundles the files a [`publish`](reference/publish-config.md) statement names, stores the bundle in a registry by its sha256, adds it to the index, and signs the index with a key when given one. When the project is a git work tree, the version must match a tag on the current commit, keeping a release in step with its git tag. A version is immutable. The registry is a local folder (`$FRC_REGISTRY`) today; `pack` writes it and never pushes.
 
 **Open:** where a registry is, once there is one.
 
