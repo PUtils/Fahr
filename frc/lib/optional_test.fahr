@@ -2,6 +2,7 @@
 import optional { isSome, isNone, someOr, someOrErr, mapSome };
 
 ngc modulo u8 twice(modulo u8 x) { ret x * 2; }
+ngc str spell(modulo u8 x) { if (x == 4) { ret "four"; } ret "other"; }
 
 ngc panic i64 test_asks() {
     option<modulo u8> a = some(4);
@@ -20,5 +21,14 @@ ngc panic i64 test_changes() {
     match (someOrErr(b, missing)) { ok => { ret 3; } err e => { if (e.value != "missing") { ret 4; } } }
     if (someOr(mapSome(a, twice), 0) != 8) { ret 5; }
     if (isSome(mapSome(b, twice))) { ret 6; }
+    ret 0;
+}
+
+ngc panic i64 test_changes_to_str() {
+    option<modulo u8> a = some(4);
+    option<modulo u8> b = none;
+    str nothing = "nothing";
+    if (someOr(mapSome(a, spell), nothing) != "four") { ret 1; }
+    if (someOr(mapSome(b, spell), nothing) != "nothing") { ret 2; }
     ret 0;
 }

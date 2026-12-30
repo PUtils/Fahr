@@ -1102,7 +1102,10 @@ void do_args(i64 in 0..NODES a, i64 in 0..NODES call, i64 in 0..DEEP temp, i64 i
         i64 in 0..TYPES at = t_i64;
         if (pi in 0..FNPARTS) { at = fn_param[pi]; }
         do_next(V_ARGS, next_argument(a), call, 0, above(temp), plus(which, 1));
-        if (is_wide(at)) {
+        if (is_text(at)) {
+            // A str is never written where it is lent, so its address is given, as to a direct call.
+            do_next(V_VALUE, a, 0, t_str, temp, 0);
+        } else if (is_wide(at)) {
             if (node_type[a] != t_number and not is_call(no_parens(a))) { do_next(V_COPY, 0, 0, at, temp, 0); }
             value_as(a, at, temp);
         } else if (is_big(at)) {
@@ -1346,12 +1349,21 @@ void write_fnval_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     i64 in 0..SYMS s = node_sym[call];
     i64 in 0..TYPES ft = sym_type[s];
     i64 in 0..TYPES t = ty_elem[ft];
-    if (is_big(t)) {
-        not_yet(call, "a function value that gives back a struct, an array, a str or a wide number");
+    if (is_big(t) and not is_text(t)) {
+        not_yet(call, "a function value that gives back a struct, an array or a wide number");
         ret;
     }
     i64 in 0..DEEP at = temp;
     i64 in 0..MEM word = 1;
+    i64 in 0..MEM area = 0;
+    if (is_text(t)) {
+        // The function puts it here, whose address is its first word, as for a direct call; it holds as much as any function of
+        // this type gives back.
+        area = str_area(fnty_retcap[ft]);
+        frame_address(3, area);
+        mem("store64", 3, SP, -8);
+        word = 2;
+    }
     for (i64 i = 0; i < FNPARTS; i++) {
         if (i >= ty_len[ft]) { break; }
         mem("store64", taken(at, SB), SP, 0 - word * 8);
@@ -1373,7 +1385,7 @@ void write_fnval_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
     mem("load64", SA, SP, slot);
     call_routine(N_INDIRECT);
     i64 in 0..16 r = into(temp, SA);
-    if (t != t_void) {
+    if (t != t_void and not is_text(t)) {
         move(r, 0);
         hold(temp, r);
     }
@@ -1382,6 +1394,10 @@ void write_fnval_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {
         if (i < temp and temp_in[i] == 0) { mem("load64", i + 6, SP, 8 + i * 8); }
     }
     forget_kept();
+    if (is_text(t)) {
+        frame_address(r, area);
+        hold(temp, r);
+    }
 }
 
 void write_call(i64 in 0..NODES call, i64 in 0..DEEP temp) {

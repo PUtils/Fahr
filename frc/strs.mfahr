@@ -713,8 +713,39 @@ i64 in 0..STR_MOST1 cap_at(i64 in 0..SYMS s, i64 in 0..NODES n) {
     ret c;
 }
 
+// A str given through a value of function type t, or given back through one, holds as much as any of them does: one size for
+// each type, so that each function a value can hold has the same room.
+void raise_fnty(edit i64 in 0..STR_MOST1[TYPES] caps, i64 in 0..TYPES t, i64 in 0..STR_MOST1 c) {
+    if (c > caps[t]) {
+        caps[t] = c;
+        fnty_grew = true;
+    }
+}
+
+// A function used as a value is called with what values of its type are given, and what it gives back is what they give back.
+void through_value(i64 in 0..SYMS g, i64 in 0..TYPES t) {
+    if (is_text(sym_type[g])) { raise_fnty(fnty_retcap, t, sym_cap[g]); }
+    i64 in 0..SYMS p = sym_locals[g];
+    i64 in 0..STR_MOST1 given = fnty_argcap[t];
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= sym_count[g]) { break; }
+        if (is_text(sym_type[p])) {
+            raise_cap(p, given);
+            if (given > sym_incap[p]) {
+                sym_incap[p] = given;
+                sym_grew[p] = true;
+            }
+        }
+        if (p < SYMS - 1) { p = p + 1; }
+    }
+}
+
 // How many bytes the str part n can be, from its own parts.
 void size_node(i64 in 0..NODES n) {
+    if (sort_of(n) == K_NAME and node_sym[n] != 0 and sym_kind[node_sym[n]] == S_FUNCTION and ty_form[node_type[n]] == F_FN) {
+        through_value(node_sym[n], node_type[n]);
+        ret;
+    }
     bool place = is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE);
     if (is_call(n) and fallback_of(n) != 0) {
         // A str in an err that a fallback makes is kept as one in a struct is.
@@ -738,6 +769,9 @@ void size_node(i64 in 0..NODES n) {
         // What is in the ok or the some, or the fallback
         c = cap_most(inner_cap, node_cap[fallback_value(fallback_of(n))]);
         if (is_text(sym_type[node_sym[n]])) { c = cap_most(sym_cap[node_sym[n]], c); }
+    } else if (is_call(n) and ty_form[sym_type[node_sym[n]]] == F_FN) {
+        // What a function value gives back
+        c = fnty_retcap[sym_type[node_sym[n]]];
     } else if (is_call(n)) {
         c = sym_cap[node_sym[n]];
     } else if (is_rule(n, R_CHOICE)) {
@@ -829,6 +863,14 @@ void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
             if (k == 0 or k >= node_end[n]) { break; }
             if (starts_value(k) and is_text(node_type[k])) { raise_inner(node_cap[k]); }
         }
+    } else if (is_call(n) and (sym_kind[node_sym[n]] == S_LOCAL or sym_kind[node_sym[n]] == S_GLOBAL) and ty_form[sym_type[node_sym[n]]] == F_FN) {
+        // A str given to a function value goes to whichever function it holds.
+        i64 in 0..NODES a = first_argument(n);
+        for (i64 i = 0; i < PARTS; i++) {
+            if (a == 0) { break; }
+            if (is_text(node_type[a])) { raise_fnty(fnty_argcap, sym_type[node_sym[n]], node_cap[a]); }
+            a = next_argument(a);
+        }
     } else if (is_call(n) and sym_kind[node_sym[n]] == S_BUILTIN) {
         // What goes into a list or a map is kept as a str in a struct is.
         i64 in 0..NODES a = first_argument(n);
@@ -909,6 +951,7 @@ void size_strings() {
         if (round > count + 1) { break; }
         grew = false;
         inner_grew = false;
+        fnty_grew = false;
         for (i64 s = 1; s < SYMS; s++) {
             if (s > syms) { break; }
             sym_grew[s] = false;
@@ -932,6 +975,7 @@ void size_strings() {
             if (sym_grew[s]) { grew = true; }
         }
         if (inner_grew) { grew = true; }
+        if (fnty_grew) { grew = true; }
     }
     // Where a str that still grows is given a value made from itself
     for (i64 n = 1; n < NODES; n++) {
@@ -954,6 +998,14 @@ void size_strings() {
                 }
             }
         }
+    }
+    if (fnty_grew and not failed) {
+        if (wrong(0)) {
+            say("a str given to a function value, or given back by one, could grow without end, or past ");
+            say_value(STR_MOST);
+            say(" bytes. Give what makes it longer a bound, like if (n in 0..100), or keep it from going round through the value\n");
+        }
+        ret;
     }
     if ((inner_grew or inner_cap >= STR_MOST) and not failed) {
         if (wrong(0)) {

@@ -3,6 +3,8 @@ import outcome { isOk, isErr, okOr, okValue, errValue, mapOk, mapErr };
 
 ngc modulo u8 twice(modulo u8 x) { ret x * 2; }
 ngc modulo u8 code(bool e) { if (e) { ret 1; } ret 2; }
+ngc str spell(modulo u8 x) { if (x == 4) { ret "four"; } ret "other"; }
+ngc str reason(bool e) { if (e) { ret "refused"; } ret "failed"; }
 
 ngc panic i64 test_asks() {
     result<modulo u8, bool> a = ok(4);
@@ -23,5 +25,16 @@ ngc panic i64 test_changes() {
     if (isOk(mapOk(b, twice))) { ret 2; }
     match (mapErr(b, code)) { ok => { ret 3; } err e => { if (e.value != 1) { ret 4; } } }
     if (okOr(mapErr(a, code), 0) != 4) { ret 5; }
+    ret 0;
+}
+
+ngc panic i64 test_changes_to_str() {
+    result<modulo u8, bool> a = ok(4);
+    result<modulo u8, bool> b = err(true);
+    str none = "none";
+    match (mapOk(a, spell)) { ok v => { if (v.value != "four") { ret 1; } } err => { ret 2; } }
+    if (okOr(mapOk(b, spell), none) != "none") { ret 3; }
+    match (mapErr(b, reason)) { ok => { ret 4; } err e => { if (e.value != "refused") { ret 5; } } }
+    match (mapErr(a, reason)) { ok v => { if (v.value != 4) { ret 6; } } err => { ret 7; } }
     ret 0;
 }
