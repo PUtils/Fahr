@@ -362,6 +362,21 @@ def check_builds(bad):
               "ngc panic i64 main() {\n    modulo u8 a = 3;\n    if (a is Undefined) { ret 1; }\n    ret 0;\n}\n")
         build_run("is Undefined where nothing is generic, for a type with no Undefined", os.path.join(gen, "neverplain.fahr"), 0,
                   "is never Undefined")
+        # A str through a function value, given and given back, and one that would grow without end going round through one.
+        write(os.path.join(gen, "fnstr.fahr"),
+              "ngc str name(panic i64 x) {\n    if (x is Undefined) { ret \"none\"; }\n    if (x > 2) { ret \"many\"; }\n    ret \"few\";\n}\n"
+              "ngc str twice(str s) { ret s + s; }\n"
+              "ngc str apply(str fn(panic i64) f, panic i64 n) { ret f(n); }\n"
+              "ngc panic i64 main() {\n    str fn(panic i64) g = name;\n    str a = apply(g, 5);\n    str b = g(1);\n"
+              "    str fn(str) t = twice;\n    str c = t(a + b);\n    if (c != \"manyfewmanyfew\") { ret 1; }\n"
+              "    ret a.len + b.len * 10 + c.len * 100;\n}\n")
+        build_run("a str given to and given back by a function value", os.path.join(gen, "fnstr.fahr"), (4 + 30 + 1400) % 256)
+        write(os.path.join(gen, "fnstrgrow.fahr"),
+              "ngc str twice(str s) { ret s + s; }\n"
+              "ngc panic i64 main() {\n    str fn(str) t = twice;\n    str c = \"a\";\n"
+              "    for (panic i64 i = 0; i < 3; i++) { c = t(c); }\n    ret c.len;\n}\n")
+        build_run("a str that grows going round through a function value", os.path.join(gen, "fnstrgrow.fahr"), 0,
+                  "could grow without end")
         gaps = os.path.join(tmp, "gaps")
         write(os.path.join(gaps, "fahr.config"), "underentry print 70;\n")
         write(os.path.join(gaps, "geo", "shapes.ifahr"),

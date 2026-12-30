@@ -15,6 +15,8 @@ A function's name stands as a value. Its type is written `RET fn(PARAMS)`, the r
 
 Only a named function is a value this way. A lambda written in place, and a closure that captures a surrounding variable, are not compiled yet.
 
+A function value can take and give back a `str`. A `str` given through a value of a function type, or given back through one, is held to one bound for that type: the longest any function it can hold is given or gives back. A `str` that goes round through a value without a bound, as `c = t(c)` in a loop, is refused, as one joined to itself is. A function value that gives back a struct, an array or a wide number is not compiled yet.
+
 ## Example
 
 A function passed to another function and called there.
@@ -62,6 +64,31 @@ Result:
 
 ```text
 exit 21
+```
+
+A function value that takes a `str` and gives one back.
+
+```fahr
+ngc str twice(str s) { ret s + s; }
+
+ngc str name(panic i64 n) {
+    if (n is Undefined or n > 2) { ret "many"; }
+    ret "few";
+}
+
+ngc panic i64 main() {
+    str fn(panic i64) say = name;
+    str fn(str) t = twice;
+    str c = t(say(1));
+    if (c != "fewfew") { ret 1; }
+    ret c.len;
+}
+```
+
+Result:
+
+```text
+exit 6
 ```
 
 ## In HOL4
