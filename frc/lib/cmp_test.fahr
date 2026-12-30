@@ -13,6 +13,32 @@ ngc panic i64 test_compare() {
     ret 0;
 }
 
+// An Undefined made the way a program meets one: a panic i64 that goes past its largest number.
+ngc panic i64 overflowed() {
+    panic i64 most = 9223372036854775807;
+    ret most + 1;
+}
+
+ngc panic i64 test_undefined_comes_first() {
+    panic i64 x = 1;
+    panic i64 u = overflowed();
+    if (not (u is Undefined)) { ret 1; }
+    match (compare(u, x)) { less => { } equal => { ret 2; } greater => { ret 3; } }
+    match (compare(x, u)) { less => { ret 4; } equal => { ret 5; } greater => { } }
+    match (compare(u, u)) { less => { ret 6; } equal => { } greater => { ret 7; } }
+    if (not (min(u, x) is Undefined) or not (min(x, u) is Undefined)) { ret 8; }
+    if (not (max(u, x) is Undefined) or not (max(x, u) is Undefined)) { ret 9; }
+    if (not (limit(u, x, x) is Undefined)) { ret 10; }
+    panic i64 five = 5;
+    panic i64 ten = 10;
+    panic i64 l1 = limit(five, u, ten);
+    panic i64 l2 = limit(five, x, u);
+    if (l1 is Undefined or l2 is Undefined or l1 != 5 or l2 != 5) { ret 11; }
+    if (between(u, x, ten) or between(five, u, ten) or between(five, x, u)) { ret 12; }
+    if (not between(five, x, ten)) { ret 13; }
+    ret 0;
+}
+
 ngc panic i64 test_min_max_limit() {
     modulo u8 a = 200;
     modulo u8 b = 100;
