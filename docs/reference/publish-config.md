@@ -26,13 +26,14 @@ pack` asks for one, so nothing is published by accident.
 ## `frc pack`
 
 ```
-frc pack NAME VERSION [--registry DIR] [--key PATH] [--force]
+frc pack [--registry DIR] [--key PATH] [--force]
 ```
 
 `frc pack` bundles the `publish` files, takes the bundle's SHA-256, writes it into the registry as
 `blobs/<ab>/<digest>.tar`, and adds the line `VERSION sha256:<digest> <blob>` to `index/<ab>/NAME`. The registry is the
-folder `--registry` names, or `$FRC_REGISTRY`; a library is given `NAME` and `VERSION` on the command line, so the config
-need not name the project itself.
+folder `--registry` names, or `$FRC_REGISTRY`. The library's `NAME` and `VERSION` come from the
+[`package`](package-config.md) block in `fahr.config`, not the command line, so a library's identity lives with its source;
+when the project is a git work tree, `VERSION` must match a tag on the current commit, or `--force`.
 
 A version is **immutable**: packing the same bytes again does nothing, and a different bundle for a version already
 published is refused unless `--force` replaces it in place. With a signing key — `--key PATH`, else `$FRC_SIGN_KEY` — `frc
@@ -90,4 +91,4 @@ concern, outside the theory's value or kind.
 
 ## See also
 
-[`libs`](libs-config.md), [`version`](version-config.md), [`fahr.config`](fahr-config.md), [packages](../design.md#packages)
+[`package`](package-config.md), [`libs`](libs-config.md), [`version`](version-config.md), [`fahr.config`](fahr-config.md), [packages](../design.md#packages)

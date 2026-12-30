@@ -322,6 +322,40 @@ bool good_version(i64 in 0..NODES text) {
     ret groups == 3;
 }
 
+// A string literal whose content begins with ^, the range marker good_version also accepts.
+bool is_range(i64 in 0..NODES text) {
+    i64 in 0..SRC1 at = tok_at[node_tok[text]];
+    if (at < SRC) { at = at + 1; }
+    ret at < SRC and src[at] == '^';
+}
+
+// A string literal with no content between its quotes.
+bool is_empty_str(i64 in 0..NODES text) {
+    ret tok_end[node_tok[text]] - tok_at[node_tok[text]] <= 2;
+}
+
+// The package block: name and version each stated at most once, a non-empty name, and an exact version (no range).
+void check_package(i64 in 0..NODES o) {
+    i64 in 0..NODES nm = 0;
+    i64 in 0..NODES ver = 0;
+    i64 in 0..NODES k = node_child[o];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or failed) { break; }
+        if (word_is(k, "name")) {
+            if (nm != 0) { complain(k, "the name is already stated above"); }
+            nm = node_next[k];
+            if (nm != 0 and sort_of(nm) == K_STRING and is_empty_str(nm)) { complain(nm, "a package name cannot be empty"); }
+        } else if (word_is(k, "version")) {
+            if (ver != 0) { complain(k, "the version is already stated above"); }
+            ver = node_next[k];
+            if (ver != 0 and sort_of(ver) == K_STRING and (is_range(ver) or not good_version(ver))) {
+                complain(ver, "a package version is an exact number like 1.4.2");
+            }
+        }
+        k = node_next[k];
+    }
+}
+
 // Whether a library with the same name as target appears before it, anywhere in the libs blocks.
 bool lib_before(i64 in 0..NODES root, i64 in 0..NODES target) {
     i64 in 0..NAMES want = tok_name[node_tok[node_child[target]]];
@@ -404,6 +438,8 @@ void check_packages(i64 in 0..NODES root) {
                 if (is_lib_name(k) and not declared_lib(root, k)) { complain(k, "no library with this name is listed in libs"); }
                 k = node_next[k];
             }
+        } else if (word_is(first, "package")) {
+            check_package(o);
         }
         o = node_next[o];
     }
@@ -415,7 +451,7 @@ bool has_package(i64 in 0..NODES root) {
     for (i64 i = 0; i < NODES; i++) {
         if (o == 0) { break; }
         i64 in 0..NODES first = node_child[o];
-        if (word_is(first, "fetch") or word_is(first, "compatible") or word_is(first, "publish")) { ret true; }
+        if (word_is(first, "fetch") or word_is(first, "compatible") or word_is(first, "publish") or word_is(first, "package")) { ret true; }
         if (word_is(first, "libs")) {
             i64 in 0..NODES lib = node_child[o];
             for (i64 j = 0; j < NODES; j++) {
@@ -538,6 +574,26 @@ void write_publish(i64 in 0..NODES o) {
     put('\n');
 }
 
+// package<TAB>NAME<TAB>VERSION, each - if the block omits it. The launcher's pack reads this for a bundle's identity;
+// frc only states what the config says, and never touches git.
+void write_package(i64 in 0..NODES o) {
+    i64 in 0..NODES nm = 0;
+    i64 in 0..NODES ver = 0;
+    i64 in 0..NODES k = node_child[o];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (word_is(k, "name")) { nm = node_next[k]; }
+        else if (word_is(k, "version")) { ver = node_next[k]; }
+        k = node_next[k];
+    }
+    say("package");
+    put(9);
+    if (nm != 0 and sort_of(nm) == K_STRING) { say_quoted(nm); } else { put('-'); }
+    put(9);
+    if (ver != 0 and sort_of(ver) == K_STRING) { say_quoted(ver); } else { put('-'); }
+    put('\n');
+}
+
 void write_packages(i64 in 0..NODES root) {
     i64 in 0..NODES o = root;
     if (is_rule(root, R_CONFIG)) { o = node_child[root]; }
@@ -557,6 +613,8 @@ void write_packages(i64 in 0..NODES root) {
             write_compatible(o);
         } else if (word_is(first, "publish")) {
             write_publish(o);
+        } else if (word_is(first, "package")) {
+            write_package(o);
         }
         o = node_next[o];
     }

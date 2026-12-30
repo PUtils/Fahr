@@ -1,13 +1,15 @@
 #!/bin/sh
-# frc pack NAME VERSION: bundle this library and add it to a local registry. The frc launcher runs this as
-# pack.sh LAUNCHER HERE NAME VERSION [--registry DIR] [--key PATH] [--force] [--json].
+# frc pack: bundle this library and add it to a local registry. The frc launcher runs this as
+# pack.sh LAUNCHER HERE [--registry DIR] [--key PATH] [--force] [--json].
 #
-#   frc pack NAME VERSION [--registry DIR] [--key PATH] [--force] [--json]
+#   frc pack [--registry DIR] [--key PATH] [--force] [--json]
 #
-# NAME and VERSION are the library's name and version (X.Y.Z). What the bundle holds is the project's `publish` statement
-# in fahr.config: `publish sources;` ships every .fahr and .ifahr under the project (minus build/, fahr.lock and .git), and
-# `publish file { "..."; ... }` ships exactly the files listed. The bundle must carry NAME.ifahr, the library's interface, at
-# its root, since that is what a consumer resolves.
+# The library's name and version come from fahr.config's `package { name "..."; version "..."; }` block, not the command
+# line. When the project is a git work tree and HEAD carries any tag, the version must match one of those tags (bare or
+# v-prefixed), so a published version always matches the release you tagged; --force packs anyway. What the bundle holds is
+# the project's `publish` statement: `publish sources;` ships every .fahr and .ifahr under the project (minus build/,
+# fahr.lock and .git), and `publish file { "..."; ... }` ships exactly the files listed. The bundle must carry NAME.ifahr,
+# the library's interface, at its root, since that is what a consumer resolves.
 #
 # pack writes into the registry DIR gives, or $FRC_REGISTRY: it tars the files, takes the tar's sha256, stores it at
 # blobs/<ab>/<digest>.tar, and adds the line "VERSION sha256:<digest> <blob>" to index/<ab>/NAME. A version is immutable:
@@ -27,7 +29,7 @@ shift 2
 exe=$here/../build/frc
 [ -x "$exe" ] || die "not built yet: run python3 tests/check_frc.py" 2
 
-name= version= reg=${FRC_REGISTRY:-} key=${FRC_SIGN_KEY:-} force= json=
+reg=${FRC_REGISTRY:-} key=${FRC_SIGN_KEY:-} force= json=
 while [ $# -gt 0 ]; do
     case $1 in
         --registry) [ $# -ge 2 ] || die "--registry needs a folder" 2; reg=$2; shift ;;
@@ -35,19 +37,10 @@ while [ $# -gt 0 ]; do
         --force) force=1 ;;
         --json) json=1 ;;
         -*) die "no such option: $1" 2 ;;
-        *)
-            if [ -z "$name" ]; then name=$1
-            elif [ -z "$version" ]; then version=$1
-            else die "too many arguments; usage: frc pack NAME VERSION [--registry DIR] [--key PATH] [--force] [--json]" 2
-            fi ;;
+        *) die "frc pack takes no name or version on the command line; set them in fahr.config's package { name \"...\"; version \"...\"; } block. usage: frc pack [--registry DIR] [--key PATH] [--force] [--json]" 2 ;;
     esac
     shift
 done
-
-[ -n "$name" ] || die "usage: frc pack NAME VERSION [--registry DIR] [--key PATH] [--force] [--json]" 2
-[ -n "$version" ] || die "a version is needed, like 1.4.2" 2
-case $name in *[!A-Za-z0-9_-]*|'') die "a library name is letters, digits, _ or -" 2 ;; esac
-case $version in *[!0-9.]*|.*|*.|'') die "a version is digits and dots, like 1.4.2" 2 ;; esac
 
 [ -n "$reg" ] || die "no registry: pass --registry DIR or set FRC_REGISTRY" 2
 case $reg in file://*) reg=${reg#file://} ;; esac
@@ -56,12 +49,41 @@ case $reg in file://*) reg=${reg#file://} ;; esac
 # The project is the nearest fahr.config from here up.
 d=$(pwd -P)
 while [ ! -f "$d/fahr.config" ] && [ "$d" != / ]; do d=$(dirname "$d"); done
-[ -f "$d/fahr.config" ] || die "no fahr.config here or above; pack reads a project's publish statement" 2
+[ -f "$d/fahr.config" ] || die "no fahr.config here or above; pack reads a project's package and publish statements" 2
 root=$d config=$d/fahr.config
 tab=$(printf '\t')
 
-# The publish statement, as frc states it: publish<TAB>sources, or publish<TAB>file<TAB>PATH<TAB>...
+# What frc states about the config: package<TAB>NAME<TAB>VERSION, and publish<TAB>sources or publish<TAB>file<TAB>PATH<TAB>...
 table=$({ printf 'options x.fahr\nfahr.config\n'; cat "$config"; } | "$exe" 2> /dev/null) || die "cannot read $config" 2
+
+# Identity: the package block names the library and its version. There is no command-line override — the config is the source.
+pkg=$(printf '%s\n' "$table" | grep "^package$tab" || true)
+[ -n "$pkg" ] || die "fahr.config has no package block; add 'package { name \"...\"; version \"...\"; }' so pack knows the library's identity" 2
+name=$(printf '%s' "$pkg" | cut -f2)
+version=$(printf '%s' "$pkg" | cut -f3)
+{ [ -n "$name" ] && [ "$name" != '-' ]; } || die "the package block has no name; add 'name \"...\";' to it" 2
+{ [ -n "$version" ] && [ "$version" != '-' ]; } || die "the package block has no version; add 'version \"...\";' to it" 2
+case $name in *[!A-Za-z0-9_-]*) die "a library name is letters, digits, _ or -" 2 ;; esac
+case $version in *[!0-9.]*|.*|*.) die "a version is digits and dots, like 1.4.2" 2 ;; esac
+
+# Git-tag check: when the project is in a git work tree and HEAD carries any tag, this version must be one of them (bare or
+# v-prefixed), so a published version always matches the commit you tagged. No tag on HEAD, or no git, skips the check;
+# --force packs anyway. pack reads git, never writes it.
+if command -v git > /dev/null 2>&1 && git -C "$root" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+    tags=$(git -C "$root" tag --points-at HEAD 2> /dev/null || true)
+    if [ -n "$tags" ]; then
+        match= old_ifs=$IFS; IFS='
+'
+        for t in $tags; do tv=${t#v}; [ "$tv" = "$version" ] && { match=1; break; }; done
+        IFS=$old_ifs
+        if [ -z "$match" ] && [ -z "$force" ]; then
+            taglist=$(printf '%s' "$tags" | paste -sd, - 2> /dev/null || printf '%s' "$tags" | tr '\n' ',')
+            die "version $version is not a git tag on this commit (HEAD is tagged $taglist); tag this release (git tag v$version) or pass --force" 2
+        fi
+    fi
+fi
+
+# The publish statement, as frc states it: publish<TAB>sources, or publish<TAB>file<TAB>PATH<TAB>...
 pub=$(printf '%s\n' "$table" | grep "^publish$tab" || true)
 [ -n "$pub" ] || die "fahr.config has no publish statement; add 'publish sources;' or a 'publish file { ... }' block to say what ships" 2
 
