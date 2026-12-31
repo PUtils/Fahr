@@ -123,7 +123,7 @@ i64 in 0..NODES code_declared(i64 in 0..NODES after, i64 in 0..NODES name, i64 i
         own_value(name, s);
         if (value == 0 or node_type[value] == t_number) { ret 0; }
         evaluate_given(value, t, 1);
-        owned_moves = is_call(no_parens(value));
+        owned_moves = given_fresh(no_parens(value));
         do_store(name, 0, 1, false);
         owned_moves = false;
         ret 0;
@@ -187,7 +187,7 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
         }
         build_array(value);
         evaluate_given(value, t, temp);
-        owned_moves = is_call(no_parens(value));
+        owned_moves = given_fresh(no_parens(value));
         do_store(place, 0, temp, fit_put[value] == 1);
         owned_moves = false;
         ret code_handler(node_next[value], after, temp, t);
@@ -263,7 +263,7 @@ void code_return(i64 in 0..NODES n) {
     }
     build_array(k);
     evaluate_given(k, t, 0);
-    owned_moves = is_call(no_parens(k));
+    owned_moves = given_fresh(no_parens(k));
     give_back(0);
     owned_moves = false;
 }

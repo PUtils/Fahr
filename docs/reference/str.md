@@ -55,4 +55,4 @@ In the `fahr` theory a `str` value is `Str cs`, a list of code points, and a lit
 
 ## See also
 
-[`+` join](string-join.md), [templates](templates.md), [`count()`](count.md), [`for` each](for-each.md), [escapes](escapes.md), [character literals](char-literal.md)
+[`+` join](string-join.md), [`split`, `join`](split.md), [templates](templates.md), [`count()`](count.md), [`for` each](for-each.md), [escapes](escapes.md), [character literals](char-literal.md)

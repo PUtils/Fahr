@@ -119,6 +119,8 @@ i64 in 0..32 method_of(i64 in 0..NAMES name) {
     if (name_is(name, "replaceLast")) { ret SM_REPLACE_LAST; }
     if (name_is(name, "replaceIndex")) { ret SM_NAMED; }
     if (name_is(name, "toStr")) { ret SM_TO_STR; }
+    if (name_is(name, "split")) { ret SM_SPLIT; }
+    if (name_is(name, "join")) { ret SM_JOIN; }
     ret 0;
 }
 
@@ -127,7 +129,7 @@ void method_args(i64 in 0..32 m, edit u8[3] takes) {
     takes[0] = 0;
     takes[1] = 0;
     takes[2] = 0;
-    if (m == SM_INDEX_OF or m == SM_LAST_INDEX_OF or m == SM_INCLUDES or m == SM_STARTS_WITH or m == SM_ENDS_WITH) { takes[0] = 's'; }
+    if (m == SM_INDEX_OF or m == SM_LAST_INDEX_OF or m == SM_INCLUDES or m == SM_STARTS_WITH or m == SM_ENDS_WITH or m == SM_SPLIT or m == SM_JOIN) { takes[0] = 's'; }
     if (m == SM_AT or m == SM_SLICE_FROM or m == SM_REPEAT) { takes[0] = 'i'; }
     if (m == SM_SLICE) { takes[0] = 'i'; takes[1] = 'i'; }
     if (m == SM_PAD_START or m == SM_PAD_END) { takes[0] = 'i'; takes[1] = 's'; }
@@ -138,6 +140,7 @@ void method_args(i64 in 0..32 m, edit u8[3] takes) {
 i64 in 0..TYPES method_gives(i64 in 0..32 m) {
     if (m == SM_COUNT or m == SM_INDEX_OF or m == SM_LAST_INDEX_OF or m == SM_LEN) { ret t_i64; }
     if (m == SM_INCLUDES or m == SM_STARTS_WITH or m == SM_ENDS_WITH) { ret t_bool; }
+    if (m == SM_SPLIT) { ret make_type(F_LIST, 0, M_NONE, false, 0, 0, t_str, 0, false, 0); }
     ret t_str;
 }
 
@@ -225,6 +228,7 @@ i64 in 0..TYPES type_method(i64 in 0..NODES k, i64 in 0..TYPES t) {
         node_meth[k] = SM_TO_STR;
         ret t_str;
     }
+    if (m == SM_JOIN) { ret type_array_join(k, t, args); }
     if (not is_text(t)) { ret 0; }
     if (name_is(word, "len") and args == 0) {
         node_meth[k] = SM_LEN;
@@ -255,6 +259,69 @@ i64 in 0..TYPES type_method(i64 in 0..NODES k, i64 in 0..TYPES t) {
     if (not method_given(k, m, args)) { ret 0; }
     node_meth[k] = m;
     ret method_gives(m);
+}
+
+// Whether place n ends with split, which makes a fresh list, as a call that gives one does
+bool is_split(i64 in 0..NODES n) {
+    if (not is_rule(n, R_POSTFIX) and not is_rule(n, R_PLACE)) { ret false; }
+    i64 in 0..NODES k = last_kid(n);
+    ret k != 0 and node_meth[k] == SM_SPLIT;
+}
+
+// Whether place n ends with .split(...), before it is typed
+bool written_split(i64 in 0..NODES n) {
+    if (not is_rule(n, R_POSTFIX) and not is_rule(n, R_PLACE)) { ret false; }
+    i64 in 0..NODES k = last_kid(n);
+    if (k == 0 or node_child[k] == 0 or sort_of(node_child[k]) != K_DOT) { ret false; }
+    i64 in 0..NODES name = node_next[node_child[k]];
+    ret name != 0 and sort_of(name) == K_NAME and name_is(name_at_node(name), "split");
+}
+
+// Whether place n has split in it anywhere
+bool split_inside(i64 in 0..NODES n) {
+    if (not is_rule(n, R_POSTFIX) and not is_rule(n, R_PLACE)) { ret false; }
+    i64 in 0..NODES k = node_next[node_child[n]];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { ret false; }
+        if (node_meth[k] == SM_SPLIT) { ret true; }
+        k = node_next[k];
+    }
+    ret false;
+}
+
+// Whether value n is a fresh list or map, whose nodes go to where it is put
+bool given_fresh(i64 in 0..NODES n) { ret is_call(n) or is_split(n); }
+
+// xs.join(sep), on an array of str whose length is known here
+i64 in 0..TYPES type_array_join(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..NODES args) {
+    i64 in 0..NODES name = node_next[node_child[k]];
+    if (args == 0) {
+        complain(name, "this is a method: write () after it");
+        ret 0;
+    }
+    if (ty_form[t] == F_LIST and is_text(ty_elem[t])) {
+        not_yet(name, "join on a list<str>, whose length has no bound here");
+        ret 0;
+    }
+    if (is_text(t)) {
+        complain(name, "join is for an array of str, and this is a str: split makes one into pieces");
+        ret 0;
+    }
+    if (ty_form[t] != F_ARRAY or not is_text(ty_elem[t])) {
+        if (wrong(name)) {
+            say("join is for an array of str, and this is ");
+            say_type(t);
+            say(". Make each element a str with toStr() first\n");
+        }
+        ret 0;
+    }
+    if (ty_open[t]) {
+        not_yet(name, "join on an array whose length is not known here");
+        ret 0;
+    }
+    if (not method_given(k, SM_JOIN, args)) { ret 0; }
+    node_meth[k] = SM_JOIN;
+    ret t_str;
 }
 
 // [n](p, t) after .replaceIndex
@@ -609,6 +676,20 @@ i64 in 0..STR_MOST1 method_size(i64 in 0..NODES k, i64 in 0..STR_MOST1 c, i64 in
         if (is_text(t)) { ret c; }
         if (t == t_bool) { ret 5; }
         ret written_size(t);
+    }
+    if (m == SM_SPLIT) {
+        // Each piece is kept as a str in a list is, and is no longer than what is split.
+        raise_inner(c);
+        ret 0;
+    }
+    if (m == SM_JOIN and a != 0) {
+        // Each element, and a separator between each two
+        i64 in 0..MEM count = 0;
+        if (ty_form[t] == F_ARRAY and ty_len[t] in 0..MEM) { count = ty_len[t]; }
+        if (count == 0) { ret 0; }
+        i64 in 1..STR_MOST1 most = STR_MOST;
+        if (count in 1..STR_MOST) { most = count; }
+        ret cap_sum(cap_times(inner_cap, most), cap_times(node_cap[a], most - 1));
     }
     if (m == SM_UPPER) { ret cap_times(c, 3); }
     if (m == SM_LOWER) { ret cap_times(c, 3) / 2 + 1; }

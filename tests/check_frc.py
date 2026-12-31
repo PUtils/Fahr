@@ -1107,6 +1107,12 @@ WRONG = {
     "ngc panic i64 h() { ret 1; } ngc void g(panic i64 * q) { if (q is Undefined) { ret; } *q = h(); }": "is written through", "ngc void g(panic i64 * q) { if (q is Undefined) { ret; } *q = 2; }": "",
     "struct P { panic i64 x; } ngc panic i64 h() { ret 1; } ngc void g(P * q) { if (q is Undefined) { ret; } q.x = h(); }": "is followed", "struct P { panic i64 x; ptr<P> next; }": "",
     "ngc void g(i64 in 0..9 n) { panic i64[] * p = alloc<panic i64>(n) else { ret; }; panic i64 * q = p; }": "could have no elements", "$ panic i64[] * p = alloc<panic i64>(4) else { ret; }; panic i64 * q = p; }": "", "$ panic i64[] * p = alloc<panic i64>(4) else { ret; }; if (p.len > 0) { panic i64 * q = p; } }": "",
+    "$ str s = \"a,b\"; list<str> p = s.split(\",\"); }": "", "$ str[2] a = [\"a\", \"b\"]; str j = a.join(\", \"); }": "",
+    "$ str s = \"a,b\"; panic i64 n = s.split(\",\").len; }": "the list split gives is put in a variable", "$ list<str> p = \"a\".split(1); }": "this has to be a str, and is a number",
+    "$ list<str> p = \"a\".split(); }": "this method takes 1 argument", "$ list<str> p = \"a\".split; }": "this is a method: write () after it",
+    "$ list<panic i64> p = \"a\".split(\" \"); }": "this is list<str>, and goes to list<panic i64>", "$ list<str> xs = [\"a\"]; str j = xs.join(\",\"); }": "join on a list<str>",
+    "$ panic i64[2] a = [1, 2]; str j = a.join(\",\"); }": "join is for an array of str, and this is panic i64[2]", "$ str j = \"abc\".join(\",\"); }": "join is for an array of str, and this is a str",
+    "ngc void g(read str[] a) { str j = a.join(\",\"); }": "join on an array whose length is not known here",
 }
 
 

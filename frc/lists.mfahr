@@ -67,8 +67,8 @@ bool holds_text(i64 in 0..TYPES type) {
 
 // list<T> xs = [a, b, c];
 void check_list_start(i64 in 0..NODES name, i64 in 0..NODES value, i64 in 0..TYPES t) {
-    if (value != 0 and (is_name(no_parens(value)) or written_call(no_parens(value)))) {
-        // Another list's elements, copied, or a call's list
+    if (value != 0 and (is_name(no_parens(value)) or written_call(no_parens(value)) or written_split(no_parens(value)))) {
+        // Another list's elements, copied, or a call's list, or what split gives
         check_given(value, t);
         ret;
     }
@@ -352,6 +352,129 @@ void do_arg_list(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     put_label(done);
     i64 in 0..16 r = into(temp, SA);
     frame_address(r, area);
+    hold(temp, r);
+}
+
+// s.split(sep), with s in temp and sep above it: a fresh list<str> of the pieces between each sep, or of each code point if sep is "". The loop keeps what it
+// needs in the frame, as args() does, since each routine it calls can change every register.
+void do_split(i64 in 0..NODES k, i64 in 0..DEEP temp) {
+    i64 in 0..DEEP sep = above(temp);
+    i64 in 0..MEM sp_size = node_bytes(method_gives(SM_SPLIT), k);
+    i64 in 0..MEM sp_area = room_for(24);
+    i64 in 0..MEM sp_sb = room_for(8);
+    i64 in 0..MEM sp_sl = room_for(8);
+    i64 in 0..MEM sp_pb = room_for(8);
+    i64 in 0..MEM sp_pl = room_for(8);
+    i64 in 0..MEM sp_from = room_for(8);
+    i64 in 0..MEM sp_cut = room_for(8);
+    i64 in 0..MEM sp_last = room_for(8);
+    i64 in 0..MEM sp_nd = room_for(8);
+    i64 in 0..MEM sp_db = room_for(8);
+    i64 in 0..MEM sp_into = room_for(8);
+    bring_home(temp);
+    bring_home(sep);
+    mem("store64", ZR, SP, sp_area);
+    mem("store64", ZR, SP, plus(sp_area, 8));
+    mem("store64", ZR, SP, plus(sp_area, 16));
+    li(SA, 8);
+    i64 in 0..16 r = taken(temp, SB);
+    mem("load64", 1, r, 0);
+    mem("store64", 1, SP, sp_sl);
+    op3("add", 1, r, SA);
+    mem("store64", 1, SP, sp_sb);
+    r = taken(sep, SB);
+    mem("load64", 1, r, 0);
+    mem("store64", 1, SP, sp_pl);
+    op3("add", 1, r, SA);
+    mem("store64", 1, SP, sp_pb);
+    mem("store64", ZR, SP, sp_from);
+    i64 in 0..MEM sp_loop = new_label();
+    i64 in 0..MEM sp_points = new_label();
+    i64 in 0..MEM sp_found = new_label();
+    i64 in 0..MEM sp_piece = new_label();
+    i64 in 0..MEM sp_done = new_label();
+    mem("load64", 1, SP, sp_pl);
+    jump_if_not(1, sp_points);
+    // The next sep from where the last piece ended, in bytes past there, or none: then the rest is the last piece.
+    put_label(sp_loop);
+    mem("load64", 1, SP, sp_sb);
+    mem("load64", 2, SP, sp_from);
+    op3("add", 1, 1, 2);
+    mem("store64", 1, SP, sp_db);
+    mem("load64", 1, SP, sp_sl);
+    op3("sub", 1, 1, 2);
+    mem("store64", 1, SP, sp_cut);
+    lw_count = 0;
+    lib_word(LW_SLOT, sp_db);
+    lib_word(LW_SLOT, sp_cut);
+    lib_word(LW_SLOT, sp_pb);
+    lib_word(LW_SLOT, sp_pl);
+    call_lib(SR_FIND, temp);
+    r = taken(temp, SA);
+    op3("slt", 1, r, ZR);
+    mem("store64", 1, SP, sp_last);
+    jump_if_not(1, sp_found);
+    // None: the piece is all that is left, already in sp_cut.
+    jump(sp_piece);
+    put_label(sp_found);
+    mem("store64", taken(temp, SA), SP, sp_cut);
+    jump(sp_piece);
+    // Each code point a piece, until none is left
+    put_label(sp_points);
+    mem("load64", 1, SP, sp_from);
+    mem("load64", 2, SP, sp_sl);
+    op3("slt", 1, 1, 2);
+    jump_if_not(1, sp_done);
+    lw_count = 0;
+    lib_word(LW_SLOT, sp_sb);
+    lib_word(LW_SLOT, sp_sl);
+    lib_word(LW_SLOT, sp_from);
+    call_lib(SR_WIDTH_AT, temp);
+    mem("store64", taken(temp, SA), SP, sp_cut);
+    mem("load64", 1, SP, sp_sb);
+    mem("load64", 2, SP, sp_from);
+    op3("add", 1, 1, 2);
+    mem("store64", 1, SP, sp_db);
+    mem("store64", ZR, SP, sp_last);
+    // The piece of sp_cut bytes at sp_db goes in a new node, as its str, at the end of the list.
+    put_label(sp_piece);
+    li(2, sp_size);
+    call_routine(N_ALLOC);
+    mem("store64", 0, SP, sp_nd);
+    mem("load64", 1, SP, sp_cut);
+    mem("store64", 1, 0, 16);
+    lw_count = 0;
+    lib_word(LW_SLOT, sp_db);
+    lib_word(LW_SLOT, sp_cut);
+    li(1, 24);
+    op3("add", 1, 0, 1);
+    mem("store64", 1, SP, sp_into);
+    lib_word(LW_SLOT, sp_into);
+    lib_word(LW_NUMBER, inner_cap);
+    lib_word(LW_NUMBER, 0);
+    call_lib(SR_COPY, temp);
+    mem("load64", 0, SP, sp_nd);
+    frame_address(1, sp_area);
+    move(3, ZR);
+    call_routine(N_LINK);
+    // On past the piece, and past the sep after it
+    mem("load64", 1, SP, sp_from);
+    mem("load64", 2, SP, sp_cut);
+    op3("add", 1, 1, 2);
+    mem("load64", 2, SP, sp_pl);
+    op3("add", 1, 1, 2);
+    mem("store64", 1, SP, sp_from);
+    i64 in 0..MEM sp_more = new_label();
+    mem("load64", 1, SP, sp_last);
+    jump_if_not(1, sp_more);
+    jump(sp_done);
+    put_label(sp_more);
+    mem("load64", 1, SP, sp_pl);
+    jump_if_not(1, sp_points);
+    jump(sp_loop);
+    put_label(sp_done);
+    r = into(temp, SA);
+    frame_address(r, sp_area);
     hold(temp, r);
 }
 

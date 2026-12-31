@@ -903,7 +903,7 @@ void start_as(i64 in 0..SYMS s, i64 in 0..NODES value) {
     evaluate_given(value, t, 0);
     move(2, taken(0, SA));
     frame_address(1, sym_slot[s]);
-    if (is_call(no_parens(value))) { copy_bytes(bytes_of(t)); } else { copy_owned(t, value); }
+    if (given_fresh(no_parens(value))) { copy_bytes(bytes_of(t)); } else { copy_owned(t, value); }
 }
 
 // Whether call n, which gives a list or a map, is where its nodes are kept: the value of a declaration, of x = v, or of ret.
@@ -934,6 +934,10 @@ void check_given_lists() {
         i64 in 0..SYMS s = node_sym[n];
         if (is_call(n) and s != 0 and sym_kind[s] == S_FUNCTION and holds_nodes(sym_type[s]) and not kept_where(n)) {
             complain(n, "a list or a map given back is put in a variable, as in list<T> xs = f(), which lets it go");
+            ret;
+        }
+        if (split_inside(n) and not (is_split(n) and kept_where(n))) {
+            complain(n, "the list split gives is put in a variable, as in list<str> parts = s.split(\",\"), which lets it go");
             ret;
         }
         if (is_args(n) and not kept_where(n)) {
