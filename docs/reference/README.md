@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 172 |
-| **Pending** | Decided; its page is not yet written | 74 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 174 |
+| **Pending** | Decided; its page is not yet written | 72 |
 | | Total | 246 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -66,8 +66,8 @@ A new page is written once its feature is designed.
 | [Function values](function-values.md) | Written | A named function as a value: the type `panic i64 fn(panic i64)`, bound, passed, returned and called. [Methods and traits](../design.md#methods-and-traits) |
 | Closures and lambdas | Pending | `panic i64 fn(panic i64) f = (panic i64 x) => x + n;`. A closure keeps a copy of what it uses. [Methods and traits](../design.md#methods-and-traits) |
 | [Generics](generics.md) | Written | Type parameters after the name, on a `struct Pair<A, B>` or a function `T pick<T>(...)`, settled at a call or written there, with an optional [trait](../design.md#methods-and-traits) as a bound. Types only, no numbers; one copy is compiled per type used. [Generics](../design.md#generics) |
-| Methods and traits | Pending | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. Needs its page: [methods and traits](../design.md#methods-and-traits) |
-| `impl`, `trait`, `self` | Pending | The keywords of methods and traits. Needs its page: [methods and traits](../design.md#methods-and-traits) |
+| [Methods and traits](methods-and-traits.md) | Written | Methods on structs, and traits a struct implements. Minimal and optional: no classes, no inheritance, and nothing requires them. [methods and traits](../design.md#methods-and-traits) |
+| [`impl`, `trait`, `self`](methods-and-traits.md) | Written | The keywords of methods and traits; documented with [Methods and traits](methods-and-traits.md). [methods and traits](../design.md#methods-and-traits) |
 
 ## Overflow modes
 
