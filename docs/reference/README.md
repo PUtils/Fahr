@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 174 |
-| **Pending** | Decided; its page is not yet written | 72 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 175 |
+| **Pending** | Decided; its page is not yet written | 71 |
 | | Total | 246 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -59,7 +59,7 @@ A new page is written once its feature is designed.
 | [`result`](result.md) | Written | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`: [sum types](../design.md#sum-types-match-and-switch) |
 | [`option`](option.md) | Written | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent: [sum types](../design.md#sum-types-match-and-switch) |
 | [`str`](str.md) | Written | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes, [`count()`](count.md) its length in code points |
-| C strings | Pending | An array of `i8` ending in 0, written `c"hello"`, as `panic i8[6] c = c"hello";`: [strings](../design.md#strings) |
+| [C strings](c-string.md) | Written | An array of `i8` ending in 0, written `c"hello"`, as `panic i8[6] c = c"hello";`: [strings](../design.md#strings) |
 | [A string as bytes](string-bytes.md) | Written | A string literal in an array's place fills it with the string's UTF-8 bytes, `panic u8[5] b = "hello";`. Not a C string. [Strings](../design.md#strings) |
 | [`list<T>`](list.md) | Written | A built-in linked list, which `sort` and loops take as they take arrays. [lists and maps](../design.md#lists-and-maps) |
 | [`map<K,V>`](map.md) | Written | A built-in hash map, keyed SipHash-1-3, iterating in insertion order. [lists and maps](../design.md#lists-and-maps) |

@@ -1960,6 +1960,15 @@ void send(i64 in 0..NODES root, i64 in 0..TYPES dest) {
                     say_type(w);
                     put('\n');
                 }
+            } else if (not ty_open[w] and ty_len[w] <= text_bytes(n)) {
+                // The 0 at its end has to fit, so the array always ends in 0.
+                if (wrong(n)) {
+                    say("this C string takes ");
+                    say_value(text_bytes(n) + 1);
+                    say(" bytes with the 0 at its end, and the array has ");
+                    say_value(ty_len[w]);
+                    put('\n');
+                }
             }
         } else if (t == t_text and ty_form[w] == F_ARRAY and is_text(ty_elem[w])) {
             if (wrong(n)) { say("an array of str starts as = 0, which makes each str in it empty\n"); }

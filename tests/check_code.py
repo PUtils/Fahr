@@ -62,6 +62,7 @@ GIVES = {
     "catch_undefined.fahr": (7, ""),
     "round_to.fahr": (0, "4611686018427387904 9223372036854775808 13837309855095848960 4619567317775286272 4965913770331839924 \n4 255 0 2 127 9223372036854775807 18446744073709551615\n0 0 328 0\n"),
     "array_literal.fahr": (0, "1 2 3 4 5 ab a longer one 7 8 9 \n"),
+    "c_strings.fahr": (0, "104 111 0 5\n-61 -87 33 0 0 4\n97 0 0 1\n106 5\n"),
     "owned.fahr": (0, "1001000 5 5 8\n"),
     "maps.fahr": (0, "1:10 3:30 (2)\n1:11 3:30 2:20 (3)\n30 -1 true false\n3:31 2:20 9:0 (3)\n0 false 0\n20000 199990000\n10000 10000 0 true false\n-3=(1,2) 100=(3,4) -128=(5,6) 3 2\ntrue=300 false=225 \n"),
     "methods.fahr": (0, "9 27 30 14 37 11 10\n"),
@@ -406,6 +407,14 @@ def programs():
         end, differs = (hol, True) if status else compare(src, hol)
         if differs:
             wrong.append(f"tests/{name}: {end}")
+    # A C string's bytes and the 0 at its end, as the definition has them.
+    src = ("ngc panic i64 main() {\n    panic i8[7] c = c\"hi\\0x\";\n    panic i64 t = 0;\n"
+           "    for (panic i64 i = 0; i < 7; i++) {\n        panic i8 b = c[i];\n        if (b is Undefined) { ret -1; }\n"
+           "        t = t * 3 + (b as panic i64);\n    }\n    if (t is Undefined) { ret -2; }\n    ret t;\n}\n")
+    status, hol = check_frc.run("hol", "a.fahr", src)
+    end, differs = (hol, True) if status else compare(src, hol)
+    if differs:
+        wrong.append(f"a C string: {end}")
     for name, (want_code, want) in GIVES.items():
         with open(os.path.join(ROOT, "tests", name), encoding="utf8") as f:
             code, out, said = run_code(f.read())

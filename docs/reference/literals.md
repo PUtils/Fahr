@@ -29,7 +29,7 @@ The base prefix is lower-case: `0X` and `0B` are not accepted. There is no octal
 
 **`bool`.** The two values are `true` and `false`.
 
-**Text.** A [`str`](str.md) is written in double quotes, `"hello"`, and holds UTF-8; see [escapes](escapes.md) for `\n` and the rest, and [templates](templates.md) for `` `${x}` ``. A C string, an `i8` array ending in 0, is written `c"hello"`. A [character literal](char-literal.md) `'a'` is a single character as a number, its code point.
+**Text.** A [`str`](str.md) is written in double quotes, `"hello"`, and holds UTF-8; see [escapes](escapes.md) for `\n` and the rest, and [templates](templates.md) for `` `${x}` ``. A [C string](c-string.md), an `i8` array ending in 0, is written `c"hello"`. A [character literal](char-literal.md) `'a'` is a single character as a number, its code point.
 
 ## Example
 
