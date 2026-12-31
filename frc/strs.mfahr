@@ -863,6 +863,15 @@ void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
             if (starts_value(k) and is_text(node_type[k])) { raise_cap(f, node_cap[k]); }
             k = node_next[k];
         }
+    } else if (is_struct_literal(n)) {
+        // A str given to a field of a struct literal
+        i64 in 0..NODES b = first_field_given(n);
+        for (i64 i = 0; i < NODES; i++) {
+            if (b == 0) { break; }
+            i64 in 0..NODES v = node_next[node_next[b]];
+            if (is_text(node_type[v])) { raise_inner(node_cap[v]); }
+            b = next_field_given(b);
+        }
     } else if (is_rule(n, R_PRIMARY) and (sort_of(first) == K_LBRACKET or sort_of(first) == K_LBRACE)) {
         // The elements of a list or a map written out, kept as a str in a struct is
         for (i64 k = node_next[first]; k < NODES; k++) {

@@ -6,8 +6,7 @@ each example here and each program in [examples](../examples) has exactly one re
 
 A rule says only how something is written. Which types fit, whether a name exists and whether a loop ends are for the compiler.
 
-**Not in it:** the text inside `lang` and `parse` blocks, which each have a form of their own, and a struct's literal, which is
-[still open](design.md#what-is-still-open).
+**Not in it:** the text inside `lang` and `parse` blocks, which each have a form of their own.
 
 ## Reading the rules
 
@@ -606,6 +605,7 @@ primary = INT | FLOAT | CHAR | STRING | CSTRING | TEMPLATE | "true" | "false" | 
         | spawn
         | "[" [ expr { "," expr } [ "," ] ] "]"
         | "{" expr ":" expr { "," expr ":" expr } [ "," ] "}"
+        | named-type "{" [ NAME ":" expr { "," NAME ":" expr } [ "," ] ] "}"
         | match-value | switch-value
         | "(" expr ")"
         | return-word ;
@@ -632,6 +632,8 @@ fallback = "{" [ cast-type | "str" | "bool" ] expr "}"
 - **A closure's body** reaches as far right as it can, and so does the value after `with`. `spawn` takes a closure with a block.
 - **A fallback that is an error** is text or a name, `find(id){err "none"}`, since `{err -1}` would be a subtraction.
 - **An empty map** is written `= 0`, as anything cleared is. `[]` is an empty list or array.
+- **A struct literal** names its type and each field, `Point { x: 1, y: 2 }`. In a fallback, a type's name right after the `{` is the type of
+  the fallback's value, so a struct literal there is in parentheses: `f(){(Point { x: 0, y: 0 })}`.
 - **A bit index** is a number, a name, or in parentheses, so `x#i + 1` is `(x#i) + 1`.
 
 ```fahr
@@ -680,9 +682,13 @@ ngc void values(panic i64 n, panic i64[] numbers) {
     panic i64 e = round(2.5, banker);
     str u = s.replaceIndex[2]("a", "b");
     file f = open("a", read)?;
+    Point p = Point { y: 2, x: 1 };
+    Pair<panic i64, str> w = Pair<panic i64, str> { a: 1, b: "x", };
 }
 
 enum Shape { circle(f64 r) }
+struct Point { panic i64 x; panic i64 y; }
+struct Pair<A, B> { A a; B b; }
 ```
 
 Lines that could be mistaken for something else, each with one reading:
@@ -703,7 +709,11 @@ ngc void careful() {
     a: b: f();
     match (x) { str s => { } some(str t) => { } }
     ret {a: {b: c}};
+    p = f(){(Point { x: 0 })};                      // a struct literal in a fallback is in parentheses
+    p = f(){Point {x: 0}};                          // a map given as a Point
 }
+
+struct Point { panic i64 x; }
 ```
 
 ```fahr-refused

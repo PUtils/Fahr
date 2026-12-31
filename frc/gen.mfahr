@@ -60,6 +60,7 @@
 @V_ALU (50)         // a secret ALU op (+, &&, ||, ^) at n: the left operand in temp, the right above it, the result into a dedicated register
 @V_BTEXT (51)       // fahr_bind_text at n: the array's address in temp, where from above it, how many bytes above that; the str into temp
 @V_BCOUNT (52)      // the count fahr_bind_view at n gives, in temp, kept to its array's length
+@V_SMAKE (53)       // a struct literal at n: the value of each field given, in the order written, above temp
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
     i64 in 0..FRAMES top = todo;
@@ -1871,6 +1872,35 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
     } else if (is_rule(n, R_POSTFIX) and is_ask(last_kid(n))) {
         do_next(V_ASK, n, 0, 0, temp, 0);
         do_next(V_VALUE, first, 0, node_type[first], temp, 0);
+    } else if (is_struct_literal(n)) {
+        // The values of the fields as written, each above the one before, the first worked out first
+        do_next(V_SMAKE, n, 0, 0, temp, 0);
+        i64 in 0..SYMS s = ty_struct[node_type[n]];
+        i64 in 0..PARTS count = 0;
+        i64 in 0..NODES b = first_field_given(n);
+        for (i64 i = 0; i < PARTS - 1; i++) {
+            if (b == 0) { break; }
+            if (count < PARTS - 1) { count = count + 1; }
+            b = next_field_given(b);
+        }
+        for (i64 i = 0; i < PARTS; i++) {
+            if (i >= count) { break; }
+            i64 in 0..PARTS j = 0;
+            i64 back = count - 1 - i;
+            if (back in 0..PARTS) { j = back; }
+            i64 in 0..NODES a = first_field_given(n);
+            for (i64 m = 0; m < PARTS; m++) {
+                if (m >= j or a == 0) { break; }
+                a = next_field_given(a);
+            }
+            i64 in -1..PARTS p = field_named(s, name_at_node(a));
+            i64 in 0..DEEP at = temp;
+            for (i64 m = 0; m <= j; m++) { at = above(at); }
+            if (p >= 0 and a != 0) {
+                i64 in 0..NODES v = node_next[node_next[a]];
+                if (is_big(part_type[p]) and not is_wide(part_type[p])) { do_next(V_VALUE, v, 0, part_type[p], at, 0); } else { value_as(v, part_type[p], at); }
+            }
+        }
     } else if (node_case[n] != 0) {
         // The values of the case, each above the one before, the first worked out first
         do_next(V_MAKE, n, 0, 0, temp, 0);
@@ -2305,6 +2335,7 @@ void work() {
         if (what == V_SORDER) { str_order(n, temp); }
         if (what == V_SLEND) { str_lend(temp); }
         if (what == V_MAKE) { make_case(n, temp); }
+        if (what == V_SMAKE) { make_struct(n, temp); }
         if (what == V_ASK) { ask_value(n, temp); }
         if (what == V_FALL) { fall_test(n, temp, number); }
         if (what == V_FALLEN) {
@@ -2366,6 +2397,49 @@ void make_case(i64 in 0..NODES n, i64 in 0..DEEP temp) {
             copy_bytes(bytes_of(t));
         } else {
             store(t, r, SP, off, true);
+        }
+    }
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// A struct literal in a place of its own, cleared first: each field given, whose values are above temp in the order written. Each value is
+// put in its own place first, as a copy uses the low registers; then the words are stored, and then what is copied.
+void make_struct(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..TYPES st = node_type[n];
+    i64 in 0..SYMS s = ty_struct[st];
+    i64 in 0..MEM size = bytes_of(st);
+    i64 in 0..MEM area = room_for(size);
+    i64 in 0..DEEP at = temp;
+    i64 in 0..NODES b = first_field_given(n);
+    for (i64 i = 0; i < PARTS; i++) {
+        if (b == 0) { break; }
+        at = above(at);
+        bring_home(at);
+        b = next_field_given(b);
+    }
+    frame_address(1, area);
+    clear_bytes(size);
+    for (i64 pass = 0; pass < 2; pass++) {
+        at = temp;
+        b = first_field_given(n);
+        for (i64 i = 0; i < PARTS; i++) {
+            if (b == 0) { break; }
+            at = above(at);
+            i64 in -1..PARTS p = field_named(s, name_at_node(b));
+            if (p >= 0) {
+                i64 in 0..TYPES t = part_type[p];
+                i64 in 0..MEM off = plus(area, part_at[p]);
+                if (pass == 0 and not is_big(t)) {
+                    store(t, taken(at, SA), SP, off, true);
+                } else if (pass == 1 and is_big(t)) {
+                    move(2, taken(at, SA));
+                    frame_address(1, off);
+                    if (is_text(t)) { copy_str(); } else { copy_bytes(bytes_of(t)); }
+                }
+            }
+            b = next_field_given(b);
         }
     }
     i64 in 0..16 r = into(temp, SA);

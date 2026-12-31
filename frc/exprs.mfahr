@@ -84,7 +84,8 @@ void put_in_order(i64 in 0..NODES root, bool first_time) {
         if (first_time) {
             node_type[n] = 0;
             node_want[n] = 0;
-            if (not is_alloc(n)) { node_over[n] = 0; }
+            // The type an alloc or a struct literal names was made before.
+            if (not is_alloc(n) and not is_rule(n, R_NAMED_TYPE)) { node_over[n] = 0; }
             node_sym[n] = 0;
             node_known[n] = false;
             node_value[n] = 0;
@@ -1360,6 +1361,8 @@ void type_part(i64 in 0..NODES n) {
             type_unary(n);
         } else if (sort_of(first) == K_NAME) {
             type_call(n);
+        } else if (is_struct_literal(n)) {
+            type_struct_literal(n);
         } else if (sort_of(first) == K_TYPENAME and sort_of(node_next[first]) == K_DOT) {
             // E.case, or E.case(values)
             i64 in 0..SYMS e = name_sym[name_at_node(first)];
@@ -1415,7 +1418,7 @@ void type_part(i64 in 0..NODES n) {
         }
     } else if (is_with(n)) {
         type_with(n);
-    } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX) or is_rule(n, R_VALUE_CASE) or is_rule(n, R_FALLBACK) or is_rule(n, R_TYPE_ARGS)) {
+    } else if (is_rule(n, R_CALL_ARGS) or is_rule(n, R_SUFFIX) or is_rule(n, R_VALUE_CASE) or is_rule(n, R_FALLBACK) or is_rule(n, R_TYPE_ARGS) or is_rule(n, R_NAMED_TYPE)) {
         ret;
     } else if (is_rule(n, R_ARG) and sort_word[n]) {
         node_type[n] = t_void;
@@ -1800,6 +1803,23 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
             if (k == 0) { ret; }
             if (sort_of(k) == K_LBRACKET or sort_of(k) == K_RBRACKET or sort_of(k) == K_COMMA) { node_want[k] = t_skip; } else { node_want[k] = ty_elem[w]; }
             k = node_next[k];
+        }
+        ret;
+    }
+    if (is_struct_literal(n)) {
+        // Each value is of its field's type, and the type, the names, braces, colons and commas are not values.
+        i64 in 0..SYMS s = ty_struct[node_type[n]];
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { break; }
+            node_want[k] = t_skip;
+            k = node_next[k];
+        }
+        i64 in 0..NODES b = first_field_given(n);
+        for (i64 j = 0; j < NODES; j++) {
+            if (b == 0) { ret; }
+            i64 in -1..PARTS p = field_named(s, name_at_node(b));
+            if (p >= 0) { node_want[node_next[node_next[b]]] = part_type[p]; }
+            b = next_field_given(b);
         }
         ret;
     }
@@ -2234,6 +2254,110 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
 
 bool is_array_literal(i64 in 0..NODES n) {
     ret is_rule(n, R_PRIMARY) and sort_of(node_child[n]) == K_LBRACKET and ty_form[node_type[n]] == F_ARRAY;
+}
+
+// Point { x: 1, y: 2 }: a struct written with its fields named. Its type is first, then the {.
+bool is_struct_literal(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    ret is_rule(n, R_PRIMARY) and (sort_of(first) == K_TYPENAME or is_rule(first, R_NAMED_TYPE)) and sort_of(node_next[first]) == K_LBRACE;
+}
+
+// The first field's name in struct literal n, and the name after the value of name k, or 0 at the }.
+i64 in 0..NODES first_field_given(i64 in 0..NODES n) {
+    i64 in 0..NODES a = node_next[node_next[node_child[n]]];
+    if (sort_of(a) == K_RBRACE) { ret 0; }
+    ret a;
+}
+
+i64 in 0..NODES next_field_given(i64 in 0..NODES k) {
+    i64 in 0..NODES c = node_next[node_next[node_next[k]]];
+    if (sort_of(c) == K_COMMA and sort_of(node_next[c]) != K_RBRACE) { ret node_next[c]; }
+    ret 0;
+}
+
+// Every field is given once, and each value goes to its field's type.
+void type_struct_literal(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    // A type with types after it, or a module's, was made before the function's values are typed. A plain name is a struct's.
+    i64 in 0..TYPES t = 0;
+    if (is_rule(first, R_NAMED_TYPE)) {
+        t = node_over[first];
+        if (t == 0) {
+            not_yet(first, "a type with types after it, here");
+            ret;
+        }
+    } else {
+        i64 in 0..SYMS g = name_sym[name_at_node(first)];
+        if (g != 0 and sym_kind[g] == S_GENERIC) {
+            if (wrong(first)) {
+                say_name(name_at_node(first));
+                say(" takes types: write them after it, as in ");
+                say_name(name_at_node(first));
+                say("<T> { ... }\n");
+            }
+            ret;
+        }
+        if (g != 0 and (sym_kind[g] == S_STRUCT or sym_kind[g] == S_ENUM)) { t = make_type(F_STRUCT, 0, M_NONE, false, 0, 0, 0, 0, false, g); }
+    }
+    if (t == 0 or ty_form[t] != F_STRUCT or sym_kind[ty_struct[t]] != S_STRUCT) {
+        if (wrong(first)) {
+            say("only a struct is written with its fields");
+            if (t != 0) {
+                say(", and this is ");
+                say_type(t);
+            }
+            put('\n');
+        }
+        ret;
+    }
+    i64 in 0..SYMS s = ty_struct[t];
+    i64 in 0..NODES k = first_field_given(n);
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0 or failed) { break; }
+        i64 in -1..PARTS p = field_named(s, name_at_node(k));
+        if (p < 0) {
+            if (wrong(k)) {
+                say_type(t);
+                say(" has no field of this name\n");
+            }
+            ret;
+        }
+        if (holds_nodes(part_type[p]) or handle_type(part_type[p])) {
+            not_yet(k, "a list, a map or a handle in a struct literal");
+            ret;
+        }
+        i64 in 0..NODES b = first_field_given(n);
+        for (i64 j = 0; j < NODES; j++) {
+            if (b == 0 or b == k) { break; }
+            if (name_at_node(b) == name_at_node(k)) {
+                complain(k, "this field is given twice");
+                ret;
+            }
+            b = next_field_given(b);
+        }
+        k = next_field_given(k);
+    }
+    i64 in 0..PARTS from = sym_first[s];
+    for (i64 p = 0; p < PARTS; p++) {
+        if (p >= from and p - from < sym_count[s]) {
+            bool given = false;
+            i64 in 0..NODES b = first_field_given(n);
+            for (i64 j = 0; j < NODES; j++) {
+                if (b == 0) { break; }
+                if (name_at_node(b) == part_name[p]) { given = true; }
+                b = next_field_given(b);
+            }
+            if (not given) {
+                if (wrong(n)) {
+                    say("this leaves out the field ");
+                    say_name(part_name[p]);
+                    say(": a struct literal gives every field\n");
+                }
+                ret;
+            }
+        }
+    }
+    node_type[n] = t;
 }
 
 // [a, b, c] where an array of type t is wanted: as many elements as it has, each of its element type.
