@@ -291,8 +291,24 @@ void hol_place(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
 void hol_text(i64 in 0..NODES n) {
     i64 in 0..SRC1 end = tok_end[node_tok[n]];
     say("(Text ");
-    for (i64 i = tok_at[node_tok[n]]; i < SRC - 1; i++) {
+    // A C string has a c in front, and its 0 goes before the closing quote.
+    bool c_string = sort_of(n) == K_CSTRING;
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    if (c_string and from < SRC) { from = from + 1; }
+    for (i64 i = from; i < SRC - 1; i++) {
         if (i >= end) { break; }
+        if (c_string and i == end - 1) {
+            // Its 0, and a 0 for each element of a longer array after it, as the code fills them
+            i64 in 0..SRC1 zeros = 1;
+            i64 in 0..TYPES w = node_want[n];
+            i64 more = ty_len[w] - text_bytes(n);
+            if (not ty_open[w] and more in 1..SRC1) { zeros = more; }
+            for (i64 z = 0; z < SRC1; z++) {
+                if (z >= zeros) { break; }
+                put('\\');
+                say("000");
+            }
+        }
         if (src[i] >= 128 or src[i] == '\\' and (src[i + 1] == 'u' or src[i + 1] == '\'')) {
             not_yet(n, "this character in text, in HOL4's form");
             ret;
@@ -464,7 +480,7 @@ void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         say("(BoolConst T)");
     } else if (k == K_FALSE) {
         say("(BoolConst F)");
-    } else if (k == K_STRING and ty_form[node_want[n]] == F_ARRAY) {
+    } else if ((k == K_STRING or k == K_CSTRING) and ty_form[node_want[n]] == F_ARRAY) {
         hol_text(n);
     } else if (k == K_STRING) {
         hol_chars(n);

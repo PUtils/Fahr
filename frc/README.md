@@ -495,7 +495,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   Every `str` in an array or a struct has the same room, so a program has one size for all of them. `keep()` copies; a function that writes a `str` it is given works on
   its own copy, unless it is lent to edit. The methods are a library written in microFahr, [`lib/str.mfahr`](lib/str.mfahr), whose code is put in frc by
   [`lib/make.py`](lib/make.py), and only what a program uses goes in it. Case and white space are Unicode's, from one table. A template, `` `${a} and ${b}` ``, is read as
-  `("" + (a).toStr() + " and " + (b).toStr() + "")`. `c"..."` is an `i8` array ending in 0. `for (T x in e)` walks an array, or the code points of a `str`, and
+  `("" + (a).toStr() + " and " + (b).toStr() + "")`. `c"..."` fills an `i8` array with its bytes and a 0, which the array has to have room for, and 0 in the rest. `for (T x in e)` walks an array, or the code points of a `str`, and
   `for (edit T x in e)` writes the elements where they are.
 - **`switch`** works its value out once and keeps it in the frame, then tries each case's values in turn, and jumps to the body of the first that holds, or to
   `default`. The bodies follow each other, so `fallthrough;` is a jump to the next one, and after the last to the end. A switch that gives a value, as all of what a

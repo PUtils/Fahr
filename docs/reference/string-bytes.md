@@ -12,7 +12,7 @@ panic u8[5] b = "hello";
 
 A string literal, written where an array of bytes is expected, fills the array with the string's UTF-8 bytes, one byte to an element. A [`str`](str.md) is UTF-8 inside, and this is those same bytes laid into the array, so `"hello"` gives the five bytes `104 101 108 108 111`.
 
-This is a plain string literal in an array's place, not a [`str`](str.md) value and not a C string: a C string is an array of `i8` ending in `0`, written `c"hello"`. The array's memory is given with [`gc` or `ngc`](gc-ngc.md) as for any array.
+This is a plain string literal in an array's place, not a [`str`](str.md) value and not a [C string](c-string.md): a C string is an array of `i8` ending in `0`, written `c"hello"`. The array's memory is given with [`gc` or `ngc`](gc-ngc.md) as for any array.
 
 ## Example
 

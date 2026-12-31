@@ -1,0 +1,24 @@
+// C strings: an i8 array ending in 0, its bytes as they are, and 0 after them where the array is longer.
+host void print(read str text) = 1;
+
+ngc panic i64 length(read panic i8[] s) {
+    panic i64 n = 0;
+    for (panic i64 i = 0; i < s.len; i++) {
+        panic i8 b = s[i];
+        if (b is Undefined or b == 0) { ret n; }
+        n = n + 1;
+    }
+    ret n;
+}
+
+ngc panic i64 main() {
+    panic i8[6] c = c"hello";
+    panic i8[8] d = c"h\u{e9}!";
+    panic i8[3] e = c"a\0";
+    print(`${c[0]} ${c[4]} ${c[5]} ${length(c)}\n`);
+    print(`${d[1]} ${d[2]} ${d[3]} ${d[4]} ${d[7]} ${length(d)}\n`);
+    print(`${e[0]} ${e[1]} ${e[2]} ${length(e)}\n`);
+    c[0] = 'j' as clamp i8;
+    print(`${c[0]} ${length(c)}\n`);
+    ret 0;
+}
