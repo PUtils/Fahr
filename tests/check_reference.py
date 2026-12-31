@@ -33,6 +33,9 @@ convention, documented once here and used on every runnable example:
     Without a `stdout:` line the output is not checked, only the exit code.
   * The exit code is always checked for a runnable example, so every ```fahr``` example needs a Result block. A ```fahr-refused``` example
     is refused by the compiler and is never built or run, so it has no Result block.
+  * An example that imports a module carries the module with it: a ```fahr file=geometry.ifahr``` block, and a ```fahr file=geometry.fahr```
+    block, written right before the example, become those files beside it, and the example is checked, built and run as a project that can
+    import them. Several companions may be given, each in its own block.
 
 usage: check_reference.py [MFC]    MFC is where mfc is, and otherwise it is looked for next to this repository, as check_frc.py does.
                                    MFAHR is microFahr's build folder, with nfas and mfrun, used to build and run the examples; otherwise it
@@ -55,11 +58,22 @@ TOOLS = os.environ.get("MFAHR") or os.path.join(ROOT, "..", "microFahr", "build"
 # frc's sources, in the order mfc takes them, as frc/sources.txt lists them for check_frc.py and frc update too.
 FILES = [line[:-len(".mfahr")] for line in open(os.path.join(ROOT, "frc", "sources.txt")).read().split("\n") if line.endswith(".mfahr")]
 
-# An optional fahr-config block, a fahr example, then optionally a Result block: "Result:" and a ```text``` block with
-# the expected run. A ```fahr-config``` block written right before an example becomes a fahr.config beside it, so an
-# example that needs project configuration (such as recursion, which is refused unless the config enables it) can be
-# checked, built and run. The groups are: config (or empty), kind, code, result.
-EXAMPLE = re.compile(r"(?:```fahr-config\n(.*?)```\s*)?```(fahr(?:-refused)?)\n(.*?)```(?:\s*Result:\s*```text\n(.*?)```)?", re.S)
+# Zero or more companion files, an optional fahr-config block, a fahr example, then optionally a Result block: "Result:"
+# and a ```text``` block with the expected run. A ```fahr-config``` block written right before an example becomes a
+# fahr.config beside it, so an example that needs project configuration (such as recursion, which is refused unless the
+# config enables it) can be checked, built and run. A ```fahr file=NAME``` block written right before an example becomes
+# a file of that name beside it, so an example that imports a module can carry the module's .ifahr and .fahr with it and
+# be checked, built and run as a project. Companions turn the example into a project, so it is given a fahr.config (the
+# one written, or an empty one) and checked through the `frc` launcher. The groups are: companions (or empty), config
+# (or empty), kind, code, result.
+EXAMPLE = re.compile(
+    r"((?:```fahr file=[^\n]+\n.*?```\s*)*)"
+    r"(?:```fahr-config\n(.*?)```\s*)?"
+    r"```(fahr(?:-refused)?)\n(.*?)```"
+    r"(?:\s*Result:\s*```text\n(.*?)```)?", re.S)
+
+# One companion block within the companions span: its name and its contents.
+FILE_BLOCK = re.compile(r"```fahr file=([^\n]+)\n(.*?)```", re.S)
 
 # Absolute or private filesystem paths that must never appear on a published page: they leak a local machine's layout and resolve
 # nowhere for a reader. Matched as plain substrings.
@@ -105,16 +119,21 @@ def build():
 # frc reads a command, then the file's name, then its source, as check_frc.py drives it. check says nothing and exits 0 when a program is right,
 # and exits 1 when it is refused. With a config, the example needs its fahr.config beside it, so the check goes through the
 # `frc` launcher in a temp folder (it finds fahr.config and frames the config the same way a real project build does).
-def check(src, config=None):
-    if config is None:
+def check(src, config=None, files=None):
+    if config is None and not files:
         r = subprocess.run([FRC], input=f"check\na.fahr\n{src}\n".encode(), capture_output=True, timeout=300)
         return r.returncode, r.stdout.decode(errors="replace")
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, "a.fahr"), "w", encoding="utf8") as f:
             f.write(src)
+        # A project needs a fahr.config to mark its root, which is where companion modules resolve; with companions but no
+        # config block, an empty one is written so the import still resolves.
         with open(os.path.join(d, "fahr.config"), "w", encoding="utf8") as f:
-            f.write(config)
+            f.write(config or "")
+        for name, content in (files or {}).items():
+            with open(os.path.join(d, name), "w", encoding="utf8") as f:
+                f.write(content)
         env = dict(os.environ, MFAHR=TOOLS, FRC_COLOR="never")
         r = subprocess.run([FRC_CLI, "check", "a.fahr"], cwd=d, capture_output=True, env=env, timeout=300)
         return r.returncode, (r.stdout + r.stderr).decode(errors="replace")
@@ -122,15 +141,18 @@ def check(src, config=None):
 
 # Builds the example to a program with `frc build`, which assembles it with nfas and packs it with the runner, then runs it. Returns the exit
 # code and what it printed, or (None, message) when the build fails.
-def build_and_run(src, config=None):
+def build_and_run(src, config=None, files=None):
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "a.fahr")
         with open(path, "w", encoding="utf8") as f:
             f.write(src)
-        if config is not None:
+        if config is not None or files:
             with open(os.path.join(d, "fahr.config"), "w", encoding="utf8") as f:
-                f.write(config)
+                f.write(config or "")
+        for name, content in (files or {}).items():
+            with open(os.path.join(d, name), "w", encoding="utf8") as f:
+                f.write(content)
         out = os.path.join(d, "a.out")
         env = dict(os.environ, MFAHR=TOOLS)
         b = subprocess.run([FRC_CLI, "build", path, "-o", out], capture_output=True, env=env, timeout=300)
@@ -138,6 +160,30 @@ def build_and_run(src, config=None):
             return None, (b.stdout + b.stderr).decode(errors="replace").strip()
         r = subprocess.run([out], stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
         return r.returncode, r.stdout.decode(errors="replace")
+
+
+# A self-test of the companion-file mechanism, run before the pages are checked: a program that imports a module compiles
+# when the module's .ifahr and .fahr are given as companions, is refused when they are missing, and builds and runs to the
+# value its library returns. It guards that a missing companion can never pass silently, whatever a later page relies on.
+def check_companions():
+    main = ("import geometry { area, Shape };\n"
+            "ngc panic i64 main() {\n"
+            "    Shape s = 0;\n    s.w = 6;\n    s.h = 7;\n"
+            "    panic i64 a = area(s);\n"
+            "    if (a is Undefined) { ret 0; }\n    ret a;\n}\n")
+    files = {
+        "geometry.ifahr": "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s);\n",
+        "geometry.fahr": "struct Shape { panic i64 w; panic i64 h; }\nngc panic i64 area(read Shape s) { ret s.w; }\n",
+    }
+    problems = []
+    if check(main, None, files)[0] != 0:
+        problems.append("check_reference self-test: an example with its module companions should compile, and it was refused")
+    if check(main, "", None)[0] == 0:
+        problems.append("check_reference self-test: an example that imports a missing module companion should be refused, and it compiled")
+    got_exit, got_out = build_and_run(main, None, files)
+    if got_exit != 6:
+        problems.append(f"check_reference self-test: the companion example should build and exit 6, and it gave {got_exit} ({got_out!r})")
+    return problems
 
 
 # Reads a Result block. Returns (exit_code, expected_stdout_or_None), or (None, message) when the block is malformed.
@@ -167,7 +213,7 @@ def main():
     pages = {os.path.basename(p)[:-3] for p in glob.glob(os.path.join(REF, "*.md"))}
     with open(os.path.join(REF, "README.md"), encoding="utf8") as f:
         index = f.read()
-    bad = []
+    bad = check_companions()
     examples = 0
     ran = 0
     for page in sorted(pages - {"README"}):
@@ -180,10 +226,11 @@ def main():
         for link in re.findall(r"\]\(([\w-]+)\.md\)", text):
             if link not in pages:
                 bad.append(f"{page}.md links to {link}.md, which does not exist")
-        for config, kind, code, result in EXAMPLE.findall(text):
+        for companions, config, kind, code, result in EXAMPLE.findall(text):
             config = config or None
+            files = {n.strip(): c for n, c in FILE_BLOCK.findall(companions)} or None
             examples += 1
-            status, out = check(code, config)
+            status, out = check(code, config, files)
             if kind == "fahr-refused":
                 if status != 1:
                     bad.append(f"{page}.md: its example should be refused, and exited {status}")
@@ -201,7 +248,7 @@ def main():
             if want_exit is None:
                 bad.append(f"{page}.md: {want_out}")
                 continue
-            got_exit, got_out = build_and_run(code, config)
+            got_exit, got_out = build_and_run(code, config, files)
             ran += 1
             if got_exit is None:
                 bad.append(f"{page}.md: its example does not build: {got_out}")
