@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 169 |
-| **Pending** | Decided; its page is not yet written | 77 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 172 |
+| **Pending** | Decided; its page is not yet written | 74 |
 | | Total | 246 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -254,9 +254,9 @@ A new page is written once its feature is designed.
 
 | Entry | Status | In Fahr |
 |---|---|---|
-| `.ifahr` files | Pending | The interface of a module, written by hand and checked against its `.fahr`. A name is public exactly when its `.ifahr` declares it. Needs its page: [modules](../design.md#modules-and-host-calls) |
-| `import` | Pending | `import geometry;`, found along the paths in `fahr.config`, with dotted names for folders. Names stay qualified, or a list in braces brings some in; no `import *`. Needs its page: [modules](../design.md#modules-and-host-calls) |
-| `as` in an import | Pending | `import net.http as http;` renames a module. Needs its page: [modules](../design.md#modules-and-host-calls) |
+| [`.ifahr` files](ifahr.md) | Written | The interface of a module, written by hand and checked against its `.fahr`. A name is public exactly when its `.ifahr` declares it. [modules](../design.md#modules-and-host-calls) |
+| [`import`](import.md) | Written | `import geometry;`, found along the paths in `fahr.config`, with dotted names for folders. Names stay qualified, or a list in braces brings some in; no `import *`. [modules](../design.md#modules-and-host-calls) |
+| [`as` in an import](import.md) | Written | `import net.http as http;` renames a module; documented with [`import`](import.md). [modules](../design.md#modules-and-host-calls) |
 | Host call names | Pending | Custom host calls are named with dots, `"acme.db.query"`, and built-in ones keep their small numbers. Needs its page: [host calls](../design.md#modules-and-host-calls) |
 
 ## Threads
