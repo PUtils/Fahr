@@ -35,7 +35,8 @@ convention, documented once here and used on every runnable example:
     is refused by the compiler and is never built or run, so it has no Result block.
   * An example that imports a module carries the module with it: a ```fahr file=geometry.ifahr``` block, and a ```fahr file=geometry.fahr```
     block, written right before the example, become those files beside it, and the example is checked, built and run as a project that can
-    import them. Several companions may be given, each in its own block.
+    import them. Several companions may be given, each in its own block. A companion name is a plain .fahr/.ifahr filename,
+    so it stays inside the example's folder; a name with a path in it is a page error.
 
 usage: check_reference.py [MFC]    MFC is where mfc is, and otherwise it is looked for next to this repository, as check_frc.py does.
                                    MFAHR is microFahr's build folder, with nfas and mfrun, used to build and run the examples; otherwise it
@@ -74,6 +75,10 @@ EXAMPLE = re.compile(
 
 # One companion block within the companions span: its name and its contents.
 FILE_BLOCK = re.compile(r"```fahr file=([^\n]+)\n(.*?)```", re.S)
+
+# A companion name must be a plain .fahr/.ifahr filename, so it is written inside the example's folder and never escapes it
+# (no `..`, no `/`, no absolute path).
+COMPANION_NAME = re.compile(r"^[A-Za-z0-9_]+\.(ifahr|fahr)$")
 
 # Absolute or private filesystem paths that must never appear on a published page: they leak a local machine's layout and resolve
 # nowhere for a reader. Matched as plain substrings.
@@ -132,6 +137,8 @@ def check(src, config=None, files=None):
         with open(os.path.join(d, "fahr.config"), "w", encoding="utf8") as f:
             f.write(config or "")
         for name, content in (files or {}).items():
+            if not COMPANION_NAME.match(name):
+                continue  # a name that is not a plain .fahr/.ifahr filename could escape the folder; never write it
             with open(os.path.join(d, name), "w", encoding="utf8") as f:
                 f.write(content)
         env = dict(os.environ, MFAHR=TOOLS, FRC_COLOR="never")
@@ -151,6 +158,8 @@ def build_and_run(src, config=None, files=None):
             with open(os.path.join(d, "fahr.config"), "w", encoding="utf8") as f:
                 f.write(config or "")
         for name, content in (files or {}).items():
+            if not COMPANION_NAME.match(name):
+                continue  # a name that is not a plain .fahr/.ifahr filename could escape the folder; never write it
             with open(os.path.join(d, name), "w", encoding="utf8") as f:
                 f.write(content)
         out = os.path.join(d, "a.out")
@@ -183,6 +192,12 @@ def check_companions():
     got_exit, got_out = build_and_run(main, None, files)
     if got_exit != 6:
         problems.append(f"check_reference self-test: the companion example should build and exit 6, and it gave {got_exit} ({got_out!r})")
+    # A companion name is a plain filename only: names that climb out of the folder or name an absolute path are rejected,
+    # and a plain .fahr/.ifahr name is accepted.
+    if any(COMPANION_NAME.match(n) for n in ("../x.fahr", "/tmp/x.fahr", "a/b.fahr", "x.txt")):
+        problems.append("check_reference self-test: a companion name that leaves its folder should be rejected, and the name check allowed one")
+    if not (COMPANION_NAME.match("geometry.ifahr") and COMPANION_NAME.match("geometry.fahr")):
+        problems.append("check_reference self-test: a plain .fahr/.ifahr companion name should be accepted, and the name check refused one")
     return problems
 
 
@@ -230,6 +245,11 @@ def main():
             config = config or None
             files = {n.strip(): c for n, c in FILE_BLOCK.findall(companions)} or None
             examples += 1
+            namebad = [n for n in (files or {}) if not COMPANION_NAME.match(n)]
+            if namebad:
+                for n in namebad:
+                    bad.append(f"{page}.md: companion name {n!r} must be a plain .fahr/.ifahr filename")
+                continue
             status, out = check(code, config, files)
             if kind == "fahr-refused":
                 if status != 1:
