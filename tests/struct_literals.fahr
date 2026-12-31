@@ -1,0 +1,42 @@
+// Struct literals: every field named and given, in any order, wherever a struct goes.
+host void print(read str text) = 1;
+struct Point { panic i64 x; panic i64 y; }
+struct Line { Point from; Point to; }
+struct Pair<A, B> { A first; B second; }
+struct Named { str name; panic i64 in 1..10 rank; panic u8[3] tag; bool on; }
+
+ngc Point mid(read Line l) {
+    ret Point { x: (l.from.x + l.to.x) / 2, y: (l.from.y + l.to.y) / 2 };
+}
+
+ngc panic i64 length2(read Point a, read Point b) {
+    panic i64 dx = b.x - a.x;
+    panic i64 dy = b.y - a.y;
+    ret dx * dx + dy * dy;
+}
+
+ngc option<Point> find(panic i64 in 0..10 k) {
+    if (k == 1) { ret some(Point { x: 1, y: 1 }); }
+    ret none;
+}
+
+ngc panic i64 main() {
+    Point p = Point { y: 2, x: 1 };
+    Line l = Line { from: Point { x: 0, y: 0 }, to: Point { x: 10, y: 20 }, };
+    Point m = mid(l);
+    print(`${p.x} ${p.y} ${l.to.y} ${m.x} ${m.y}\n`);
+    p = Point { x: p.y * 10, y: p.x };
+    Point a = Point { x: 1, y: 1 };
+    Point b = Point { x: 4, y: 5 };
+    print(`${p.x} ${p.y} ${length2(a, b)}\n`);
+    Pair<panic i64, str> q = Pair<panic i64, str> { second: "two", first: 2 };
+    print(`${q.first} ${q.second}\n`);
+    Named n = Named { on: true, tag: "abc", rank: 7, name: "ada" };
+    print(`${n.name} ${n.rank} ${n.tag[2]} ${n.on}\n`);
+    Point f = find(2){(Point { x: -1, y: -2 })};
+    Point g = find(1){(Point { x: -1, y: -2 })};
+    print(`${f.x} ${f.y} ${g.x}\n`);
+    panic i64 r = m.x + m.y;
+    if (r is Undefined) { ret 0; }
+    ret r;
+}

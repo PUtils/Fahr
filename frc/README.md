@@ -474,6 +474,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 
 - **Where values are.** In a register a number is a whole word, and `Undefined` is the lowest one. In memory each type has its own size, and its own lowest number is
   `Undefined`. A struct's fields are in the order they are written.
+  A struct literal, `Point { x: 1, y: 2 }`, works its values out in the order written, each into a register or a place of its own, and then puts them in a place of the
+  frame, cleared first, at their fields. Not yet: a list, a map or a handle as a field's value in one, and a struct literal in HOL4's form.
 - **Each step in its own mode,** as [the definition](../hol/fahrScript.sml) has it. Where frc proved that a number fits, there is no check. `panic` on `i64` is one
   instruction of nanoFahr's. For `clamp`, `assertive`, and ranges that wrap, arithmetic on 64 bits gives the exact result in 128, and a routine puts that in the type.
 - **No check on an index or a divisor,** since each is proved. If frc were wrong there, the program could read or write another of its own variables, and not leave the sandbox.

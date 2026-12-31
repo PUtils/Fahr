@@ -197,7 +197,12 @@ class Parser:
         op, arg = e
         if op == "rule":
             found = self.ends(self.rules[arg], i)
-            return {j: n for j, n in found.items() if self.words_ok(i, j)} if arg == "words" else found
+            if arg == "words":
+                return {j: n for j, n in found.items() if self.words_ok(i, j)}
+            if arg == "fallback" and self.typed_brace(i + 1):
+                # A type's name right after a fallback's { is the type of its value, and not a struct literal's.
+                return self.ends(self.TYPED_FALLBACK, i)
+            return found
         if op in ("lit", "class"):
             n = self.width(op, arg, i)
             self.far = max(self.far, i + n)
@@ -242,6 +247,11 @@ class Parser:
             return 2 if joined else 0
         # A word the grammar gives a meaning only in one place, as send in a protocol, is a NAME elsewhere.
         return int(text == want and kind in ("op", "NAME"))
+
+    TYPED_FALLBACK = ("seq", [("lit", "{"), ("rule", "cast-type"), ("rule", "expr"), ("lit", "}")])
+
+    def typed_brace(self, i):
+        return i + 1 < len(self.toks) and self.toks[i][0] == "TYPENAME" and self.toks[i + 1][1] == "{"
 
     def words_ok(self, i, j):
         words, depth = [], 0

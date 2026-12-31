@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 175 |
-| **Pending** | Decided; its page is not yet written | 71 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 176 |
+| **Pending** | Decided; its page is not yet written | 70 |
 | | Total | 246 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -33,8 +33,8 @@ A new page is written once its feature is designed.
 | [`bool`](bool.md) | Written |  |
 | [`void`](void.md) | Written |  |
 | [Arrays](array.md) | Written |  |
-| [`struct`](struct.md) | Written | `ordered` keeps its order, and `lazy` allows `over` on all of it: [sizes](../design.md#sizes-bit-casts-and-no-unions). A literal is [still open](../design.md#what-is-still-open) |
-| Struct literals | Pending | `Point { x: 1, y: 2 }`: every field named and given, in any order. Needs its page: [struct literals](../design.md#struct-literals) |
+| [`struct`](struct.md) | Written | `ordered` keeps its order, and `lazy` allows `over` on all of it: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
+| [Struct literals](struct-literal.md) | Written | `Point { x: 1, y: 2 }`: every field named and given, in any order: [struct literals](../design.md#struct-literals) |
 | Pointers: `*`, `&`, `ptr`, `adr` | Pending | Both `T *` with `&` and `ptr<T>` with `pointer_to`: [memory](../design.md#memory) |
 | [Range types, `T in from..to`](range-type.md) | Written | An [overflow mode](../design.md#overflow-modes) is optional: without one every write is proved in range, with one it handles a value outside, at the range's ends |
 | [`i128`](i128.md) | Written | Signed 128-bit integer, several words: [number widths](../design.md#number-widths) |

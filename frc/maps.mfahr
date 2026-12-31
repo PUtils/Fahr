@@ -1046,10 +1046,24 @@ i64 in 0..9 sort_method_of(i64 in 0..NODES k) {
     ret 0;
 }
 
-// The arguments after the first of each call to sort are words, which are not typed as values.
+// The arguments after the first of each call to sort are words, which are not typed as values, and so are a struct literal's field names.
 void mark_sort_words() {
     for (i64 n = 1; n < NODES; n++) {
         if (n >= nodes) { ret; }
+        if (is_rule(n, R_FALLBACK) and sort_of(kid(n, 1)) == K_TYPENAME and is_rule(kid(n, 2), R_PRIMARY) and sort_of(node_child[kid(n, 2)]) == K_LBRACE) {
+            // f(){Point { x: 0 }} reads as a map given as a Point.
+            complain(kid(n, 1), "a struct literal in a fallback is in parentheses, as in {(Point { x: 0 })}");
+            ret;
+        }
+        if (is_struct_literal(n)) {
+            // A struct literal's field names are words too.
+            i64 in 0..NODES b = first_field_given(n);
+            for (i64 i = 0; i < NODES; i++) {
+                if (b == 0) { break; }
+                sort_word[b] = true;
+                b = next_field_given(b);
+            }
+        }
         if (sort_call(n) != 0) {
             sort_word[node_child[n]] = true;
             i64 in 0..NODES a = first_argument(n);
