@@ -875,7 +875,7 @@ void type_place(i64 in 0..NODES n) {
                 }
             }
             t = ty_elem[t];
-        } else if (sort_of(first) == K_DOT and (is_text(t) or node_next[second] != 0 and method_of(name_at_node(second)) == SM_TO_STR)) {
+        } else if (sort_of(first) == K_DOT and (is_text(t) or node_next[second] != 0 and (method_of(name_at_node(second)) == SM_TO_STR or method_of(name_at_node(second)) == SM_JOIN))) {
             t = type_method(k, t);
             if (t == 0) { ret; }
             if (node_meth[k] == SM_NAMED) {

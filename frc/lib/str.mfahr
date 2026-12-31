@@ -208,6 +208,15 @@ i64 in 0..POS str_matches(read u8[] a, read u8[] p) {
     ret n;
 }
 
+// The first byte p is at in a, or -1. split looks for each separator from where the one before ended.
+i64 in -1..POS str_find(read u8[] a, read u8[] p) {
+    for (i64 i = 0; i < POS; i++) {
+        if (i > a.len - p.len) { break; }
+        if (is_at(a, i, p)) { ret i; }
+    }
+    ret -1;
+}
+
 // -1, 0 or 1, as a is before b, the same, or after: by bytes, which is by code points
 i64 in -1..2 str_compare(read u8[] a, read u8[] b) {
     for (i64 i = 0; i < a.len; i++) {
@@ -225,6 +234,36 @@ i64 in -1..2 str_compare(read u8[] a, read u8[] b) {
 // ---- Making a str: each writes into d, from byte at, and gives where it ended ----
 
 i64 in 0..POS str_copy(read u8[] a, edit u8[] d, i64 in 0..POS at) { ret copy_bytes(a, 0, len_of(a), d, at); }
+
+// The length word of a str kept at byte at of a: 8 bytes, the low first, of which a str's length takes at most 4
+i64 in 0..POS length_at(read u8[] a, i64 in 0..POS at) {
+    i64 in 0..4294967296 v = 0;
+    i64 in 1..16777217 m = 1;
+    for (i64 i = 0; i < 4; i++) {
+        i64 j = at + i;
+        if (j in 0..a.len) {
+            i64 more = v + (a[j] as i64) * m;
+            if (more in 0..4294967296) { v = more; }
+        }
+        if (m < 65537) { m = m * 256; }
+    }
+    if (v in 0..POS) { ret v; }
+    ret 0;
+}
+
+// join: the count strs of an array, one every stride bytes, each its length word and then its bytes, with p between them
+i64 in 0..POS str_join(read u8[] a, i64 in 0..POS count, i64 in 0..POS stride, read u8[] p, edit u8[] d) {
+    i64 in 0..POS at = 0;
+    for (i64 i = 0; i < count; i++) {
+        if (i > 0) { at = copy_bytes(p, 0, len_of(p), d, at); }
+        i64 base = i * stride else { ret at; };
+        if (not (base in 0..POS)) { ret at; }
+        i64 in 0..POS n = length_at(a, base);
+        i64 in 0..POS from = past(base, 8);
+        at = copy_bytes(a, from, past(from, n), d, at);
+    }
+    ret at;
+}
 
 // A position as slice has it: from the end if below 0, and kept inside
 i64 in 0..POS clip(i64 in NEG..POS i, i64 in 0..POS n) {

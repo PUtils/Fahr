@@ -83,6 +83,8 @@
 @SM_NAMED (24)            // .replaceIndex itself, which the next suffix finishes
 @SM_BIND_TEXT (25)        // fahr_bind_text(buf, at, n), in a bind form only
 @SM_BIND_VIEW (26)        // fahr_bind_view(a, n), in a bind form only
+@SM_SPLIT (27)
+@SM_JOIN (28)             // on an array of str
 
 // The most bytes fahr_bind_text makes: a call's input, less its first word
 @BIND_TEXT_ROOM (4088)

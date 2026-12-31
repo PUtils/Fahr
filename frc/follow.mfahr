@@ -503,6 +503,11 @@ i64 in 0..NODES follow_declaration(i64 in 0..NODES n) {
         has_value(s);
         ret 0;
     }
+    if (ty_form[sym_type[s]] == F_LIST and written_split(no_parens(value))) {
+        prove_given(value, sym_type[s]);
+        has_value(s);
+        ret 0;
+    }
     if (ty_form[sym_type[s]] == F_LIST) {
         // The elements it starts with
         i64 in 0..NODES a = first_element(value);

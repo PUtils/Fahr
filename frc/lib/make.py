@@ -158,6 +158,8 @@ def cases(rng, count):
             (f"str_starts({a}, {b})", int(s.startswith(p))),
             (f"str_ends({a}, {b})", int(s.endswith(p))),
             (f"str_compare({a}, {b})", (s > p) - (s < p)),
+            (f"str_find({a}, {b})", s.encode().find(p.encode())),
+            (f"join3({a}, {c}, {lit(lo)}, {b}, {min(k + 1, 3)}, d)", p.join([s, t, lo][:min(k + 1, 3)])),
         ]
         if s:
             q = rng.randrange(-len(s), len(s))
@@ -209,6 +211,25 @@ i64 in 0..POS wide4(u64 a, u64 b, u64 c, u64 e, bool minus, edit u8[] d) {
     w[2] = c;
     w[3] = e;
     ret str_wide(w, minus, d);
+}
+
+// x, y and z as join takes them, each in 40 bytes: its length word, and its bytes
+i64 in 0..POS join3(read u8[] x, read u8[] y, read u8[] z, read u8[] p, i64 in 0..4 n, edit u8[] d) {
+    u8[120] arr = 0;
+    put_str(arr, 0, x);
+    put_str(arr, 40, y);
+    put_str(arr, 80, z);
+    ret str_join(arr, n, 40, p, d);
+}
+
+void put_str(edit u8[120] arr, i64 in 0..81 at, read u8[] x) {
+    i64 n = x.len;
+    if (n in 0..256) { arr[at] = n as u8; }
+    for (i64 i = 0; i < 32; i++) {
+        if (i >= x.len) { break; }
+        i64 j = at + 8 + i;
+        if (j in 0..120) { arr[j] = x[i]; }
+    }
 }
 
 host void print(read u8[] text) = 1;
@@ -281,7 +302,7 @@ i64 main() {
 # The routines frc calls, with the name frc has for each
 PUBLIC = ["count_points", "str_index_of", "str_last_index", "str_starts", "str_ends", "str_matches", "str_compare", "str_copy", "str_slice",
           "str_slice_from", "str_at", "str_repeat", "str_pad", "str_swap", "str_swap_last", "str_upper", "str_lower", "str_trim", "str_uint",
-          "decode_at", "width_at", "str_wide"]
+          "decode_at", "width_at", "str_wide", "str_find", "str_join"]
 
 
 def segments(asm):

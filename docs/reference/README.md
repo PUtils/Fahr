@@ -5,8 +5,8 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 176 |
-| **Pending** | Decided; its page is not yet written | 70 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 177 |
+| **Pending** | Decided; its page is not yet written | 69 |
 | | Total | 246 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
@@ -191,7 +191,7 @@ A new page is written once its feature is designed.
 | [`toStr()`](to-str.md) | Written | A `str` of an integer, a `bool` or a `str`; how a value enters a join or template |
 | [`count()` on a `str`](count.md) | Written | Its length in code points, beside `s.len` in bytes |
 | [`keep`](keep.md) | Written | Copies a string out of its scope's arena under `ngc`, so it outlives the block |
-| `split`, `join` | Pending | Split a string on a separator, and join an array with one: [strings](../design.md#strings) |
+| [`split`, `join`](split.md) | Written | Split a string on a separator into a `list<str>`, and join an array of `str` with one |
 | [`sort`](sort.md) | Written | `sort(xs)` sorts an array or a `list<T>` in place, by a method the compiler picks or the one named. [sort](../design.md#sort) |
 | [`sorted`](sorted.md) | Written | A sorted copy, leaving the input as it was. [sort](../design.md#sort) |
 | [`sortStable`, `sortedStable`](sort-stable.md) | Written | The stable version, or a compile error that says why. [sort](../design.md#sort) |

@@ -47,6 +47,7 @@ GIVES = {
     "gc.fahr": (0, "count 101 total 151500\nwide 2449965000\nworker 3 21003\nworker 2 21002\nworker 1 21001\n"),
     "defrag.fahr": (0, "list 20100 20100 12216 0\ntable 3267 34 3267 34 3267 34 0 100\nbig 2415 2415 2415 2415\n"),
     "list_values.fahr": (0, "18729000 101\n"),
+    "split_join.fahr": (3, "[a][b][c] 3\n[a][][b][] 4\n[][a] 2\n[] 1\n[h][\u00e9][l][l][o] 5\n 0\n[one][two][three] 3\n[no sep here] 1\n<to><be><or>\n<><a>\n<x><y><>\n<ab>\nada, bob, carol\nxy ADA-BOB-CAROL\nann & ben\n"),
     "list_text.fahr": (0, "ada bob a rather long name carol dave! 5\nada dave! 4\n1=one 2=two 3=three and more three and more 3\n"),
     "nested.fahr": (0, "ann ben cy 51000\n"),
     "map_edit.fahr": (0, "1:21 2:42 5,7\n"),

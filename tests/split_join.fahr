@@ -1,0 +1,50 @@
+host void print(read str text) = 1;
+
+struct Team { str[2] names; panic i64 size; }
+
+// Each piece of a split, in brackets, and how many there are
+ngc void show(read str s, read str sep) {
+    list<str> parts = s.split(sep);
+    for (str p in parts) { print(`[${p}]`); }
+    print(` ${parts.len}\n`);
+}
+
+ngc list<str> words(read str s) {
+    ret s.trim().split(" ");
+}
+
+ngc void each(read list<str> parts) {
+    for (str p in parts) { print(`<${p}>`); }
+    print(`\n`);
+}
+
+ngc panic i64 main() {
+    show("a,b,c", ",");
+    show("a,,b,", ",");
+    show(",a", ",");
+    show("", ",");
+    show("héllo", "");
+    show("", "");
+    show("one and two and three", " and ");
+    show("no sep here", ";");
+    list<str> w = words("  to be or  ");
+    each(w);
+    w = "aaa".split("aa");
+    each(w);
+    w = "x😀y😀".split("😀");
+    each(w);
+    w = "ab".split("abc");
+    each(w);
+    str[3] names = ["ada", "bob", "carol"];
+    str all = names.join(", ");
+    print(`${all}\n`);
+    str[2] two = ["x", "y"];
+    print(`${two.join("")} ${names.join("-").upper()}\n`);
+    Team t = 0;
+    t.names[0] = "ann";
+    t.names[1] = "ben";
+    str sep = " & ";
+    print(`${t.names.join(sep)}\n`);
+    list<str> back = "x, y, z".split(", ");
+    ret back.len;
+}

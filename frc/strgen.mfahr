@@ -9,6 +9,7 @@
 @LW_NUMBER (4)
 @LW_AREA (5)        // the bytes of a place in the frame
 @LW_TAB (6)         // the Unicode tables
+@LW_SLOT (7)        // the word at a place in the frame
 
 void lib_word(u8 kind, i64 in LOW..HIGH v) {
     if (lw_count >= 12) {
@@ -44,6 +45,8 @@ void word_into(i64 in 0..12 i, i64 in 0..16 r) {
         li(r, v);
     } else if (kind == LW_AREA) {
         if (v in 0..MEM) { frame_address(r, plus(v, 8)); }
+    } else if (kind == LW_SLOT) {
+        if (v in 0..MEM) { mem("load64", r, SP, v); }
     } else if (kind == LW_TAB) {
         tab_used = true;
         li(r, tab_start);
@@ -363,6 +366,19 @@ void do_str_method(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
         if (m == SM_REPLACE) { lib_word(LW_NUMBER, -1); }
         if (m == SM_REPLACE_FIRST) { lib_word(LW_NUMBER, 0); }
         if (m == SM_REPLACE_LAST) { str_into(SR_SWAP_LAST, k, temp, 0); } else { str_into(SR_SWAP, k, temp, 0); }
+    } else if (m == SM_SPLIT) {
+        do_split(k, temp);
+    } else if (m == SM_JOIN) {
+        // The array's elements, each with room for the longest str an array holds
+        i64 in 0..MEM stride = round_up(plus(inner_cap, 8), 8);
+        i64 in 0..MEM count = 0;
+        if (ty_len[t] in 0..MEM) { count = ty_len[t]; }
+        lib_word(LW_TEMP, temp);
+        lib_word(LW_NUMBER, times(count, stride));
+        lib_word(LW_NUMBER, count);
+        lib_word(LW_NUMBER, stride);
+        lib_str(a);
+        str_into(SR_JOIN, k, temp, 0);
     } else if (m == SM_REPLACE_INDEX) {
         // [n] is in a, then what to find and what to put there
         lib_str(temp);
