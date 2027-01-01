@@ -231,6 +231,10 @@ void do_wide_str(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
 
 void do_to_str(i64 in 0..NODES k, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
     if (is_text(t)) { ret; }
+    if (t == t_tbool or is_tbools(t)) {
+        tbool_str(t, temp);
+        ret;
+    }
     if (t == t_bool) {
         // "true" and "false"
         i64 in 0..MEM area = str_area(8);
@@ -586,4 +590,70 @@ i64 in 0..MEM value_bytes(i64 in 0..SYMS s) {
 // The routines that were called, and the tables, at the end of the code
 void str_routines() {
     say_routines(str_used);
+}
+
+// r4 gets the character of the tbool in r4: - for unknown, 0 or 1. Uses r3 and r5.
+void tbool_char() {
+    op3("eq", 5, 4, ZR);
+    op3("add", 5, 5, 5);
+    li(3, 47);
+    op3("add", 4, 4, 3);
+    op3("sub", 4, 4, 5);
+}
+
+// toStr() of a tbool, or of the tbool array at the address in temp: a character for each position, the highest first, as a 0t literal
+// has them.
+void tbool_str(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    i64 in 0..16 v = taken(temp, SA);
+    if (t == t_tbool) {
+        i64 in 0..MEM one = str_area(1);
+        move(4, v);
+        tbool_char();
+        mem("store8", 4, SP, plus(one, 8));
+        li(3, 1);
+        mem("store64", 3, SP, one);
+        i64 in 0..16 r = into(temp, SB);
+        frame_address(r, one);
+        hold(temp, r);
+        ret;
+    }
+    i64 in 0..LONG count = ty_len[t];
+    i64 in 0..STR_MOST1 cap = 0;
+    if (count in 0..STR_MOST1) { cap = count; }
+    i64 in 0..MEM area = str_area(cap);
+    i64 in 0..MEM ones = times(tbool_words(t), 8);
+    i64 in 0..MEM back = new_label();
+    // r1 counts the positions up from 0, and r2 is where each one's character goes, from the last byte down.
+    move(1, ZR);
+    frame_address(2, plus(area, plus(7, cap)));
+    put_label(back);
+    li(4, 6);
+    op3("shr", 3, 1, 4);
+    li(4, 3);
+    op3("shl", 3, 3, 4);
+    op3("add", 3, 3, v);
+    mem("load64", 4, 3, 0);
+    mem("load64", 3, 3, ones);
+    li(5, 63);
+    op3("and", 5, 1, 5);
+    op3("shr", 4, 4, 5);
+    op3("shr", 3, 3, 5);
+    li(5, 1);
+    op3("and", 4, 4, 5);
+    op3("and", 3, 3, 5);
+    op3("shl", 3, 3, 5);
+    op3("or", 4, 4, 3);
+    tbool_char();
+    mem("store8", 4, 2, 0);
+    li(3, 1);
+    op3("sub", 2, 2, 3);
+    op3("add", 1, 1, 3);
+    li(3, cap);
+    op3("ltu", 3, 1, 3);
+    jump_if(3, back);
+    li(3, cap);
+    mem("store64", 3, SP, area);
+    i64 in 0..16 r = into(temp, SB);
+    frame_address(r, area);
+    hold(temp, r);
 }
