@@ -54,6 +54,8 @@ A key **provider**, not a key, since where the key is at run time is the threat 
 - **A number, `reverse(32)`, is not a provider, and is refused.** A key generated at compile time and built into the program is the literal case with
   more bits. Making a key is its own step, `frc keygen 32 > level2.key`, so a build stays a pure function of the source and the key files, and the same
   source and keys give the same bytes.
+- **`frc keygen N [-o FILE] [--hex]`** (decided 2027-01-01) writes N bytes, 32 or more, from the system's random source: raw, as nanoFahr's
+  `nfkeygen` does, so a key file is its bytes and nothing else, or as hex digits with `--hex`. The raw bytes never go to a terminal.
 - **A passphrase goes through a slow key derivation** (Argon2id). Its cost, not the passphrase's length, is what slows a guesser down. The compiler
   warns on low entropy, never on a short count of characters.
 - **Until frc has Argon2id, a literal is a key written out** (decided 2027-01-01): exactly 64 hex digits, its 32 bytes, as `frc keygen 32 --hex`

@@ -687,6 +687,14 @@ the bytecode level, and with it the source level switches on. The format is [`de
 - **Catching a stale sidecar.** `target code_len` is the number of instructions, which the debugger checks against the program, and
   `filehash` is a hash of the source, to catch an edit.
 
+## `frc keygen`
+
+`frc keygen N [-o FILE] [--hex]` makes a key for [`reverse(key) { }`](../docs/reverse.md): N bytes, 32 or more, from the system's random
+source. Without `--hex` they are written as they are, as nanoFahr's `nfkeygen` writes them, so a key file is its bytes and `file("k.key")` reads
+it straight; they never go to a terminal. With `--hex` they are hex digits and a new line, and 32 bytes are the 64 digits a key written in the
+program takes. `-o` writes a file that only its owner can read. Making a key is its own step, so a build stays a function of its source and its
+key files. [`keygen.sh`](keygen.sh) does it.
+
 ## `frc repl`
 
 Fahr is a whole-program language that is checked, proved and compiled: it has no top-level evaluation, every statement lives in a

@@ -537,6 +537,52 @@ def check_progress(bad):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_keygen(bad):
+    """frc keygen N [-o FILE] [--hex]: N bytes from the system, a file only its owner reads, hex digits with --hex, and never raw bytes to a terminal."""
+    launcher = os.path.join(ROOT, "frc", "frc")
+
+    def keygen(*args):
+        return subprocess.run([launcher, "keygen", *args], capture_output=True, timeout=60)
+    r = keygen("32")
+    if r.returncode != 0 or len(r.stdout) != 32:
+        bad.append(f"frc keygen 32 gives {r.returncode} and {len(r.stdout)} bytes, not 32")
+    if keygen("32").stdout == r.stdout:
+        bad.append("frc keygen 32 gave the same key twice")
+    r = keygen("32", "--hex")
+    if r.returncode != 0 or not re.fullmatch(rb"[0-9a-f]{64}\n", r.stdout):
+        bad.append(f"frc keygen 32 --hex gives {r.returncode} and {r.stdout!r}, not 64 hex digits")
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "k.key")
+        r = keygen("48", "-o", path)
+        if r.returncode != 0 or r.stdout or os.path.getsize(path) != 48 or os.stat(path).st_mode & 0o077:
+            bad.append(f"frc keygen 48 -o k.key gives {r.returncode}, {r.stdout!r}, and a file of {os.path.getsize(path)} bytes, mode {os.stat(path).st_mode:o}")
+        if os.listdir(d) != ["k.key"]:
+            bad.append(f"frc keygen -o leaves {os.listdir(d)}")
+    for args, part in [(("31",), "a key is from 32"), ((), "usage: frc keygen"), (("x",), "usage: frc keygen"), (("32", "32"), "usage: frc keygen"),
+                       (("32", "-o"), "usage: frc keygen"), (("123456789",), "a key is from 32")]:
+        r = keygen(*args)
+        if r.returncode != 2 or r.stdout or part not in r.stderr.decode():
+            bad.append(f"frc keygen {' '.join(args)} gives {r.returncode}, {r.stdout!r} and {r.stderr!r}, not {part!r}")
+    # A terminal gets hex digits, never the raw bytes.
+    import pty
+    for args, raw in [(("32",), True), (("32", "--hex"), False)]:
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execv(launcher, [launcher, "keygen", *args])
+        said = b""
+        while True:
+            try:
+                got = os.read(fd, 1024)
+            except OSError:
+                break
+            if not got:
+                break
+            said += got
+        status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+        if raw and (status != 2 or b"do not go to a terminal" not in said) or not raw and (status != 0 or not re.search(rb"[0-9a-f]{64}", said)):
+            bad.append(f"frc keygen {' '.join(args)} on a terminal gives {status} and {said!r}")
+
+
 def check_registry(bad):
     """The launcher's registry source (frc/pkg.sh with FRC_REGISTRY): a library is fetched from a local registry by
     version, its bundle checked against the sha256 src-digest (always) and the index signature (best-effort,
@@ -1623,6 +1669,7 @@ def main():
     check_stdlib(bad)
     check_packages(bad)
     check_registry(bad)
+    check_keygen(bad)
     check_builds(bad)
     check_progress(bad)
     check_sigdiff(bad)
