@@ -362,26 +362,22 @@ Only `fahr.config` says whether a file uses `cbit`. The file itself does not.
 **Decided 2026-12-25.** A `tbool` position is true, false or unknown. Many positions are shown as `10-01`, with `-` for an unknown
 one. It is a type of its own, for any program, and has nothing to do with [`secret`](#encrypted-regions-crypt-and-secret).
 
-- **Two planes.** One plane holds each position's value, and the other whether it is known, packed as tightly as they go.
+- **Two planes** (decided 2027-01-01). A known-zero plane and a known-one plane, packed as tightly as they go. An unknown position
+  has neither bit set. There is no bit whose value does not matter. Both bits set is the one invalid state, and no operation or
+  constructor ever makes it.
+- **The type and its literals** (decided 2027-01-01). One `tbool` is one position, and a sequence is an ordinary array, as
+  `tbool[8]`. A literal has a prefix, as hex does: `0t10-01`, with `-` for unknown and the leftmost digit the highest position.
 - **A library type, not new instructions.** frc lowers each operation to the word operations nanoFahr already has, a few per 64
   positions, and to the SIMD module's bit operations for bulk work. The machine and its proofs gain nothing; each operation is
   proved to give its three-valued table.
 - **Kleene's logic** (decided 2026-12-25). Not unknown is unknown. False and anything is false, and true and unknown is unknown. True or
   anything is true, and false or unknown is unknown. Xor with unknown is unknown. `a ==> b` is `not a or b`, so unknown implies
   unknown is unknown.
-- **The strict cast** gives an ordinary binary value, and is allowed only once no position is unknown.
+- **The strict cast** (decided 2027-01-01) gives an ordinary binary value, in two forms. `x as u8`, or another width, is refused at
+  compile time unless frc proves every position known. `known(x)` gives an `option`, checked at run time.
 - **The random cast** gives every unknown position a random value, each one uniform, through the `entropy` host call. Being a host
   call, it leaves the machine deterministic.
-
-**Open:**
-
-| Question | Options |
-|---|---|
-| **The two planes** | A value plane and a known plane; or a known-zero plane and a known-one plane, which has no bit whose value does not matter |
-| **The bit that does not matter** | With a value plane, the value at an unknown position is kept 0 by every operation, or masked by every reader |
-| **The type and its literals** | `tbool` with arrays, as `tbool[8]`, or a sized type. A literal with a prefix, as `0t10-01`, or a string-like one |
-| **The strict cast** | `x as u8`, refused unless every position is proved known, or `known(x)` giving an `option`, or both |
-| **A fill from a seed** | A pure `fill(x, seed)` beside the random cast, for tests that give the same result every run |
+- **A fill from a seed** (decided 2027-01-01). `fill(x, seed)` is pure, beside the random cast, and gives the same result every run.
 
 ### Implication and equivalence
 
@@ -2399,7 +2395,7 @@ The language was decided from 2026-11-22 to 2026-12-13. These are left, and none
 |---|---|
 | **Whether more breaks from microFahr are added** | [Fahr extends microFahr](#fahr-extends-microfahr) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
-| **The planes and the literals of `tbool`** | [Three-valued bits](#three-valued-bits-tbool) |
+| **The rest of `tbool`'s surface:** its operators, indexing one position, what `known` gives, how the random cast is spelled | [Three-valued bits](#three-valued-bits-tbool) |
 
 ## Order
 

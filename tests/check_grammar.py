@@ -10,7 +10,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLASSES = {"NAME", "TYPENAME", "INTTYPE", "FLOATTYPE", "BIGTYPE", "INT", "FLOAT", "CHAR", "STRING", "CSTRING", "TEMPLATE", "TRY", "RAW"}
+CLASSES = {"NAME", "TYPENAME", "INTTYPE", "FLOATTYPE", "BIGTYPE", "INT", "FLOAT", "CHAR", "STRING", "CSTRING", "TEMPLATE", "TRY", "RAW", "TBITS"}
 INTTYPES = {s + n for s in "iu" for n in ("4", "8", "16", "32", "64", "128", "256")}
 FLOATTYPES = {"f8p", "f8r", "f16", "f32", "f64", "f128", "f256"}
 BUILT_IN = {"chan", "thread", "list", "map", "option", "result", "future"}
@@ -22,6 +22,7 @@ ESCAPE = r"""\\(?:[nt0\\'"]|u\{[0-9a-fA-F]+\})"""
 TOKEN = re.compile(r"""(?P<space>\s+|//[^\n]*|/\*.*?\*/)
   |(?P<CSTRING>c"(?:ESC|[^"\\\n])*")
   |(?P<FLOAT>\d+\.\d+(?!\w))
+  |(?P<TBITS>0t[01-](?:_?[01-])*(?![\w-]))
   |(?P<INT>(?:0x[0-9a-fA-F](?:_?[0-9a-fA-F])*|0b[01](?:_?[01])*|\d(?:_?\d)*)(?!\w))
   |(?P<NAME>[A-Za-z_](?:\w|-(?=[A-Za-z_]))*)
   |(?P<CHAR>'(?:ESC|[^'\\\n])')

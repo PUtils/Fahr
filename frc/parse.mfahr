@@ -61,7 +61,7 @@ i64 in 0..NAMES next_word(read u8[] text, edit i64 in 0..PAST from, u8 end) {
 
 void load_words(read u8[] text) {
     i64 in 0..PAST from = 0;
-    for (i64 k = K_RAW + 1; k < KINDS; k++) {
+    for (i64 k = K_TBITS + 1; k < KINDS; k++) {
         i64 in 0..NAMES n = next_word(text, from, ' ');
         name_word[n] = k;
         kind_name[k] = n;
@@ -110,6 +110,7 @@ void say_kind(i64 in 0..KINDS kind) {
     if (kind == K_NAME) { say("a name"); ret; }
     if (kind == K_TYPENAME) { say("a type's name"); ret; }
     if (kind == K_INT) { say("a number"); ret; }
+    if (kind == K_TBITS) { say("three-valued bits, as 0t10-01"); ret; }
     if (kind == K_STRING) { say("text in double quotes"); ret; }
     if (kind == K_INTTYPE) { say("an integer type"); ret; }
     if (kind == K_RAW) { say("a block in braces"); ret; }
