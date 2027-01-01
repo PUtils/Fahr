@@ -878,7 +878,8 @@ option = "cbit" ( scope | "exclude" files )
        | "libs" "{" { library } "}"
        | "publish" ( "sources" ";" | "file" list )
        | "package" "{" { ( "name" | "version" ) STRING ";" } "}"
-       | "access" "{" { access } "}" ;
+       | "access" "{" { access } "}"
+       | "reverse" "{" { reverse-entry } "}" ;
 word-order = "(" ordered-word { ordered-word } ")" ;
 ordered-word = "recursive" | "unbound" | "gc" | "hot" | "nondet" | "async" | "throws" ;
 scope = "all" ";" | files ;
@@ -889,6 +890,8 @@ access = ( "files" STRING right { right }
          | "net" ( STRING | "listen" INT )
          | "limit" ( "files" | "net" ) INT ) ";" ;
 right = "read" | "write" | "create" | "remove" ;
+reverse-entry = ( STRING | "key" key-source ) key-source ";" ;
+key-source = STRING | NAME "(" [ STRING ] ")" ;
 ```
 
 ```fahr-config
@@ -931,6 +934,12 @@ access {
     limit files 64;
     limit net 8;
 }
+reverse {
+    "src/level2.fahr" file("keys/level2.key");
+    "src/boss.fahr" env("BOSS_KEY");
+    "src/intro.fahr" "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+    key env("BOSS_KEY") "keys/boss.key";
+}
 ```
 
 ```fahr-config
@@ -941,6 +950,11 @@ recursion enable file function { "src/parse.fahr"; "src/walk.fahr"; }
 ```fahr-config-refused
 memory ngc all;
 ```
+
+**`reverse { }`** encrypts whole files with no change to their code, as [`reverse(key) { }`](reverse.md) does a block: each entry is a file, in
+quotes, and where its key comes from at run time, as in the statement but for `from`, which needs a value of the program. An entry that starts
+with `key` is for the build: a provider that gives the key only at run time, and the file the build reads that key from to encrypt, so a build
+is a function of its source and its key files. A `file("path")` provider needs none, since the build reads the same file.
 
 ## Settled by writing this down
 

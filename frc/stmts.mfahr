@@ -1882,6 +1882,13 @@ bool place_uses(i64 in 0..SYMS f) {
 void find_reverse_regions() {
     revs = 0;
     bool any = false;
+    // fahr.config encrypts the whole file: its key is a region of no block, the first, which every function is in when no block holds it.
+    if (file_keyed) {
+        revs = 1;
+        rev_node[1] = 0;
+        rev_fn[1] = 0;
+        any = true;
+    }
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
         sym_region[s] = 0;
@@ -1941,6 +1948,7 @@ void find_reverse_regions() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
         if (compiled_function(s) and (not sym_placed[s] or s == start)) { sym_region[s] = 0; }
+        if (compiled_function(s) and file_keyed and sym_region[s] == 0) { sym_region[s] = 1; }
     }
     // What is used by encrypted code, in the end, and stays plain, is said.
     for (i64 f = 1; f < SYMS; f++) {
@@ -1957,7 +1965,7 @@ void find_reverse_regions() {
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms) { break; }
         if (compiled_function(s)) {
-            if (sym_inside[s] and sym_region[s] == 0 and warn(sym_node[s])) {
+            if (sym_inside[s] and sym_region[s] == 0 and not file_keyed and warn(sym_node[s])) {
                 say("this function is used inside reverse, and outside it or as a value too, so its code is not encrypted\n");
             }
         }

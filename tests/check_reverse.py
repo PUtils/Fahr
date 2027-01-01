@@ -63,6 +63,13 @@ ngc modulo i64 main() {{
     ret r;
 }}
 """, 42, 2),
+    "a whole file from fahr.config, with a block of its own": (f"""ngc modulo i64 g(modulo i64 x) {{ ret x + 1; }}
+ngc modulo i64 main() {{
+    modulo i64 a = g(1);
+    reverse("{K2}") {{ a = g(a) * 10; }}
+    ret a;
+}}
+""", 30, 4, f'reverse {{ "a.fahr" "{K1}"; }}\n'),
 }
 
 
@@ -97,10 +104,15 @@ def main():
         subprocess.run(["cc", "-std=c11", "-O2", "-I", tools, "-o", opener, os.path.join(ROOT, "tests", "reverse_open.c"),
                         os.path.join(tools, "nf_crypto.c")], check=True)
         nfas = os.path.join(MFAHR, "nfas")
-        for name, (src, want, regions) in PROGRAMS.items():
+        for name, (src, want, regions, *config) in PROGRAMS.items():
             path = os.path.join(d, "a.fahr")
             with open(path, "w") as f:
                 f.write(src)
+            if os.path.exists(os.path.join(d, "fahr.config")):
+                os.remove(os.path.join(d, "fahr.config"))
+            if config:
+                with open(os.path.join(d, "fahr.config"), "w") as f:
+                    f.write(config[0])
             r = subprocess.run([LAUNCHER, "asm", path, "--concise"], capture_output=True, text=True, cwd=d)
             if r.returncode != 0:
                 bad.append(f"{name}: frc asm gives {r.returncode}: {r.stdout[-400:]}{r.stderr[-400:]}")

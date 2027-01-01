@@ -644,7 +644,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   cannot be turned off, and any other provider can throw `Undefined`. A function used only inside a block goes with it, and frc says when one
   used inside stays plain, because it is used outside too or as a value. With a key written in the program, `frc asm` marks each block and
   each such function between labels, with a `.keyslot` for each block and a `.reverse` for each stretch of instructions under a key, and nfas encrypts
-  them. `frc build` stops there, since no runner decrypts code yet, and a key from a provider waits for nfas to take one.
+  them. `frc build` stops there, since no runner decrypts code yet, and a key from a provider waits for nfas to take one. `reverse { }` in
+  fahr.config covers whole files the same way, and checks that the build has a key file for each key that comes only at run time.
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
   `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 
