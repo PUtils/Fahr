@@ -619,6 +619,7 @@ i64 in 0..SYMS declare(i64 in 0..NODES n, u8 what, i64 in 0..TYPES type, i64 in 
     sym_type[s] = type;
     sym_node[s] = node;
     sym_pass[s] = P_COPY;
+    sym_most[s] = 0;
     sym_depth[s] = 0;
     if (what == S_LOCAL) { sym_depth[s] = deep + 1; }
     name_sym[name_at_node(n)] = s;

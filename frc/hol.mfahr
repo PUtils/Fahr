@@ -884,6 +884,10 @@ void hol_assign(i64 in 0..SYMS s, i64 in 0..TYPES t, i64 in 0..NODES value) {
 // What is done if the variable just written, or part of it, is Undefined. Gives the block that is left open, if there is one.
 i64 in 0..NODES hol_handler(i64 in 0..NODES h, i64 in 0..NODES place, i64 in 0..SYMS s, i64 in 0..TYPES t) {
     if (h == 0) { ret 0; }
+    if (is_text(t)) {
+        not_yet(h, "an else on a str that has a most");
+        ret 0;
+    }
     hol_next();
     say("If (IsUndefined ");
     hol_dest(t);
@@ -920,7 +924,7 @@ i64 in 0..NODES hol_declaration(i64 in 0..NODES n) {
     // One with no value yet is nothing to do: it has one before it is read.
     if (value == 0) { ret 0; }
     hol_assign(s, node_over[n], value);
-    ret hol_handler(node_next[value], 0, s, node_over[n]);
+    ret hol_handler(handler_of(value), 0, s, node_over[n]);
 }
 
 i64 in 0..NODES hol_simple(i64 in 0..NODES n) {
@@ -982,7 +986,7 @@ i64 in 0..NODES hol_simple(i64 in 0..NODES n) {
             put(' ');
             hol_expression(value);
         }
-        ret hol_handler(node_next[value], a, s, t);
+        ret hol_handler(handler_of(value), a, s, t);
     }
     i64 in 0..NODES place = a;
     bool up = sort_of(b) == K_UP;

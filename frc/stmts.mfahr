@@ -1106,6 +1106,37 @@ i64 in 0..NODES check_handler(i64 in 0..NODES h, i64 in 0..TYPES t) {
     ret last_kid(h);
 }
 
+// What is done if a value does not fit in a str that has a most. It is needed only where the value could be longer, which is known once
+// every str is sized: then fit_handlers checks it.
+i64 in 0..NODES check_fit_handler(i64 in 0..NODES h) {
+    if (h == 0) { ret 0; }
+    if (sort_of(h) == K_SKIP) {
+        i64 in 0..TYPES r = sym_type[fn];
+        if (ty_form[r] != F_INT or not signed_int(ty_int[r]) or ty_ranged[r] or ty_mode[r] != M_PANIC) { complain(h, "skip gives Undefined back, which this function's type does not have"); }
+        ret 0;
+    }
+    ret last_kid(h);
+}
+
+// str x = value most N: the N, which is a whole number of bytes from 1 up to STR_MOST, or 0 where there is no most
+i64 in 0..STR_MOST1 read_most(i64 in 0..NODES value, i64 in 0..TYPES t) {
+    if (value == 0 or not word_is(node_next[value], "most")) { ret 0; }
+    i64 in 0..NODES n = node_next[node_next[value]];
+    if (not is_text(t)) {
+        complain(node_next[value], "only a str has a most");
+        ret 0;
+    }
+    type_token(n);
+    i64 in LOW..HIGH v = node_value[n];
+    if (node_known[n] and v in 1..STR_MOST1) { ret v; }
+    if (wrong(n)) {
+        say("a most is a number of bytes from 1 up to ");
+        say_value(STR_MOST);
+        put('\n');
+    }
+    ret 0;
+}
+
 // Where the block of local s ends: the node after it, or the end of the function.
 void scope_ends(i64 in 0..SYMS s) {
     if (s == 0) { ret; }
@@ -1127,6 +1158,8 @@ i64 in 0..NODES check_declaration(i64 in 0..NODES n) {
     node_over[n] = t;
     i64 in 0..NODES name = node_next[k];
     i64 in 0..NODES value = node_next[node_next[name]];
+    i64 in 0..STR_MOST1 most = read_most(value, t);
+    if (failed) { ret 0; }
     if (ty_form[t] == F_MAP) {
         check_map_start(name, value, t);
         if (failed) { ret 0; }
@@ -1164,7 +1197,11 @@ i64 in 0..NODES check_declaration(i64 in 0..NODES n) {
     if (s == 0) { ret 0; }
     if (value != 0) { wrote(s, n); }
     if (owns_memory(t)) { scope_ends(s); }
-    ret check_handler(node_next[value], t);
+    if (most != 0) {
+        sym_most[s] = most;
+        ret check_fit_handler(handler_of(value));
+    }
+    ret check_handler(handler_of(value), t);
 }
 
 // The type of a place that is written to.
@@ -1237,6 +1274,7 @@ i64 in 0..NODES check_simple(i64 in 0..NODES n) {
         check_given(value, t);
         if (is_text(t)) { check_kept(a, value); }
         if (s != 0) { wrote(s, n); }
+        if (s != 0 and sym_most[s] != 0) { ret check_fit_handler(node_next[value]); }
         ret check_handler(node_next[value], t);
     }
     i64 in 0..NODES place = 0;

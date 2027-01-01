@@ -40,6 +40,14 @@ bool word_is(i64 in 0..NODES n, read u8[] word) {
     ret true;
 }
 
+// What follows a declaration's value: its handler, past a most N if there is one.
+i64 in 0..NODES handler_of(i64 in 0..NODES value) {
+    if (value == 0) { ret 0; }
+    i64 in 0..NODES h = node_next[value];
+    if (word_is(h, "most")) { ret node_next[node_next[h]]; }
+    ret h;
+}
+
 // Whether a file's name, as a text in the config, is the one asked about.
 bool names_file(i64 in 0..NODES text) {
     i64 in 0..SRC1 at = tok_at[node_tok[text]];

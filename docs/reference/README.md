@@ -59,6 +59,7 @@ A new page is written once its feature is designed.
 | [`result`](result.md) | Written | `result<T, E>`, a standard enum with cases `ok` and `err`, each with `.value`: [sum types](../design.md#sum-types-match-and-switch) |
 | [`option`](option.md) | Written | `option<T>`, a standard enum with cases `some` and `none`, also for a pointer that may be absent: [sum types](../design.md#sum-types-match-and-switch) |
 | [`str`](str.md) | Written | A built-in string type, always UTF-8 inside. `s.len` is its length in bytes, [`count()`](count.md) its length in code points |
+| [`most`](most.md) | Written | `str out = "" most 4096;` gives a local `str` its own bound in bytes; a value that could be longer needs an `else`, run when it does not fit: [strings](../design.md#strings) |
 | [C strings](c-string.md) | Written | An array of `i8` ending in 0, written `c"hello"`, as `panic i8[6] c = c"hello";`: [strings](../design.md#strings) |
 | [A string as bytes](string-bytes.md) | Written | A string literal in an array's place fills it with the string's UTF-8 bytes, `panic u8[5] b = "hello";`. Not a C string. [Strings](../design.md#strings) |
 | [`list<T>`](list.md) | Written | A built-in linked list, which `sort` and loops take as they take arrays. [lists and maps](../design.md#lists-and-maps) |

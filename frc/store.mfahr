@@ -462,6 +462,7 @@ global {
     bool put_there;                     // put_by found that the code puts something in the str
     i64 in 0..STR_MOST1 inner_cap;      // the most bytes a str in an array or a struct holds: one size for all of them, so each has the same room
     bool inner_grew;
+    i64 in 0..STR_MOST1[SYMS] sym_most;   // a local str's own bound, from most N, or 0
     i64 in 0..STR_MOST1[TYPES] fnty_argcap; // for a function type, the most bytes a str given through a value of it holds
     i64 in 0..STR_MOST1[TYPES] fnty_retcap; // and a str one gives back
     bool fnty_grew;

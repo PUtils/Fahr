@@ -892,6 +892,20 @@ ngc void f() {
 }   // arena freed
 ```
 
+**A `str` with its own bound** (decided 2027-01-01). `most N` after a local `str`'s value gives it room for `N` bytes, from 1 up to
+16 MiB, in place of the bound worked out for it, so a loop can build text:
+
+```
+str out = "" most 4096;
+out = keep(out + piece) else { ret err(TooLong); };
+```
+
+- **Proved, or handled.** A value whose own bound is at most `N` is put there plainly. One that could be longer needs an `else` or
+  `skip`, as a possibly-`Undefined` value does. When it does not fit, the variable keeps what it had and the handler runs.
+- **Every write counts:** the first value, `=`, joins and templates.
+- **Local `str` declarations only.** A function that gives one back gives its callers a `str` with that bound. `most` is a word
+  only in this place.
+
 **camelCase for the whole standard library,** so the sort functions are `sortBy`, `sortStable`, `sortedStable`, `sortedBy` and
 `sortDesc`, and the encodings `shiftJis` and `eucKr`. This covers the library and the host calls only.
 

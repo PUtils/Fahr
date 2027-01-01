@@ -728,6 +728,8 @@ bool inner_place(i64 in 0..NODES n) {
 }
 
 void raise_cap(i64 in 0..SYMS s, i64 in 0..STR_MOST1 c) {
+    // A str with a most has that room, whatever is put in it: a value that could be longer is checked where it is put.
+    if (s != 0 and sym_most[s] != 0) { ret; }
     if (s != 0 and c > sym_cap[s]) {
         sym_cap[s] = c;
         sym_grew[s] = true;
@@ -774,7 +776,7 @@ i64 in 0..STR_MOST1 put_by(i64 in 0..NODES k, i64 in 0..SYMS s) {
 // was declared: then it is whatever it can be anywhere.
 i64 in 0..STR_MOST1 cap_at(i64 in 0..SYMS s, i64 in 0..NODES n) {
     i64 in 0..NODES from = sym_node[s];
-    if (sym_kind[s] != S_LOCAL or from == 0 or from >= n) { ret sym_cap[s]; }
+    if (sym_most[s] != 0 or sym_kind[s] != S_LOCAL or from == 0 or from >= n) { ret sym_cap[s]; }
     i64 in 0..STR_MOST1 c = 0;
     for (i64 k = from; k < NODES; k++) {
         if (k >= n) { break; }
@@ -1023,6 +1025,90 @@ void size_into(i64 in 0..NODES n, i64 in 0..SYMS f) {
     }
 }
 
+// The str with a most that place n writes, if it is one: a declaration's name, or the name on the left of =
+i64 in 0..SYMS most_written(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    i64 in 0..SYMS s = 0;
+    if (is_rule(n, R_DECLARATION)) {
+        s = node_sym[node_next[first]];
+    } else if (is_rule(n, R_SIMPLE) and sort_of(node_next[first]) == K_EQUALS and sort_of(first) == K_NAME) {
+        s = node_sym[first];
+    }
+    if (s == 0 or sym_most[s] == 0) { ret 0; }
+    ret s;
+}
+
+// The value a declaration or an = puts in its place
+i64 in 0..NODES written_value(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    if (is_rule(n, R_DECLARATION)) { ret node_next[node_next[node_next[first]]]; }
+    ret node_next[node_next[first]];
+}
+
+// Each value put in a str with a most has an else where it could be longer than the most, and only there. Nothing writes one that
+// cannot be checked: a function it is lent to edit writes no more than the most, and its address is not taken.
+void fit_writes() {
+    for (i64 n = 1; n < NODES; n++) {
+        if (n >= nodes or failed) { ret; }
+        i64 in 0..SYMS s = most_written(n);
+        if (s != 0) {
+            i64 in 0..NODES value = written_value(n);
+            i64 in 0..NODES h = 0;
+            if (is_rule(n, R_DECLARATION)) { h = handler_of(value); } else { h = node_next[value]; }
+            if (value != 0 and node_cap[value] > sym_most[s] and h == 0) {
+                if (wrong(value)) {
+                    say("this could be longer than the most of ");
+                    say_name(sym_name[s]);
+                    say(", ");
+                    say_value(sym_most[s]);
+                    say(" bytes, so it needs an else: what is done when it does not fit\n");
+                }
+                ret;
+            }
+            if (value != 0 and node_cap[value] <= sym_most[s] and h != 0) {
+                if (wrong(h)) {
+                    say("this always fits in the most of ");
+                    say_name(sym_name[s]);
+                    say(", so this else does nothing\n");
+                }
+                ret;
+            }
+        }
+        i64 in 0..NODES first = node_child[n];
+        if (pointer_call(n) == 1 or is_rule(n, R_UNARY) and (sort_of(first) == K_AMP or sort_of(first) == K_ADR)) {
+            i64 in 0..NODES x = last_kid(n);
+            if (pointer_call(n) == 1) { x = first_argument(n); }
+            if (sort_of(x) == K_NAME and node_sym[x] != 0 and sym_most[node_sym[x]] != 0) {
+                complain(x, "a str with a most is written only where its most is checked, so its address is not taken");
+                ret;
+            }
+        }
+        if (is_call(n) and sym_kind[node_sym[n]] == S_FUNCTION) {
+            i64 in 0..SYMS g = node_sym[n];
+            i64 in 0..NODES a = first_argument(n);
+            for (i64 i = 0; i < PARTS; i++) {
+                if (a == 0) { break; }
+                i64 part = sym_first[g] + i;
+                i64 p = sym_locals[g] + i;
+                if (part in 0..PARTS and p in 0..SYMS and sort_of(a) == K_NAME and node_sym[a] != 0) {
+                    i64 in 0..SYMS v = node_sym[a];
+                    if (part_pass[part] == P_EDIT and sym_most[v] != 0 and sym_cap[p] > sym_most[v]) {
+                        if (wrong(a)) {
+                            say("this function can write more than the most of ");
+                            say_name(sym_name[v]);
+                            say(", ");
+                            say_value(sym_most[v]);
+                            say(" bytes, where it is lent to edit\n");
+                        }
+                        ret;
+                    }
+                }
+                a = next_argument(a);
+            }
+        }
+    }
+}
+
 // Each round sizes every part of the program, from what was found in the one before, until nothing grows. If something still grows after as many rounds as there
 // are str variables, it grows on a way round, so without end.
 void size_strings() {
@@ -1033,6 +1119,7 @@ void size_strings() {
         if (sym_kind[s] == S_HOST and is_text(sym_type[s])) { sym_cap[s] = HOST_ROOM; }
         if (sym_kind[s] == S_HOST and not host_word_answer(sym_type[s]) and host_inner_text(sym_type[s])) { raise_inner(HOST_ROOM); }
         if (sym_kind[s] == S_GLOBAL and is_text(sym_type[s]) and sym_node[s] != 0 and sort_of(sym_node[s]) == K_STRING) { sym_cap[s] = text_bytes(sym_node[s]); }
+        if (sym_most[s] != 0) { sym_cap[s] = sym_most[s]; }
     }
     for (i64 n = 1; n < NODES; n++) {
         if (n >= nodes) { break; }
@@ -1113,14 +1200,14 @@ void size_strings() {
     }
     for (i64 s = 1; s < SYMS; s++) {
         if (s > syms or failed) { ret; }
-        if (sym_grew[s] or sym_cap[s] >= STR_MOST) {
+        if (sym_most[s] == 0 and (sym_grew[s] or sym_cap[s] >= STR_MOST)) {
             i64 in 0..NODES at = sym_node[s];
             if (wrong(at)) {
                 say("this str could grow without end, or past ");
                 say_value(STR_MOST);
                 say(" bytes: ");
                 say_name(sym_name[s]);
-                say(". Give what makes it longer a bound, like if (n in 0..100), or keep it from being joined to itself in a loop\n");
+                say(". Give it a most, as in str s = \"\" most 4096, or keep it from being joined to itself in a loop\n");
             }
             ret;
         }
