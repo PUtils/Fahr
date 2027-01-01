@@ -103,6 +103,65 @@ i64 in 0..16 digit_value(u8 c) {
     ret 0;
 }
 
+// How many positions a 0t literal has.
+i64 in 0..LONG tbits_count(i64 in 0..NODES n) {
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    i64 in 0..LONG count = 0;
+    for (i64 i = from + 2; i < SRC; i++) {
+        if (i >= end) { break; }
+        if (src[i] != '_' and count < LONG - 1) { count = count + 1; }
+    }
+    ret count;
+}
+
+// Position p of a 0t literal, counted from the right from 0: 1 if it is known to be 0, 2 if known to be 1, and 0 if unknown.
+i64 in 0..3 tbits_at(i64 in 0..NODES n, i64 in 0..LONG p) {
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    i64 in 0..LONG seen = 0;
+    for (i64 i = end - 1; i >= from + 2; i--) {
+        if (i in 0..SRC) {
+            u8 c = src[i];
+            if (c != '_') {
+                if (seen == p) {
+                    if (c == '0') { ret 1; }
+                    if (c == '1') { ret 2; }
+                    ret 0;
+                }
+                if (seen < LONG - 1) { seen = seen + 1; }
+            }
+        }
+    }
+    ret 0;
+}
+
+// Whether a 0t literal has no unknown position.
+bool tbits_known(i64 in 0..NODES n) {
+    i64 in 0..SRC1 from = tok_at[node_tok[n]];
+    i64 in 0..SRC1 end = tok_end[node_tok[n]];
+    for (i64 i = from + 2; i < SRC; i++) {
+        if (i >= end) { break; }
+        if (src[i] == '-') { ret false; }
+    }
+    ret true;
+}
+
+// Word j of a 0t literal's plane: plane 1 has a bit for each position known to be 0, and plane 2 for each known to be 1.
+u64 tbits_word(i64 in 0..NODES n, i64 in 0..MEM j, i64 in 0..3 plane) {
+    i64 in 0..LONG count = tbits_count(n);
+    modulo u64 w = 0;
+    i64 top = j * 64 + 63;
+    for (i64 k = 0; k < 64; k++) {
+        i64 p = top - k;
+        w = w * 2;
+        if (p in 0..LONG) {
+            if (p < count and tbits_at(n, p) == plane) { w = w + 1; }
+        }
+    }
+    ret w;
+}
+
 // A number's value. known says if frc can count that far. fits64 says if it fits in 64 bits at all.
 i64 in LOW..HIGH read_number(i64 in 0..NODES n, edit bool known, edit bool fits64) {
     i64 in 0..SRC1 from = tok_at[node_tok[n]];
@@ -248,7 +307,8 @@ void type_token(i64 in 0..NODES n) {
         i64 in LOW..HIGH v = read_number(n, known, fits64);
         is_number(n, v, known);
     } else if (k == K_TBITS) {
-        not_yet(n, "tbool");
+        i64 in 0..LONG count = tbits_count(n);
+        if (count == 1) { node_type[n] = t_tbool; } else if (count >= 2) { node_type[n] = array_type(t_tbool, count, false); }
     } else if (k == K_CHAR) {
         is_number(n, read_char(n), true);
     } else if (k == K_TRUE or k == K_FALSE) {
@@ -624,7 +684,17 @@ void type_unary(i64 in 0..NODES n) {
             node_type[n] = without_range(node_type[x]);
         }
     } else if (k == K_BANG) {
-        if (node_type[x] == t_bool) { node_type[n] = t_bool; } else { complain(x, "this has to be a bool"); }
+        if (node_type[x] == t_bool or node_type[x] == t_tbool) {
+            node_type[n] = node_type[x];
+        } else if (is_tbools(node_type[x])) {
+            complain(x, "on a tbool array, write ~, which works position by position");
+        } else {
+            complain(x, "this has to be a bool");
+        }
+    } else if (k == K_TILDE and is_tbools(node_type[x])) {
+        node_type[n] = node_type[x];
+    } else if (k == K_TILDE and node_type[x] == t_tbool) {
+        complain(x, "on one tbool, write ! or not");
     } else if (k == K_TILDE) {
         if (is_int(x)) { node_type[n] = without_range(node_type[x]); }
     } else if (k == K_AWAIT) {
@@ -639,6 +709,7 @@ void type_unary(i64 in 0..NODES n) {
 // + - * / % && ^ || << and >>, each with what is on its two sides. Numbers alone are worked out here.
 void type_arithmetic(i64 in 0..NODES n) {
     if (secret_operand(n)) { ret; }
+    if (tbool_arithmetic(n)) { ret; }
     i64 in 0..NODES a = node_child[n];
     if (is_text(node_type[a]) and is_rule(n, R_SUM)) {
         type_join(n);
@@ -697,6 +768,71 @@ void type_arithmetic(i64 in 0..NODES n) {
     }
 }
 
+// The tbool of the operands of n, or 0 if none is one. A tbool and a tbool array, or two arrays of different lengths, are refused.
+i64 in 0..TYPES tbool_operands(i64 in 0..NODES n) {
+    i64 in 0..TYPES tb = 0;
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (starts_value(k) and is_tboolish(node_type[k])) {
+            if (tb == 0) {
+                tb = node_type[k];
+            } else if (tb != node_type[k]) {
+                if (wrong(k)) {
+                    say("this is ");
+                    say_type(node_type[k]);
+                    say(", and the other side ");
+                    say_type(tb);
+                    say(": both sides are the same tbool type\n");
+                }
+                ret 0;
+            }
+        }
+        k = node_next[k];
+    }
+    if (tb == 0) { ret 0; }
+    k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (starts_value(k) and node_type[k] != tb and not (tb == t_tbool and node_type[k] == t_bool)) {
+            if (wrong(k)) {
+                say("this has to be ");
+                say_type(tb);
+                say(", as the other side is, and is ");
+                say_type(node_type[k]);
+                put('\n');
+            }
+            ret 0;
+        }
+        k = node_next[k];
+    }
+    ret tb;
+}
+
+// Whether a tbool is among n's operands: then ^ works on one or on arrays, && and || on arrays, and nothing else.
+bool tbool_arithmetic(i64 in 0..NODES n) {
+    bool any = false;
+    i64 in 0..NODES k = node_child[n];
+    for (i64 i = 0; i < NODES; i++) {
+        if (k == 0) { break; }
+        if (starts_value(k) and is_tboolish(node_type[k])) { any = true; }
+        k = node_next[k];
+    }
+    if (not any) { ret false; }
+    if (not is_rule(n, R_BIT_AND) and not is_rule(n, R_BIT_OR) and not is_rule(n, R_BIT_XOR)) {
+        complain(n, "a tbool has no arithmetic and no shifts: its operators are the logical ones, with ^, ==> and <==>");
+        ret true;
+    }
+    i64 in 0..TYPES tb = tbool_operands(n);
+    if (tb == 0) { ret true; }
+    if (tb == t_tbool and not is_rule(n, R_BIT_XOR)) {
+        complain(n, "on one tbool, write & and |; && and || are for a tbool array, position by position");
+        ret true;
+    }
+    node_type[n] = tb;
+    ret true;
+}
+
 void type_comparison(i64 in 0..NODES n) {
     i64 in 0..NODES a = node_child[n];
     i64 in 0..NODES o = node_next[a];
@@ -704,6 +840,17 @@ void type_comparison(i64 in 0..NODES n) {
     i64 in 0..KINDS k = sort_of(o);
     i64 in 0..TYPES t = node_type[a];
     if (failed or t == 0) { ret; }
+    if (is_tboolish(t) or is_tboolish(node_type[b])) {
+        if (k != K_SAME and k != K_DIFFERENT) {
+            complain(o, "a tbool is compared only with == and !=");
+            ret;
+        }
+        i64 in 0..TYPES tb = tbool_operands(n);
+        if (tb == 0) { ret; }
+        node_over[n] = tb;
+        node_type[n] = t_bool;
+        ret;
+    }
     if (k == K_IS and sym_template[fn] != 0 and not is_ptr(t) and not can_be_undefined(t)) {
         // In a copy of a generic a type parameter can be a type with no Undefined, and then the test is false. A body
         // that is right for every type tests what only some can be; written out for one type, the test does nothing,
@@ -777,6 +924,16 @@ void type_comparison(i64 in 0..NODES n) {
 
 // not, and, or, implies and iff
 void type_logic(i64 in 0..NODES n) {
+    i64 in 0..TYPES tb = tbool_operands(n);
+    if (failed) { ret; }
+    if (tb != 0) {
+        if (is_tbools(tb) and not is_rule(n, R_IMPLICATION) and not is_rule(n, R_EQUIVALENCE)) {
+            complain(n, "on a tbool array, write ~, && and ||, which work position by position");
+            ret;
+        }
+        node_type[n] = tb;
+        ret;
+    }
     i64 in 0..NODES k = node_child[n];
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0) { break; }
@@ -1558,6 +1715,7 @@ void number_fits(i64 in 0..NODES n, i64 in 0..TYPES t) {
 bool goes(i64 in 0..NODES n, i64 in 0..TYPES from, i64 in 0..TYPES to) {
     if (from == to) { ret true; }
     if (from == 0 or to == 0) { ret false; }
+    if (from == t_bool and to == t_tbool) { ret true; }
     if (is_secret(from) and not is_secret(to)) {
         if (wrong(n)) {
             say("this is secret, and cannot become the public ");
@@ -2018,7 +2176,10 @@ void send(i64 in 0..NODES root, i64 in 0..TYPES dest) {
             not_yet(n, "Undefined as a value");
         } else {
             if (w == 0) { w = t; }
-            if (goes(n, t, w)) { want_kids(n, w); }
+            if (goes(n, t, w)) {
+                // A bool that goes into a tbool is worked out as a bool.
+                if (w == t_tbool and t == t_bool) { want_kids(n, t_bool); } else { want_kids(n, w); }
+            }
         }
     }
 }
@@ -2060,10 +2221,7 @@ i64 in 0..TYPES read_plain(i64 in 0..NODES n) {
     i64 in 0..KINDS k = sort_of(n);
     i64 in 0..14 width = 0;
     if (k == K_BOOL) { ret t_bool; }
-    if (k == K_TBOOL) {
-        not_yet(n, "tbool");
-        ret 0;
-    }
+    if (k == K_TBOOL) { ret t_tbool; }
     if (k == K_VOID) { ret t_void; }
     if (k == K_STR) { ret t_str; }
     if (k == K_ARENA) { ret plain_type(F_ARENA); }
@@ -2225,6 +2383,16 @@ i64 in 0..TYPES read_type(i64 in 0..NODES n, bool open) {
             }
         }
     }
+    if (not failed and ty_form[t] == F_ARRAY) {
+        i64 in 0..TYPES e = t;
+        for (i64 i = 0; i < 1000; i++) {
+            if (ty_form[e] != F_ARRAY) { break; }
+            if (is_tbools(e) and ty_open[e]) { not_yet(n, "a tbool[] whose length is left out"); }
+            if (is_tbools(e) and e != t) { not_yet(n, "an array of tbool arrays"); }
+            e = ty_elem[e];
+        }
+    }
+    if (secret and not failed and (t == t_tbool or is_tbools(t))) { not_yet(n, "a secret tbool"); }
     for (i64 i = 0; i < 1000; i++) {
         if (i >= stars or failed) { break; }
         t = pointer_to_type(n, t);
@@ -2378,6 +2546,10 @@ void type_struct_literal(i64 in 0..NODES n) {
 
 // [a, b, c] where an array of type t is wanted: as many elements as it has, each of its element type.
 void type_array_literal(i64 in 0..NODES n, i64 in 0..TYPES t) {
+    if (is_tbools(t)) {
+        complain(n, "a tbool array is written as 0t10-01, not with [ ]");
+        ret;
+    }
     i64 in 0..TYPES e = ty_elem[t];
     i64 in 0..MEM count = 0;
     i64 in 0..NODES a = node_next[node_child[n]];

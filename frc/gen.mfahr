@@ -62,6 +62,7 @@
 @V_BCOUNT (52)      // the count fahr_bind_view at n gives, in temp, kept to its array's length
 @V_HASH (54)        // hash(x, method) at n, with x in temp, of type t, and the method in number
 @V_SMAKE (53)       // a struct literal at n: the value of each field given, in the order written, above temp
+@V_TBOOL (55)       // an operation on tbool, or on tbool arrays of type t, in number: the left operand in temp, the right above it
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
     i64 in 0..FRAMES top = todo;
@@ -254,6 +255,15 @@ bool surely_in(i64 in 0..TYPES b, i64 in 0..TYPES a) {
 }
 
 void put_in(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    if (t == t_tbool and node_type[n] == t_bool) {
+        // false is known to be 0, bit 0, and true known to be 1, bit 1.
+        i64 in 0..16 from = taken(temp, SA);
+        i64 in 0..16 r = into(temp, SA);
+        li(3, 1);
+        op3("add", r, from, 3);
+        hold(temp, r);
+        ret;
+    }
     if (ty_form[t] != F_INT) { ret; }
     i64 in 0..TYPES from = comes_as(n, on_the_way(t));
     if (is_wide(t)) {
@@ -517,6 +527,8 @@ void look_at(i64 in 0..NODES n) {
     pl_length = false;
     pl_sum = false;
     pl_packed = false;
+    pl_tbool = false;
+    pl_tplane = 0;
     pl_sym = s;
     pl_word = sym_kind[s] == S_LOCAL and not sym_far[s] and not sym_lent[s] and not is_big(t);
     if (sym_kind[s] == S_GLOBAL) {
@@ -538,7 +550,12 @@ void look_at(i64 in 0..NODES n) {
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0 or is_bit_suffix(k) or node_meth[k] != 0) { break; }
         i64 in 0..NODES x = node_next[node_child[k]];
-        if (sort_of(node_child[k]) == K_LBRACKET) {
+        if (sort_of(node_child[k]) == K_LBRACKET and is_tbools(t)) {
+            // The position is worked out with its planes, in tbool_load and tbool_store.
+            pl_tbool = true;
+            pl_tplane = times(tbool_words(t), 8);
+            t = ty_elem[t];
+        } else if (sort_of(node_child[k]) == K_LBRACKET) {
             t = ty_elem[t];
             i64 in 0..MEM size = bytes_of(t);
             if (packed(t)) {
@@ -570,7 +587,8 @@ void look_at(i64 in 0..NODES n) {
     }
     pl_off = off;
     pl_type = t;
-    if (pl_moves and not pl_packed) { find_sum(n); }
+    if (pl_tbool and pl_moves) { not_yet(n, "a position of a tbool array in an array or behind an index that is not a constant"); }
+    if (pl_moves and not pl_packed and not pl_tbool) { find_sum(n); }
 }
 
 // Whether the indexes of a place that are not known are all sums of local variables. Then they are one sum, in term_sym and term_rest, which changes nothing and can be
@@ -610,6 +628,12 @@ void do_indexes(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     if (first == n) { ret; }
     look_at(n);
     if (pl_sum) { ret; }
+    if (pl_tbool) {
+        // A position of a tbool array is the last index, and the only one that is worked out.
+        i64 in 0..NODES last = last_kid(n);
+        value_as(node_next[node_child[last]], node_over[last], temp);
+        ret;
+    }
     i64 in 0..NODES k = last_kid(n);
     for (i64 i = 0; i < NODES; i++) {
         if (k == first or k == 0) { ret; }
@@ -822,6 +846,7 @@ void packed_reach(i64 in 0..DEEP temp) {
 void do_address(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     look_at(n);
     if (pl_packed) { not_yet(n, "lending or copying part of an array of i4 or u4"); }
+    if (pl_tbool) { not_yet(n, "lending one position of a tbool array"); }
     reach(temp);
     i64 in 0..16 base = pl_base;
     i64 in 0..16 r = into(temp, SA);
@@ -875,6 +900,10 @@ void do_load(i64 in 0..NODES n, i64 in 0..DEEP temp) {
         do_length(n, temp, false);
         ret;
     }
+    if (pl_tbool) {
+        tbool_load(temp);
+        ret;
+    }
     if (is_big(pl_type)) {
         do_address(n, temp);
         ret;
@@ -906,6 +935,10 @@ void do_load(i64 in 0..NODES n, i64 in 0..DEEP temp) {
 // known says that the value is not Undefined.
 void do_store(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..DEEP from, bool known) {
     look_at(n);
+    if (pl_tbool) {
+        tbool_store(temp, from);
+        ret;
+    }
     if (is_big(pl_type)) {
         i64 in 0..TYPES t = pl_type;
         do_address(n, temp);
@@ -1695,7 +1728,7 @@ void do_test(i64 in 0..NODES node, bool sense, i64 in 0..DEEP temp, i64 in 0..ME
         do_next(V_TEST, last_kid(n), turned_way, 0, temp, l);
     } else if (sort_of(n) == K_TRUE or sort_of(n) == K_FALSE) {
         if ((sort_of(n) == K_TRUE) == sense) { jump(l); }
-    } else if (is_rule(n, R_COMPARISON) and sort_of(node_next[first]) != K_IS and ty_form[node_over[n]] != F_FLOAT and not is_text(node_over[n])) {
+    } else if (is_rule(n, R_COMPARISON) and sort_of(node_next[first]) != K_IS and ty_form[node_over[n]] != F_FLOAT and not is_text(node_over[n]) and not is_tboolish(node_over[n])) {
         // Two str are compared by the routine, as a value; two numbers here, with the jump.
         do_next(V_JUDGE, n, way, 0, temp, l);
         do_sides(n, temp);
@@ -1776,7 +1809,9 @@ u64 large_number(i64 in 0..NODES n) {
 void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
     i64 in 0..KINDS k = sort_of(n);
     i64 in 0..NODES first = node_child[n];
-    if (is_array_literal(n)) {
+    if (tbool_value(n, temp)) {
+        ret;
+    } else if (is_array_literal(n)) {
         // Put together before the statement
         i64 in 0..16 r = into(temp, SA);
         frame_address(r, lit_area[n]);
@@ -2341,6 +2376,7 @@ void work() {
         if (what == V_SLEND) { str_lend(temp); }
         if (what == V_MAKE) { make_case(n, temp); }
         if (what == V_SMAKE) { make_struct(n, temp); }
+        if (what == V_TBOOL and number in 1..9) { tbool_op(t, temp, number); }
         if (what == V_HASH and number in 0..7) { do_hash(n, t, temp, number); }
         if (what == V_ASK) { ask_value(n, temp); }
         if (what == V_FALL) { fall_test(n, temp, number); }
@@ -3092,4 +3128,319 @@ void evaluate_indexes(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     todo = 0;
     do_indexes(n, temp);
     work();
+}
+
+// ---- tbool ----
+//
+// One tbool is two bits, in a register and in a byte of memory: bit 0 says it is known to be 0, and bit 1 that it is known to be 1. A
+// tbool[N] is two planes of words, each a bit for each position, from the lowest: the known-zero plane, then the known-one plane. An
+// unknown position has neither bit set, and both are never set. hol/fahrTboolScript.sml proves that each operation below gives Kleene's
+// table at every position and keeps that so.
+
+@TB_NOT (1)
+@TB_AND (2)
+@TB_OR (3)
+@TB_XOR (4)
+@TB_IMPLIES (5)
+@TB_IFF (6)
+@TB_SAME (7)
+@TB_DIFFERENT (8)
+
+// The operation a rule on tbool is.
+i64 in 0..9 tbool_op_of(i64 in 0..NODES n) {
+    i64 in 0..NODES first = node_child[n];
+    if (is_rule(n, R_NOT) or is_rule(n, R_UNARY) and (sort_of(first) == K_BANG or sort_of(first) == K_TILDE)) { ret TB_NOT; }
+    if (is_rule(n, R_AND) or is_rule(n, R_BIT_AND)) { ret TB_AND; }
+    if (is_rule(n, R_OR) or is_rule(n, R_BIT_OR)) { ret TB_OR; }
+    if (is_rule(n, R_BIT_XOR)) { ret TB_XOR; }
+    if (is_rule(n, R_IMPLICATION)) { ret TB_IMPLIES; }
+    if (is_rule(n, R_EQUIVALENCE)) { ret TB_IFF; }
+    if (is_rule(n, R_COMPARISON) and sort_of(node_next[first]) == K_SAME) { ret TB_SAME; }
+    if (is_rule(n, R_COMPARISON) and sort_of(node_next[first]) == K_DIFFERENT) { ret TB_DIFFERENT; }
+    ret 0;
+}
+
+// Puts a tbool value, or an operation on tbool, on the pile. False if n is neither.
+bool tbool_value(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..NODES first = node_child[n];
+    if (sort_of(n) == K_TBITS) {
+        tbool_literal(n, temp);
+        ret true;
+    }
+    i64 in 0..TYPES tb = node_type[n];
+    if (is_rule(n, R_COMPARISON)) { tb = node_over[n]; }
+    if (node_rule[n] == 0 or not is_tboolish(tb)) { ret false; }
+    i64 in 0..9 how = tbool_op_of(n);
+    if (how == 0) { ret false; }
+    if (how == TB_NOT) {
+        do_next(V_TBOOL, n, 0, tb, temp, how);
+        value_as(last_kid(n), tb, temp);
+        ret true;
+    }
+    // Left to right, each operand above what is worked out so far.
+    i64 in 0..NODES b = last_kid(n);
+    for (i64 i = 0; i < NODES; i++) {
+        if (b == first or b == 0) { break; }
+        i64 in 0..NODES o = part_before(n, b);
+        i64 in 0..NODES a = part_before(n, o);
+        do_next(V_TBOOL, n, 0, tb, temp, how);
+        value_as(b, tb, above(temp));
+        b = a;
+    }
+    value_as(first, tb, temp);
+    ret true;
+}
+
+void tbool_literal(i64 in 0..NODES n, i64 in 0..DEEP temp) {
+    i64 in 0..TYPES t = node_type[n];
+    i64 in 0..16 r = into(temp, SA);
+    if (t == t_tbool) {
+        li(r, tbits_at(n, 0));
+        hold(temp, r);
+        ret;
+    }
+    i64 in 0..MEM words = tbool_words(t);
+    i64 in 0..MEM area = room_for(times(words, 16));
+    for (i64 j = 0; j < MEM; j++) {
+        if (j >= words) { break; }
+        constant_to(3, tbits_word(n, j, 1));
+        mem("store64", 3, SP, plus(area, times(j, 8)));
+        constant_to(3, tbits_word(n, j, 2));
+        mem("store64", 3, SP, plus(area, times(plus(words, j), 8)));
+    }
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// r gets the tbool in from with its two bits swapped, which is not. Uses r1 and r2.
+void tbool_swap(i64 in 0..16 r, i64 in 0..16 from) {
+    li(2, 1);
+    op3("and", 1, from, 2);
+    op3("shl", 1, 1, 2);
+    op3("shr", r, from, 2);
+    op3("or", r, r, 1);
+}
+
+// r gets 1 if either bit of from is set, and 0 if neither is. Uses r2.
+void tbool_any(i64 in 0..16 r, i64 in 0..16 from) {
+    li(2, 1);
+    op3("shr", r, from, 2);
+    op3("or", r, r, from);
+    op3("and", r, r, 2);
+}
+
+void tbool_op(i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..9 how) {
+    if (is_tbools(t)) {
+        tbool_array_op(t, temp, how);
+        ret;
+    }
+    i64 in 0..16 a = taken(temp, SA);
+    if (how == TB_NOT) {
+        tbool_swap(4, a);
+        i64 in 0..16 r = into(temp, SA);
+        move(r, 4);
+        hold(temp, r);
+        ret;
+    }
+    i64 in 0..16 b = taken(above(temp), SB);
+    move(4, a);
+    move(5, b);
+    i64 in 0..16 r = into(temp, SA);
+    if (how == TB_SAME) {
+        op3("eq", r, 4, 5);
+        hold(temp, r);
+        ret;
+    }
+    if (how == TB_DIFFERENT) {
+        op3("eq", r, 4, 5);
+        li(3, 1);
+        op3("xor", r, r, 3);
+        hold(temp, r);
+        ret;
+    }
+    // a ==> b is not a or b.
+    if (how == TB_IMPLIES) { tbool_swap(4, 4); }
+    if (how == TB_AND or how == TB_OR or how == TB_IMPLIES) {
+        // and: known 0 if either is, known 1 if both are. or: the other way round.
+        op3("or", 1, 4, 5);
+        op3("and", 3, 4, 5);
+        if (how == TB_AND) {
+            li(2, 1);
+            op3("and", 1, 1, 2);
+            li(2, 2);
+            op3("and", 3, 3, 2);
+        } else {
+            li(2, 2);
+            op3("and", 1, 1, 2);
+            li(2, 1);
+            op3("and", 3, 3, 2);
+        }
+        op3("or", r, 1, 3);
+        hold(temp, r);
+        ret;
+    }
+    // xor: known 0 where both are known the same, known 1 where both are known and differ. iff is its not.
+    op3("and", 3, 4, 5);
+    tbool_swap(5, 5);
+    op3("and", 5, 4, 5);
+    tbool_any(4, 3);
+    tbool_any(3, 5);
+    li(2, 1);
+    op3("shl", 3, 3, 2);
+    if (how == TB_IFF) {
+        op3("shl", 4, 4, 2);
+        op3("shr", 3, 3, 2);
+    }
+    op3("or", r, 4, 3);
+    hold(temp, r);
+}
+
+// The same, a word at a time, for two tbool arrays at the addresses in temp and above it. The result gets a place of its own.
+void tbool_array_op(i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..9 how) {
+    i64 in 0..MEM words = tbool_words(t);
+    if (words > 32) {
+        too_big("an operation on a tbool array of more than 2048 positions");
+        ret;
+    }
+    i64 in 0..MEM ones = times(words, 8);
+    i64 in 0..16 a = taken(temp, SA);
+    i64 in 0..16 b = ZR;
+    if (how != TB_NOT) { b = taken(above(temp), SB); }
+    if (how == TB_SAME or how == TB_DIFFERENT) {
+        move(4, ZR);
+        for (i64 j = 0; j < 64; j++) {
+            if (j >= times(words, 2)) { break; }
+            mem("load64", 1, a, times(j, 8));
+            mem("load64", 2, b, times(j, 8));
+            op3("xor", 1, 1, 2);
+            op3("or", 4, 4, 1);
+        }
+        i64 in 0..16 r = into(temp, SA);
+        if (how == TB_SAME) { op3("eq", r, 4, ZR); } else { op3("ltu", r, ZR, 4); }
+        hold(temp, r);
+        ret;
+    }
+    i64 in 0..MEM area = room_for(times(words, 16));
+    for (i64 j = 0; j < 32; j++) {
+        if (j >= words) { break; }
+        i64 in 0..MEM z = times(j, 8);
+        i64 in 0..MEM o = plus(ones, z);
+        i64 in 0..MEM rz = plus(area, z);
+        i64 in 0..MEM ro = plus(area, o);
+        if (how == TB_NOT) {
+            mem("load64", 1, a, z);
+            mem("load64", 2, a, o);
+            mem("store64", 2, SP, rz);
+            mem("store64", 1, SP, ro);
+        } else if (how == TB_AND or how == TB_OR) {
+            mem("load64", 1, a, z);
+            mem("load64", 2, b, z);
+            if (how == TB_AND) { op3("or", 1, 1, 2); } else { op3("and", 1, 1, 2); }
+            mem("store64", 1, SP, rz);
+            mem("load64", 1, a, o);
+            mem("load64", 2, b, o);
+            if (how == TB_AND) { op3("and", 1, 1, 2); } else { op3("or", 1, 1, 2); }
+            mem("store64", 1, SP, ro);
+        } else if (how == TB_IMPLIES) {
+            // known 0 where a is known 1 and b known 0, known 1 where a is known 0 or b known 1
+            mem("load64", 1, a, o);
+            mem("load64", 2, b, z);
+            op3("and", 1, 1, 2);
+            mem("store64", 1, SP, rz);
+            mem("load64", 1, a, z);
+            mem("load64", 2, b, o);
+            op3("or", 1, 1, 2);
+            mem("store64", 1, SP, ro);
+        } else {
+            // xor: known 1 where one is known 0 and the other known 1, known 0 where both are known the same. iff swaps the planes.
+            i64 in 0..MEM differ = ro;
+            i64 in 0..MEM alike = rz;
+            if (how == TB_IFF) {
+                differ = rz;
+                alike = ro;
+            }
+            mem("load64", 1, a, z);
+            mem("load64", 2, b, o);
+            op3("and", 3, 1, 2);
+            mem("load64", 1, a, o);
+            mem("load64", 2, b, z);
+            op3("and", 1, 1, 2);
+            op3("or", 3, 3, 1);
+            mem("store64", 3, SP, differ);
+            mem("load64", 1, a, z);
+            op3("and", 3, 1, 2);
+            mem("load64", 1, a, o);
+            mem("load64", 2, b, o);
+            op3("and", 1, 1, 2);
+            op3("or", 3, 3, 1);
+            mem("store64", 3, SP, alike);
+        }
+    }
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// After look_at, for a position of a tbool array whose index is in temp: r4 gets the address of its word in the known-zero plane, and r5
+// how far its bit is from the word's lowest.
+void tbool_reach(i64 in 0..DEEP temp) {
+    reach(temp);
+    i64 in 0..16 i = taken(temp, 5);
+    li(3, 6);
+    op3("shr", 4, i, 3);
+    li(3, 3);
+    op3("shl", 4, 4, 3);
+    op3("add", 4, 4, pl_base);
+    li(3, 63);
+    op3("and", 5, i, 3);
+}
+
+// Where the position's word in the known-one plane is, from r4.
+i64 in LOW..HIGH tbool_high() {
+    i64 h = pl_off + pl_tplane else { ret 0; };
+    if (h in LOW..HIGH) { ret h; }
+    ret 0;
+}
+
+void tbool_load(i64 in 0..DEEP temp) {
+    tbool_reach(temp);
+    li(3, 1);
+    mem("load64", 1, 4, pl_off);
+    op3("shr", 1, 1, 5);
+    op3("and", 1, 1, 3);
+    mem("load64", 2, 4, tbool_high());
+    op3("shr", 2, 2, 5);
+    op3("and", 2, 2, 3);
+    op3("shl", 2, 2, 3);
+    i64 in 0..16 r = into(temp, SA);
+    op3("or", r, 1, 2);
+    hold(temp, r);
+}
+
+// The tbool in from goes to the position: its bit in each plane is cleared, and set again from the tbool's.
+void tbool_store(i64 in 0..DEEP temp, i64 in 0..DEEP from) {
+    i64 in 0..16 v = taken(from, SB);
+    if (v == SA or v == 4 or v == 5) {
+        move(SB, v);
+        v = SB;
+    }
+    tbool_reach(temp);
+    li(2, 1);
+    op3("shl", 2, 2, 5);
+    li(3, -1);
+    op3("xor", 3, 3, 2);
+    mem("load64", 1, 4, pl_off);
+    op3("and", 1, 1, 3);
+    li(2, 1);
+    op3("and", 2, v, 2);
+    op3("shl", 2, 2, 5);
+    op3("or", 1, 1, 2);
+    mem("store64", 1, 4, pl_off);
+    mem("load64", 1, 4, tbool_high());
+    op3("and", 1, 1, 3);
+    li(2, 1);
+    op3("shr", 2, v, 2);
+    op3("shl", 2, 2, 5);
+    op3("or", 1, 1, 2);
+    mem("store64", 1, 4, tbool_high());
 }

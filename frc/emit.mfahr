@@ -344,6 +344,7 @@ i64 in 0..TYPES innermost(i64 in 0..TYPES type, edit i64 in 0..MEM count) {
 }
 
 i64 in 0..MEM align_of(i64 in 0..TYPES type) {
+    if (is_tbools(type)) { ret 8; }
     i64 in 0..MEM count = 0;
     i64 in 0..TYPES t = innermost(type, count);
     if (ty_form[t] == F_STRUCT) { ret sym_align[ty_struct[t]]; }
@@ -371,6 +372,7 @@ i64 in 0..MEM halves_of(i64 in 0..TYPES type) {
 }
 
 i64 in 0..MEM bytes_of(i64 in 0..TYPES type) {
+    if (is_tbools(type)) { ret times(tbool_words(type), 16); }
     i64 in 0..MEM count = 0;
     i64 in 0..TYPES t = innermost(type, count);
     if (ty_form[t] == F_STRUCT) { ret times(count, sym_size[ty_struct[t]]); }

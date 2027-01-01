@@ -927,6 +927,21 @@ TOLD = {"ngc void f() { i64 x = 3; }": "1:16: error: this does not say what happ
 
 # Wrong names and types: the source, and a part of what is said. $ stands for a function's start, ngc void f() {
 WRONG = {
+    '$ tbool t = 0t1; tbool u = !t & true | 0t-; tbool[3] a = 0t1-0; tbool[3] b = ~a && a || a ^ a; bool c = (t ==> u) == (t <==> u) and a != b; a[1] = t; tbool v = a[2]; }': '',
+    '$ tbool t = 0t1; if (t) { } }': 'a condition is a bool, and a tbool is not one',
+    '$ tbool[2] a = 0t1-; tbool[2] b = a & a; }': 'on a tbool array, write ~, && and ||',
+    '$ tbool[2] a = 0t1-; tbool[2] b = !a; }': 'on a tbool array, write ~, which works position by position',
+    '$ tbool t = 0t1; tbool u = t && t; }': 'on one tbool, write & and |',
+    '$ tbool t = 0t1; tbool u = ~t; }': 'on one tbool, write ! or not',
+    '$ tbool[2] a = 0t1-; tbool[3] b = 0t1-0; bool c = a == b; }': 'both sides are the same tbool type',
+    '$ tbool t = 0t1; panic i64 i = 1; bool c = t == i; }': 'as the other side is, and is panic i64',
+    '$ tbool t = 0t1; bool b = t < t; }': 'a tbool is compared only with == and !=',
+    '$ tbool t = 0t1; tbool u = t + t; }': 'a tbool has no arithmetic and no shifts',
+    '$ tbool[2] a = [0t1, 0t0]; }': 'a tbool array is written as 0t10-01, not with [ ]',
+    '$ tbool t = 0t10; }': 'this is tbool[2], and goes to tbool',
+    '$ tbool t = 0t1; bool b = t; }': 'this is tbool, and goes to bool',
+    '$ tbool[3] a = 0t1-0; tbool t = a[3]; }': 'outside the array',
+    'ngc void f(read tbool[] a) { }': 'a tbool[] whose length is left out',
     "$ x = 1; }": "1:16: error: this name is not declared: x", "$ panic i64 a = b; }": "not declared: b", "$ g(); }": "1:16: error: this function is not declared: g",
     "$ panic i64 a = 1; panic i64 a = 2; }": "1:43: error: this name is already taken: a", "$ panic i64 f = 1; }": "already taken: f",
     "global { ngc bool g; } $ bool g = true; }": "already taken: g", "$ { panic i64 a = 1; } a = 2; }": "not declared: a", "$ for (panic i64 i = 0; i < 3; i++) { } i = 1; }": "not declared: i",
