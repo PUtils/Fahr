@@ -42,6 +42,16 @@ void raw_put(u8 c) {
         if (told) { ret; }
         if (c == '\n') { told = true; }
     }
+    if (c == '\n') {
+        if (line_op and ops < 1000000000000 - 1) { ops = ops + 1; }
+        line_at = 0;
+        line_op = false;
+    } else if (line_at < 4) {
+        if (c == ' ') { line_at = line_at + 1; } else { line_at = 9; }
+    } else if (line_at == 4) {
+        line_op = c >= 'a' and c <= 'z';
+        line_at = 9;
+    }
     if (out_len >= 65536) { flush(); }
     if (out_len < 65536) {
         out[out_len] = c;

@@ -442,6 +442,11 @@ sed -n '/: warning: /s/^; //p' "$dir/a.nfahr" | show >&2
 progress_code "$dir/a.nfahr"
 progress_step assembling
 "$tools/nfas" "$dir/a.nfahr" -o "$dir/a.nfb" || exit 1
+# A reverse block's code is encrypted by nfas, and no runner decrypts it yet, so such a program is assembled but not made.
+if grep -q '^\.reverse ' "$dir/a.nfahr"; then
+    echo "frc: this program has reverse blocks, and nanoFahr's runner cannot decrypt code yet: frc asm writes its assembly, which nfas encrypts" >&2
+    exit 1
+fi
 progress_target 50
 progress_step linking
 runner=$tools/mfrun

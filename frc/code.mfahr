@@ -537,8 +537,14 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         ret after;
     }
     if (is_rule(n, R_REVERSE)) {
-        not_yet(n, "reverse, until nanoFahr's runner decrypts code as it runs it");
-        ret 0;
+        // reverse (key) block: the block is written as any block is, between two labels where its key starts and stops. nfas encrypts what is between.
+        if (sort_of(kid(n, 2)) != K_STRING) {
+            not_yet(kid(n, 2), "a key from a provider, until nanoFahr's assembler takes one: only a key written in the program is compiled");
+            ret 0;
+        }
+        open_code(after, X_REVERSE, n, region_now);
+        key_boundary(block_region(n));
+        ret node_next[node_child[last_kid(n)]];
     }
     if (is_rule(n, R_CRYPT)) {
         // crypt NAME block: the body's secret operations lower to oblivious code, bracketed by the region markers and a per-register certificate that code_close writes when the block ends.
@@ -857,6 +863,7 @@ i64 in 0..NODES code_close() {
     if (d > 0) { deep = d - 1; }
     if (what == X_END) { put_label(at); }
     if (what == X_CRYPT) { crypt_end(); }
+    if (what == X_REVERSE and at in 0..REGIONS) { key_boundary(at); }
     if (what == X_SWITCH) { put_label(open_each[d]); }
     if (what == X_CASE) { jump(open_each[d]); }
     if (what == X_TRY or what == X_CATCH) { jump(at); }
@@ -1144,7 +1151,68 @@ void write_function(i64 in 0..SYMS s) {
     }
     keeper_reg[0] = fn_keeper[s * 2];
     keeper_reg[1] = fn_keeper[s * 2 + 1];
+    key_boundary(sym_region[s]);
     write_body();
+    key_boundary(0);
+}
+
+// ---- reverse: where each key is in force ----
+
+// The reverse block n of the function being written.
+i64 in 0..REGIONS block_region(i64 in 0..NODES n) {
+    for (i64 i = 1; i < REGIONS; i++) {
+        if (i > revs) { break; }
+        if (rev_node[i] == n and rev_fn[i] == fn) { ret i; }
+    }
+    ret 0;
+}
+
+// From here on, the key of block r is in force, or none when r is 0. A label marks the place, and the instructions before it are counted.
+void key_boundary(i64 in 0..REGIONS r) {
+    if (mute or r == region_now) { ret; }
+    // An instruction held back is written first, so it is counted before the label, where it is.
+    if (held) { write_held(); }
+    if (bounds >= BOUNDS - 1) {
+        too_big("this many places where a reverse key starts or stops");
+        ret;
+    }
+    bounds = bounds + 1;
+    bound_ops[bounds] = ops;
+    bound_region[bounds] = r;
+    region_now = r;
+    say("RV");
+    say_value(bounds);
+    say(":\n");
+}
+
+// For nfas: a key slot for each block, its key as written, and each stretch of instructions between two labels under a key. A stretch with no
+// instructions is left out, as nfas takes none.
+void write_regions() {
+    if (bounds == 0) { ret; }
+    for (i64 i = 1; i < REGIONS; i++) {
+        if (i > revs) { break; }
+        say(".keyslot ");
+        say_value(i - 1);
+        say(", literal, hex:");
+        i64 in 0..SRC1 at = tok_at[node_tok[kid(rev_node[i], 2)]];
+        for (i64 j = 1; j < 65; j++) {
+            i64 c = at + j;
+            if (c in 0..SRC) { put(src[c]); }
+        }
+        put('\n');
+    }
+    for (i64 b = 1; b < BOUNDS - 1; b++) {
+        if (b >= bounds) { break; }
+        if (bound_region[b] != 0 and bound_ops[b + 1] > bound_ops[b]) {
+            say(".reverse ");
+            say_value(bound_region[b] - 1);
+            say(", RV");
+            say_value(b);
+            say(", RV");
+            say_value(b + 1);
+            put('\n');
+        }
+    }
 }
 
 // What each function needs on the stack. They come after those that they call.
@@ -2532,6 +2600,8 @@ void write_program(i64 in 0..NODES root) {
     i64 in 0..CONSTS all_texts = texts;
     mute = false;
     held = false;
+    bounds = 0;
+    region_now = 0;
 
     debug_program_header();
     say("; ");
@@ -2642,6 +2712,7 @@ void write_program(i64 in 0..NODES root) {
     pointer_routines();
     wide_routines();
     str_routines();
+    write_regions();
 }
 
 void say_large(u64 v) {
