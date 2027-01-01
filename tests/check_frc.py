@@ -915,6 +915,21 @@ WHOLE = ["@THREE (for (;;))\nngc void f() { THREE { } }", "@S (1 + 2)\n@T (S * S
          "import a { Box, box, @BOX };\nngc Box f(a.Kind k) { x = a.Kind.one; y = BOX; }", "ngc void f() { lang nano { { } } { } }", "ngc void f() { lang nano { { } }", "ngc void f<T : A + B, U>(T a) { }", ""]
 
 # Mistakes with a message of their own, and a part of it.
+# Which functions a reverse block encrypts: one used only inside it is encrypted with it, and frc says when one that is used inside stays plain.
+# Each program, and the functions frc has to say stay plain.
+PLAIN = "this function is used inside reverse, and outside it or as a value too, so its code is not encrypted"
+REGIONS = [
+    ('ngc void g() { }\n$ reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); } }', []),
+    ('ngc void g() { }\n$ reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); } g(); }', ["g"]),
+    ('ngc void h() { }\nngc void g() { h(); }\n$ reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); } }', []),
+    ('ngc void h() { }\nngc void g() { h(); }\n$ reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); } h(); }', ["h"]),
+    ('ngc void h() { }\nngc void g() { h(); }\n$ reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); } }\nngc void e() { g(); }', ["g"]),
+    ('ngc panic i64 g(panic i64 x) { ret x; }\n$ reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { panic i64 fn(panic i64) v = g; panic i64 y = v(1); } }', ["g"]),
+    ('ngc void g() { }\n$ reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); reverse("ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100") { g(); } } }', []),
+    ('ngc void g() { }\n$ reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); } reverse("ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100") { g(); } }', ["g"]),
+    ('ngc void g() { }\nngc panic i64 main() { reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); } ret 0; }', []),
+]
+
 TOLD = {"ngc void f() { i64 x = 3; }": "1:16: error: this does not say what happens to a number that does not fit", "void f() { }": "1:1: error: this function does not say where its memory is",
         "clamp i8 f() { }": "1:1: error: this function does not say where its memory is", "ngc void f() { x = a < b < c; }": "comparisons do not chain",
         "ngc void f() { if (a == b == c) { } }": "comparisons do not chain", "gc ngc void f() { }": "1:4: error: a function is gc or ngc, and not both",
@@ -1538,6 +1553,13 @@ def main():
         told = [line for line in errors_in(out).splitlines() if ": note: " not in line]
         if status != int(part != "") or part not in out or part and (not errors_in(out).startswith("a.fahr:") or len(told) != 1):
             bad.append(f"{code!r}: should {'say ' + repr(part) if part else 'be all right'}, and gives {status} and {out!r}")
+    for code, plain in REGIONS:
+        status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
+        lines = out.splitlines()
+        said = sorted(re.search(r"ngc (?:void|panic i64) (\w+)\(", code.replace("$", "ngc void f() {").splitlines()[int(line.split(":")[1]) - 1]).group(1)
+                      for line in lines if PLAIN in line)
+        if status != 0 or errors_in(out) or said != sorted(plain):
+            bad.append(f"{code!r}: should say {plain} stay plain, and gives {status} and {out!r}")
     for code, part in CONTRACTS.items():
         status, out = run("check", "a.fahr", code.replace("$", "ngc void f() {") + "\n")
         if status != int(part != "" and not part.startswith("warning: ")) or part not in out or not part and errors_in(out):

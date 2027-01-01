@@ -892,6 +892,14 @@ ignore that anyone can try every value this has
 do Make the key from a value of many bits that only a true run makes, such as the state at the end of the last level
 see progressive decryption = docs/reverse.md#4-what-may-be-inside
 
+when so its code is not encrypted
+code F0108
+bad ngc void g() { }\nngc void f() { reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { g(); } g(); }
+because A function is encrypted with a reverse block only when every use of it is inside that block, since code outside the block runs without the block's key.
+ignore that this function's code can be read off the disk, though the block that calls it cannot
+do Call the function only from inside the block, or give the code outside its own copy
+see what reverse covers = docs/reverse.md#1-what-reverse-covers
+
 # Wider messages, which the narrower ones above come before
 
 when expected

@@ -1799,6 +1799,171 @@ void check_reverse_key(i64 in 0..NODES n, i64 in 0..NODES k) {
     check_caught(n, t_undefined);
 }
 
+// ---- Which functions reverse encrypts ----
+
+// A function called only from inside a reverse block is encrypted with it, and with the block's key. One called from anywhere else too, used as
+// a value, or where the program starts stays plain. Where its calls are in different blocks, nested, it takes the innermost block around all
+// of them. Each function is placed from the calls in the functions already placed, starting from those that nothing calls, until nothing moves.
+
+// The innermost reverse block of function f around node k, not counting one at k itself, or 0.
+i64 in 0..REGIONS region_around(i64 in 0..SYMS f, i64 in 0..NODES k) {
+    i64 in 0..REGIONS best = 0;
+    for (i64 i = 1; i < REGIONS; i++) {
+        if (i > revs) { break; }
+        if (rev_fn[i] == f and rev_node[i] < k and k < node_end[rev_node[i]]) {
+            if (best == 0 or rev_node[i] > rev_node[best]) { best = i; }
+        }
+    }
+    ret best;
+}
+
+// The block around block i: one of its own function's, or the one that function is encrypted with.
+i64 in 0..REGIONS region_up(i64 in 0..REGIONS i) {
+    i64 in 0..REGIONS p = region_around(rev_fn[i], rev_node[i]);
+    if (p != 0) { ret p; }
+    ret sym_region[rev_fn[i]];
+}
+
+// The innermost block around both a and b, or 0 when there is none.
+i64 in 0..REGIONS region_meet(i64 in 0..REGIONS a, i64 in 0..REGIONS b) {
+    i64 in 0..REGIONS x = a;
+    for (i64 i = 0; i < REGIONS; i++) {
+        if (x == 0) { ret 0; }
+        i64 in 0..REGIONS y = b;
+        for (i64 j = 0; j < REGIONS; j++) {
+            if (y == 0) { break; }
+            if (y == x) { ret x; }
+            y = region_up(y);
+        }
+        x = region_up(x);
+    }
+    ret 0;
+}
+
+// The function that node k calls or takes as a value, or 0.
+i64 in 0..SYMS function_used(i64 in 0..NODES k) {
+    i64 in 0..SYMS g = node_sym[k];
+    if (g == 0 or sym_kind[g] != S_FUNCTION) { ret 0; }
+    if (is_call(k) or node_rule[k] == 0 and ty_form[node_type[k]] == F_FN) { ret g; }
+    ret 0;
+}
+
+bool compiled_function(i64 in 0..SYMS s) {
+    ret sym_kind[s] == S_FUNCTION and not sym_broken[s] and not sym_imported[s] and sym_tparams[s] == 0 and sym_node[s] != 0;
+}
+
+// What the uses of functions in function f say of where each goes. Whether any changed.
+bool place_uses(i64 in 0..SYMS f) {
+    bool changed = false;
+    i64 in 0..NODES end = node_end[sym_node[f]];
+    for (i64 k = sym_node[f] + 1; k < NODES; k++) {
+        if (k >= end) { break; }
+        i64 in 0..SYMS g = function_used(k);
+        if (g != 0) {
+            i64 in 0..REGIONS r = region_around(f, k);
+            if (r == 0) { r = sym_region[f]; }
+            if (not is_call(k)) { r = 0; }
+            if (not sym_placed[g]) {
+                sym_placed[g] = true;
+                sym_region[g] = r;
+                changed = true;
+            } else if (sym_region[g] != 0) {
+                i64 in 0..REGIONS m = region_meet(sym_region[g], r);
+                if (m != sym_region[g]) {
+                    sym_region[g] = m;
+                    changed = true;
+                }
+            }
+        }
+    }
+    ret changed;
+}
+
+void find_reverse_regions() {
+    revs = 0;
+    bool any = false;
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        sym_region[s] = 0;
+        sym_placed[s] = false;
+        sym_inside[s] = false;
+        if (compiled_function(s)) {
+            i64 in 0..NODES end = node_end[sym_node[s]];
+            for (i64 k = sym_node[s]; k < NODES; k++) {
+                if (k >= end) { break; }
+                if (is_rule(k, R_REVERSE)) {
+                    if (revs >= REGIONS - 1) {
+                        too_big("this many reverse blocks");
+                        ret;
+                    }
+                    revs = revs + 1;
+                    rev_node[revs] = k;
+                    rev_fn[revs] = s;
+                    any = true;
+                }
+            }
+        }
+    }
+    if (not any) { ret; }
+    // What nothing calls, and where the program starts, stay plain.
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (compiled_function(s)) { sym_colour[s] = 0; }
+    }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (compiled_function(s)) {
+            i64 in 0..NODES end = node_end[sym_node[s]];
+            for (i64 k = sym_node[s] + 1; k < NODES; k++) {
+                if (k >= end) { break; }
+                i64 in 0..SYMS g = function_used(k);
+                if (g != 0 and g != s) { sym_colour[g] = 1; }
+            }
+        }
+    }
+    i64 in 0..SYMS start = the_entry();
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (compiled_function(s) and (sym_colour[s] == 0 or s == start)) { sym_placed[s] = true; }
+        // The colours are for following calls, which the checks of recursion do next from all 0.
+        sym_colour[s] = 0;
+    }
+    for (i64 pass = 0; pass < SYMS; pass++) {
+        bool changed = false;
+        for (i64 s = 1; s < SYMS; s++) {
+            if (s > syms) { break; }
+            if (compiled_function(s) and sym_placed[s]) {
+                if (place_uses(s)) { changed = true; }
+            }
+        }
+        if (not changed) { break; }
+    }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (compiled_function(s) and (not sym_placed[s] or s == start)) { sym_region[s] = 0; }
+    }
+    // What is used by encrypted code, in the end, and stays plain, is said.
+    for (i64 f = 1; f < SYMS; f++) {
+        if (f > syms) { break; }
+        if (compiled_function(f)) {
+            i64 in 0..NODES end = node_end[sym_node[f]];
+            for (i64 k = sym_node[f] + 1; k < NODES; k++) {
+                if (k >= end) { break; }
+                i64 in 0..SYMS g = function_used(k);
+                if (g != 0 and (region_around(f, k) != 0 or sym_region[f] != 0)) { sym_inside[g] = true; }
+            }
+        }
+    }
+    for (i64 s = 1; s < SYMS; s++) {
+        if (s > syms) { break; }
+        if (compiled_function(s)) {
+            if (sym_inside[s] and sym_region[s] == 0 and warn(sym_node[s])) {
+                say("this function is used inside reverse, and outside it or as a value too, so its code is not encrypted\n");
+            }
+        }
+    }
+}
+
 // The statement at n. Gives the statement to go on with, and opens what is inside this one.
 i64 in 0..NODES check_statement(i64 in 0..NODES n) {
     i64 in 0..NODES after = node_next[n];
