@@ -18,8 +18,21 @@
 @N_HASH_END (61)    // the hash of the state at r1, in r0
 
 // The state: the method, how many bytes so far, how many wait in the word after, that word, four words of the method's own, and a word to put a value in.
+// SHA-256's goes on: the block, its eight words, the eight of a round, the schedule, its constants, and words that it keeps while it works.
 @HASH_STATE (72)
 @HS_SCRATCH (64)
+@HS_BLOCK (72)
+@HS_H (136)
+@HS_ROUND (200)
+@HS_W (264)
+@HS_K (776)
+@HS_KEEP2 (1288)
+@HS_KEEP3 (1296)
+@HS_KEEP15 (1304)
+@HS_T (1312)
+@HS_OUT (1320)
+@HS_BITS (1328)
+@SHA_STATE (1336)
 
 // 1 to 6 for crc32, fnv1a, siphash, xxh3, sha256 and blake3, or 0
 i64 in 0..7 hash_method(i64 in 0..NODES w) {
@@ -119,8 +132,8 @@ void hash_call(i64 in 0..NODES n) {
         ret;
     }
     if (not hashable(t, x)) { ret; }
-    if (m == HM_XXH3 or m == HM_SHA256 or m == HM_BLAKE3) {
-        not_yet(w, "hash by xxh3, sha256 or blake3");
+    if (m == HM_XXH3 or m == HM_BLAKE3) {
+        not_yet(w, "hash by xxh3 or blake3");
         ret;
     }
     node_meth[n] = SM_HASH;
@@ -138,7 +151,10 @@ void hash_call(i64 in 0..NODES n) {
 
 // hash(x, method) at n, with x in temp, of type t
 void do_hash(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..7 method) {
-    i64 in 0..MEM state = round_up(room_for(HASH_STATE + 8), 8);
+    i64 in 0..MEM room = HASH_STATE + 8;
+    if (method == HM_SHA256) { room = SHA_STATE + 8; }
+    i64 in 0..MEM state = round_up(room_for(room), 8);
+    hash_uses[method] = true;
     bring_home(temp);
     frame_address(1, state);
     li(2, method);
@@ -184,10 +200,14 @@ void do_hash(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0
         li(3, size);
         call_routine(N_HASH_FEED);
     }
+    // A hash of more than a word is written where r2 is, its low word first
+    i64 in 0..MEM digest = 0;
+    if (is_wide(node_type[n])) { digest = round_up(room_for(40), 8); }
     frame_address(1, state);
+    frame_address(2, digest);
     call_routine(N_HASH_END);
     i64 in 0..16 r = into(temp, SA);
-    move(r, 0);
+    if (is_wide(node_type[n])) { frame_address(r, digest); } else { move(r, 0); }
     hold(temp, r);
 }
 
@@ -406,6 +426,7 @@ void hash_routines() {
     if (needs[N_HASH_START]) {
         say("N59:\n    store64 r2, r1, 0\n    store64 r11, r1, 8\n    store64 r11, r1, 16\n    store64 r11, r1, 24\n");
         say("    li r12, 1\n    eq r13, r2, r12\n    bnz r13, N59c\n    li r12, 2\n    eq r13, r2, r12\n    bnz r13, N59f\n");
+        if (hash_uses[HM_SHA256]) { say("    li r12, 5\n    eq r13, r2, r12\n    bnz r13, N59s\n"); }
         sip_constant("r0", 1936682341, 1886610805);
         sip_constant("r3", 1685025377, 1852075885);
         sip_constant("r4", 1819895653, 1852142177);
@@ -414,9 +435,11 @@ void hash_routines() {
         say("    jr r15\nN59c:\n    li r0, -1\n    li r12, 32\n    shr r0, r0, r12\n    store64 r0, r1, 32\n    jr r15\nN59f:\n");
         hash_constant("r0", 14695981039346656037);
         say("    store64 r0, r1, 32\n    jr r15\n");
+        if (hash_uses[HM_SHA256]) { sha_start(); }
     }
     if (needs[N_HASH_FEED]) {
         say("N60:\n    load64 r0, r1, 0\n    li r12, 1\n    eq r13, r0, r12\n    bnz r13, N60c\n    li r12, 2\n    eq r13, r0, r12\n    bnz r13, N60f\n");
+        if (hash_uses[HM_SHA256]) { say("    li r12, 5\n    eq r13, r0, r12\n    bnz r13, N60x\n"); }
         // SipHash: each byte into the word that waits, which is hashed when it has eight
         say("N60s:\n    bnz r3, N60t\n    jr r15\nN60t:\n    load8 r4, r2, 0\n    load64 r5, r1, 16\n    li r12, 3\n    shl r13, r5, r12\n    shl r4, r4, r13\n");
         say("    load64 r0, r1, 24\n    or r0, r0, r4\n    store64 r0, r1, 24\n    li r12, 1\n    add r5, r5, r12\n    store64 r5, r1, 16\n");
@@ -441,9 +464,14 @@ void hash_routines() {
         hash_constant("r5", 1099511628211);
         say("N60h:\n    bnz r3, N60i\n    store64 r0, r1, 32\n    jr r15\nN60i:\n    load8 r4, r2, 0\n    xor r0, r0, r4\n    mul r0, r0, r5\n");
         say("    li r12, 1\n    add r2, r2, r12\n    sub r3, r3, r12\n    jmp N60h\n");
+        if (hash_uses[HM_SHA256]) {
+            sha_feed();
+            sha_block();
+        }
     }
     if (needs[N_HASH_END]) {
         say("N61:\n    load64 r0, r1, 0\n    li r12, 1\n    eq r13, r0, r12\n    bnz r13, N61c\n    li r12, 2\n    eq r13, r0, r12\n    bnz r13, N61f\n");
+        if (hash_uses[HM_SHA256]) { say("    li r12, 5\n    eq r13, r0, r12\n    bnz r13, N61s\n"); }
         // SipHash: the bytes that wait, with the length's low byte at the top, and then the end's four rounds
         say("    load64 r2, r1, 8\n    li r12, 56\n    shl r2, r2, r12\n    load64 r13, r1, 24\n    or r2, r2, r13\n");
         sip_load();
@@ -458,5 +486,358 @@ void hash_routines() {
         say("    xor r0, r0, r3\n    xor r0, r0, r4\n    xor r0, r0, r5\n    jr r15\n");
         say("N61c:\n    load64 r0, r1, 32\n    li r12, -1\n    li r13, 32\n    shr r12, r12, r13\n    xor r0, r0, r12\n    jr r15\n");
         say("N61f:\n    load64 r0, r1, 32\n    jr r15\n");
+        if (hash_uses[HM_SHA256]) { sha_end(); }
     }
+}
+
+// ---- SHA-256 ----
+// Its words are 32 bits, kept in the low half of a register or of a word of the state, and put back in 32 bits after each sum. Only r12 and r13 are used
+// for what is put and thrown away, so r0, r2, r3, r4 and r5 hold values, and r1 the state.
+
+void sh_op(read u8[] sh_name, read u8[] sh_d, read u8[] sh_a, read u8[] sh_b) {
+    say("    ");
+    say(sh_name);
+    say(" ");
+    say(sh_d);
+    say(", ");
+    say(sh_a);
+    say(", ");
+    say(sh_b);
+    put('\n');
+}
+
+void sh_li(read u8[] sh_d, i64 in LOW..HIGH sh_v) {
+    say("    li ");
+    say(sh_d);
+    say(", ");
+    say_value(sh_v);
+    put('\n');
+}
+
+// A word of the state, or of memory at base
+void sh_mem(read u8[] sh_name, read u8[] sh_d, read u8[] sh_base, i64 in 0..MEM sh_off) {
+    say("    ");
+    say(sh_name);
+    say(" ");
+    say(sh_d);
+    say(", ");
+    say(sh_base);
+    say_at(", ", sh_off);
+}
+
+void sh_imm(read u8[] sh_name, read u8[] sh_d, read u8[] sh_a, i64 in LOW..HIGH sh_v) {
+    sh_li("r12", sh_v);
+    sh_op(sh_name, sh_d, sh_a, "r12");
+}
+
+void sh_jump(read u8[] sh_how, read u8[] sh_to) {
+    say("    ");
+    say(sh_how);
+    say(" ");
+    say(sh_to);
+    put('\n');
+}
+
+void sh_label(read u8[] sh_l) {
+    say(sh_l);
+    say(":\n");
+}
+
+// d to its low 32 bits
+void sh_mask(read u8[] sh_d) {
+    sh_imm("shl", sh_d, sh_d, 32);
+    sh_imm("shr", sh_d, sh_d, 32);
+}
+
+// d is s, of 32 bits, turned right by n. d is not s.
+void sh_rotr(read u8[] sh_d, read u8[] sh_s, i64 in 1..32 sh_n) {
+    sh_imm("shl", sh_d, sh_s, 32 - sh_n);
+    sh_mask(sh_d);
+    sh_li("r12", sh_n);
+    sh_op("shr", "r13", sh_s, "r12");
+    sh_op("or", sh_d, sh_d, "r13");
+}
+
+// Whether r0 is n yet, and if so to label l
+void sh_until(i64 in 0..MEM sh_n, read u8[] sh_l) {
+    sh_li("r12", sh_n);
+    sh_op("eq", "r13", "r0", "r12");
+    sh_jump("bnz r13,", sh_l);
+}
+
+// A 32-bit constant, put in the state at off
+void sh_put(i64 in 0..4294967296 sh_v, i64 in 0..MEM sh_off) {
+    i64 in LOW..HIGH v = sh_v;
+    if (sh_v >= 2147483648) { v = sh_v - 4294967296; }
+    sh_li("r0", v);
+    sh_mask("r0");
+    sh_mem("store64", "r0", "r1", sh_off);
+}
+
+// Routine N59 for SHA-256: its first eight words and its 64 constants into the state
+void sha_start() {
+    sh_label("N59s");
+    sh_put(1779033703, HS_H + 0);
+    sh_put(3144134277, HS_H + 8);
+    sh_put(1013904242, HS_H + 16);
+    sh_put(2773480762, HS_H + 24);
+    sh_put(1359893119, HS_H + 32);
+    sh_put(2600822924, HS_H + 40);
+    sh_put(528734635, HS_H + 48);
+    sh_put(1541459225, HS_H + 56);
+    sh_put(1116352408, HS_K + 0);
+    sh_put(1899447441, HS_K + 8);
+    sh_put(3049323471, HS_K + 16);
+    sh_put(3921009573, HS_K + 24);
+    sh_put(961987163, HS_K + 32);
+    sh_put(1508970993, HS_K + 40);
+    sh_put(2453635748, HS_K + 48);
+    sh_put(2870763221, HS_K + 56);
+    sh_put(3624381080, HS_K + 64);
+    sh_put(310598401, HS_K + 72);
+    sh_put(607225278, HS_K + 80);
+    sh_put(1426881987, HS_K + 88);
+    sh_put(1925078388, HS_K + 96);
+    sh_put(2162078206, HS_K + 104);
+    sh_put(2614888103, HS_K + 112);
+    sh_put(3248222580, HS_K + 120);
+    sh_put(3835390401, HS_K + 128);
+    sh_put(4022224774, HS_K + 136);
+    sh_put(264347078, HS_K + 144);
+    sh_put(604807628, HS_K + 152);
+    sh_put(770255983, HS_K + 160);
+    sh_put(1249150122, HS_K + 168);
+    sh_put(1555081692, HS_K + 176);
+    sh_put(1996064986, HS_K + 184);
+    sh_put(2554220882, HS_K + 192);
+    sh_put(2821834349, HS_K + 200);
+    sh_put(2952996808, HS_K + 208);
+    sh_put(3210313671, HS_K + 216);
+    sh_put(3336571891, HS_K + 224);
+    sh_put(3584528711, HS_K + 232);
+    sh_put(113926993, HS_K + 240);
+    sh_put(338241895, HS_K + 248);
+    sh_put(666307205, HS_K + 256);
+    sh_put(773529912, HS_K + 264);
+    sh_put(1294757372, HS_K + 272);
+    sh_put(1396182291, HS_K + 280);
+    sh_put(1695183700, HS_K + 288);
+    sh_put(1986661051, HS_K + 296);
+    sh_put(2177026350, HS_K + 304);
+    sh_put(2456956037, HS_K + 312);
+    sh_put(2730485921, HS_K + 320);
+    sh_put(2820302411, HS_K + 328);
+    sh_put(3259730800, HS_K + 336);
+    sh_put(3345764771, HS_K + 344);
+    sh_put(3516065817, HS_K + 352);
+    sh_put(3600352804, HS_K + 360);
+    sh_put(4094571909, HS_K + 368);
+    sh_put(275423344, HS_K + 376);
+    sh_put(430227734, HS_K + 384);
+    sh_put(506948616, HS_K + 392);
+    sh_put(659060556, HS_K + 400);
+    sh_put(883997877, HS_K + 408);
+    sh_put(958139571, HS_K + 416);
+    sh_put(1322822218, HS_K + 424);
+    sh_put(1537002063, HS_K + 432);
+    sh_put(1747873779, HS_K + 440);
+    sh_put(1955562222, HS_K + 448);
+    sh_put(2024104815, HS_K + 456);
+    sh_put(2227730452, HS_K + 464);
+    sh_put(2361852424, HS_K + 472);
+    sh_put(2428436474, HS_K + 480);
+    sh_put(2756734187, HS_K + 488);
+    sh_put(3204031479, HS_K + 496);
+    sh_put(3329325298, HS_K + 504);
+    say("    jr r15\n");
+}
+
+// Routine N60 for SHA-256: each byte into the block, which is hashed when it has 64
+void sha_feed() {
+    sh_label("N60x");
+    sh_jump("bnz r3,", "N60y");
+    say("    jr r15\n");
+    sh_label("N60y");
+    say("    load8 r4, r2, 0\n    load64 r5, r1, 16\n    add r0, r1, r5\n");
+    sh_mem("store8", "r4", "r0", HS_BLOCK);
+    say("    li r12, 1\n    add r5, r5, r12\n    store64 r5, r1, 16\n    load64 r0, r1, 8\n    add r0, r0, r12\n    store64 r0, r1, 8\n");
+    say("    add r2, r2, r12\n    sub r3, r3, r12\n    li r12, 64\n    eq r13, r5, r12\n    bnz r13, N60z\n    jmp N60x\n");
+    sh_label("N60z");
+    sh_mem("store64", "r2", "r1", HS_KEEP2);
+    sh_mem("store64", "r3", "r1", HS_KEEP3);
+    sh_mem("store64", "r15", "r1", HS_KEEP15);
+    say("    jal r15, NHSHA\n    store64 r11, r1, 16\n");
+    sh_mem("load64", "r2", "r1", HS_KEEP2);
+    sh_mem("load64", "r3", "r1", HS_KEEP3);
+    sh_mem("load64", "r15", "r1", HS_KEEP15);
+    say("    jmp N60x\n");
+}
+
+// NHSHA: the block into the eight words. r1 stays the state.
+void sha_block() {
+    sh_label("NHSHA");
+    // The schedule's first 16 words, each four bytes of the block, the high first
+    sh_li("r0", 0);
+    sh_label("NHSHA1");
+    sh_until(16, "NHSHA2");
+    sh_imm("shl", "r2", "r0", 2);
+    sh_op("add", "r2", "r2", "r1");
+    sh_mem("load8", "r3", "r2", HS_BLOCK);
+    for (i64 i = 1; i < 4; i++) {
+        sh_imm("shl", "r3", "r3", 8);
+        sh_mem("load8", "r4", "r2", HS_BLOCK + i);
+        sh_op("or", "r3", "r3", "r4");
+    }
+    sh_imm("shl", "r2", "r0", 3);
+    sh_op("add", "r2", "r2", "r1");
+    sh_mem("store64", "r3", "r2", HS_W);
+    sh_imm("add", "r0", "r0", 1);
+    sh_jump("jmp", "NHSHA1");
+    // The other 48, from those before
+    sh_label("NHSHA2");
+    sh_until(64, "NHSHA3");
+    sh_mem("store64", "r0", "r1", HS_T);
+    sh_imm("shl", "r2", "r0", 3);
+    sh_op("add", "r2", "r2", "r1");
+    sh_mem("load64", "r3", "r2", HS_W - 120);
+    sh_rotr("r4", "r3", 7);
+    sh_rotr("r5", "r3", 18);
+    sh_op("xor", "r4", "r4", "r5");
+    sh_imm("shr", "r5", "r3", 3);
+    sh_op("xor", "r4", "r4", "r5");
+    sh_mem("load64", "r3", "r2", HS_W - 128);
+    sh_op("add", "r4", "r4", "r3");
+    sh_mem("load64", "r3", "r2", HS_W - 56);
+    sh_op("add", "r4", "r4", "r3");
+    sh_mem("load64", "r3", "r2", HS_W - 16);
+    sh_rotr("r5", "r3", 17);
+    sh_rotr("r0", "r3", 19);
+    sh_op("xor", "r5", "r5", "r0");
+    sh_imm("shr", "r0", "r3", 10);
+    sh_op("xor", "r5", "r5", "r0");
+    sh_op("add", "r4", "r4", "r5");
+    sh_mask("r4");
+    sh_mem("store64", "r4", "r2", HS_W);
+    sh_mem("load64", "r0", "r1", HS_T);
+    sh_imm("add", "r0", "r0", 1);
+    sh_jump("jmp", "NHSHA2");
+    // The round's words start as the eight
+    sh_label("NHSHA3");
+    for (i64 i = 0; i < 8; i++) {
+        sh_mem("load64", "r0", "r1", HS_H + i * 8);
+        sh_mem("store64", "r0", "r1", HS_ROUND + i * 8);
+    }
+    sh_li("r0", 0);
+    sh_label("NHSHA4");
+    sh_until(64, "NHSHA5");
+    sh_mem("store64", "r0", "r1", HS_T);
+    // t1 = h + S1(e) + ch(e, f, g) + k + w, in r4
+    sh_mem("load64", "r3", "r1", HS_ROUND + 32);
+    sh_rotr("r4", "r3", 6);
+    sh_rotr("r5", "r3", 11);
+    sh_op("xor", "r4", "r4", "r5");
+    sh_rotr("r5", "r3", 25);
+    sh_op("xor", "r4", "r4", "r5");
+    sh_mem("load64", "r5", "r1", HS_ROUND + 40);
+    sh_mem("load64", "r2", "r1", HS_ROUND + 48);
+    sh_op("xor", "r5", "r5", "r2");
+    sh_op("and", "r5", "r5", "r3");
+    sh_op("xor", "r5", "r5", "r2");
+    sh_op("add", "r4", "r4", "r5");
+    sh_mem("load64", "r5", "r1", HS_ROUND + 56);
+    sh_op("add", "r4", "r4", "r5");
+    sh_imm("shl", "r2", "r0", 3);
+    sh_op("add", "r2", "r2", "r1");
+    sh_mem("load64", "r5", "r2", HS_W);
+    sh_op("add", "r4", "r4", "r5");
+    sh_mem("load64", "r5", "r2", HS_K);
+    sh_op("add", "r4", "r4", "r5");
+    sh_mask("r4");
+    // t2 = S0(a) + maj(a, b, c), in r5
+    sh_mem("load64", "r3", "r1", HS_ROUND);
+    sh_rotr("r5", "r3", 2);
+    sh_rotr("r0", "r3", 13);
+    sh_op("xor", "r5", "r5", "r0");
+    sh_rotr("r0", "r3", 22);
+    sh_op("xor", "r5", "r5", "r0");
+    sh_mem("load64", "r0", "r1", HS_ROUND + 8);
+    sh_mem("load64", "r2", "r1", HS_ROUND + 16);
+    sh_op("or", "r13", "r3", "r0");
+    sh_op("and", "r13", "r13", "r2");
+    sh_op("and", "r0", "r3", "r0");
+    sh_op("or", "r0", "r0", "r13");
+    sh_op("add", "r5", "r5", "r0");
+    // Each word one on: h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2
+    for (i64 i = 7; i > 4; i--) {
+        sh_mem("load64", "r0", "r1", HS_ROUND + (i - 1) * 8);
+        sh_mem("store64", "r0", "r1", HS_ROUND + i * 8);
+    }
+    sh_mem("load64", "r0", "r1", HS_ROUND + 24);
+    sh_op("add", "r0", "r0", "r4");
+    sh_mask("r0");
+    sh_mem("store64", "r0", "r1", HS_ROUND + 32);
+    sh_mem("store64", "r2", "r1", HS_ROUND + 24);
+    sh_mem("load64", "r0", "r1", HS_ROUND + 8);
+    sh_mem("store64", "r0", "r1", HS_ROUND + 16);
+    sh_mem("store64", "r3", "r1", HS_ROUND + 8);
+    sh_op("add", "r0", "r4", "r5");
+    sh_mask("r0");
+    sh_mem("store64", "r0", "r1", HS_ROUND);
+    sh_mem("load64", "r0", "r1", HS_T);
+    sh_imm("add", "r0", "r0", 1);
+    sh_jump("jmp", "NHSHA4");
+    // The round's words onto the eight
+    sh_label("NHSHA5");
+    for (i64 i = 0; i < 8; i++) {
+        sh_mem("load64", "r0", "r1", HS_H + i * 8);
+        sh_mem("load64", "r2", "r1", HS_ROUND + i * 8);
+        sh_op("add", "r0", "r0", "r2");
+        sh_mask("r0");
+        sh_mem("store64", "r0", "r1", HS_H + i * 8);
+    }
+    say("    jr r15\n");
+}
+
+// Routine N61 for SHA-256: a byte 128, 0s up to 8 bytes before the end of a block, the number of bits, high byte first, and the eight words, the first
+// the highest, as a u256 at r2
+void sha_end() {
+    sh_label("N61s");
+    sh_mem("store64", "r2", "r1", HS_OUT);
+    sh_mem("store64", "r15", "r1", HS_KEEP15);
+    say("    load64 r0, r1, 8\n");
+    sh_imm("shl", "r0", "r0", 3);
+    sh_mem("store64", "r0", "r1", HS_BITS);
+    say("    load64 r5, r1, 16\n    add r0, r1, r5\n    li r4, 128\n");
+    sh_mem("store8", "r4", "r0", HS_BLOCK);
+    sh_imm("add", "r5", "r5", 1);
+    sh_label("N61t");
+    sh_li("r12", 56);
+    sh_op("eq", "r13", "r5", "r12");
+    sh_jump("bnz r13,", "N61v");
+    sh_li("r12", 64);
+    sh_op("eq", "r13", "r5", "r12");
+    sh_jump("bnz r13,", "N61u");
+    sh_op("add", "r0", "r1", "r5");
+    sh_mem("store8", "r11", "r0", HS_BLOCK);
+    sh_imm("add", "r5", "r5", 1);
+    sh_jump("jmp", "N61t");
+    sh_label("N61u");
+    say("    jal r15, NHSHA\n    li r5, 0\n    jmp N61t\n");
+    sh_label("N61v");
+    sh_mem("load64", "r0", "r1", HS_BITS);
+    for (i64 i = 0; i < 8; i++) {
+        sh_imm("shr", "r4", "r0", 56 - i * 8);
+        sh_mem("store8", "r4", "r1", HS_BLOCK + 56 + i);
+    }
+    say("    jal r15, NHSHA\n");
+    sh_mem("load64", "r2", "r1", HS_OUT);
+    for (i64 w = 0; w < 4; w++) {
+        sh_mem("load64", "r0", "r1", HS_H + (6 - 2 * w) * 8);
+        sh_imm("shl", "r0", "r0", 32);
+        sh_mem("load64", "r4", "r1", HS_H + (7 - 2 * w) * 8);
+        sh_op("or", "r0", "r0", "r4");
+        sh_mem("store64", "r0", "r2", w * 8);
+    }
+    sh_mem("load64", "r15", "r1", HS_KEEP15);
+    say("    mov r0, r2\n    jr r15\n");
 }

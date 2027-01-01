@@ -1,4 +1,4 @@
-// hash(x, method) by crc32, fnv1a and siphash, over each kind of value: what it gives is checked against Python, in tests/check_code.py.
+// hash(x, method) by crc32, fnv1a, siphash and sha256, over each kind of value: what it gives is checked against Python, in tests/check_code.py.
 host void print(read str text) = 1;
 
 struct P { panic i32 x; bool b; str name; }
@@ -57,5 +57,11 @@ ngc panic i64 main() {
     panic i64 k = 3;
     modulo u64 mix = hash(k, fnv1a) + hash(k + 1, fnv1a) * 2;
     print(`${mix}\n`);
+    // SHA-256 on a block's edges: 55 bytes take one block, 56 two, and 64 fill one
+    print(`${hash("abc", sha256)} ${hash("0123456789012345678901234567890123456789012345678901234", sha256)}\n`);
+    print(`${hash("01234567890123456789012345678901234567890123456789012345", sha256)}\n`);
+    str long = "0123456789abcdef".repeat(4);
+    print(`${hash(long, sha256)} ${hash(long.repeat(3), sha256)}\n`);
+    print(`${hash(rows, sha256)} ${hash(o, sha256) % 1000000}\n`);
     ret 0;
 }

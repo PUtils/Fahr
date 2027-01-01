@@ -1,5 +1,7 @@
-"""The hashes hash(x, method) gives, in Python, for tests/check_code.py to check frc's code against: crc32 as zlib has it, the 64-bit FNV-1a, and
-SipHash-2-4 with a key of 0. Each takes the bytes a value is fed as."""
+"""The hashes hash(x, method) gives, in Python, for tests/check_code.py to check frc's code against: crc32 as zlib has it, the 64-bit FNV-1a,
+SipHash-2-4 with a key of 0, and SHA-256 as hashlib has it, its digest read as a number with its first byte the highest. Each takes the bytes a value is fed
+as."""
+import hashlib
 import struct
 import zlib
 
@@ -57,7 +59,11 @@ def siphash(data, key=bytes(16)):
 assert siphash(b"", bytes(range(16))) == 0x726fdb47dd0e0e31
 assert siphash(bytes(range(15)), bytes(range(16))) == 0xa129ca6149be45e5
 
-METHODS = {"crc32": crc32, "fnv1a": fnv1a, "siphash": siphash}
+def sha256(data):
+    return int.from_bytes(hashlib.sha256(data).digest(), "big")
+
+
+METHODS = {"crc32": crc32, "fnv1a": fnv1a, "siphash": siphash, "sha256": sha256}
 
 
 def inner_str(s):

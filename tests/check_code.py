@@ -5,7 +5,7 @@
 - The programs that check_proofs.py makes up, each printing what its functions give back and what is in its variables.
 - tests/structs.fahr, with structs, arrays and texts going everywhere they can, and tests/kept.fahr, about what is kept in registers.
 - Made-up programs of str methods on hard characters, and tests/strs.fahr, against the definition.
-- Made-up values hashed by crc32, fnv1a and siphash, against tests/hashes.py, and tests/hash.fahr.
+- Made-up values hashed by each method, against tests/hashes.py, and tests/hash.fahr.
 - tests/recursion.fahr checks itself, and ends with Undefined. tests/each.fahr, with for ... in over arrays and str, tests/switch.fahr and tests/enums.fahr give what they should.
 - Life, the fire and tests/shared.fahr have to give what microFahr's compiler makes of the same source, and tests/own.fahr checks itself.
 
@@ -383,7 +383,7 @@ HASH_INTS = [("panic i8", "<b", -127, 127), ("panic i16", "<h", -32767, 32767), 
 
 
 def hash_values(seed):
-    """A program that hashes made-up values of many types by crc32, fnv1a and siphash, each checked against tests/hashes.py."""
+    """A program that hashes made-up values of many types by each method frc has, each checked against tests/hashes.py."""
     rng = random.Random(seed)
 
     def text():
@@ -425,7 +425,9 @@ def hash_values(seed):
 
 def hash_fahr():
     """What tests/hash.fahr prints, each value's bytes written out here"""
-    crc, fnv, sip, S = hashes.crc32, hashes.fnv1a, hashes.siphash, hashes.inner_str
+    crc, fnv, sip, sha, S = hashes.crc32, hashes.fnv1a, hashes.siphash, hashes.sha256, hashes.inner_str
+    d = "0123456789" * 6
+    long = b"0123456789abcdef" * 4
 
     def row(i, tag, flags):
         return struct.pack("<b", i) + tag + bytes(flags)
@@ -445,6 +447,10 @@ def hash_fahr():
         [fnv(S("ada") + S("") + S("grace hopper")), fnv(b"")],
         [crc(bytes([1, 14, 7])), crc(struct.pack("<d", -0.0)), fnv((1).to_bytes(32, "little")), fnv(b"\x01" + S("bad"))],
         [(fnv(struct.pack("<q", 3)) + fnv(struct.pack("<q", 4)) * 2) & hashes.WORD],
+        [sha(b"abc"), sha(d[:55].encode())],
+        [sha(d[:56].encode())],
+        [sha(long), sha(long * 3)],
+        [sha(r0 + r1), sha(b"\x01" + struct.pack("<q", 9)) % 1000000],
     ]
     return "".join(" ".join(map(str, line)) + "\n" for line in lines)
 

@@ -554,8 +554,9 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 - **`hash(x, method)`** feeds a state in the frame the value's bytes: an integer's as it is kept, the low byte first, an `i4` or `u4` as a byte, a `bool` as one, a
   float its bits, a `str` its bytes, and inside an array, a struct, a list or a case its length in 8 bytes first. An array or a list is its elements in order, a struct
   its fields, and an enum its case's number in the order the cases are written, as a byte, and then its fields; `none` is 0 and `some` 1. A value with parts is fed
-  by a routine for its type. `crc32` is zlib's and gives `u32`, `fnv1a` is the 64-bit FNV-1a and `siphash` SipHash-2-4 with a key of 0, each `u64`. Not yet:
-  `xxh3`, `sha256`, `blake3`, a hash in HOL4's form, and a map, a pointer, a channel, a thread or a function to hash.
+  by a routine for its type. `crc32` is zlib's and gives `u32`, `fnv1a` is the 64-bit FNV-1a and `siphash` SipHash-2-4 with a key of 0, each `u64`, and
+  `sha256` gives `u256`, its digest's first byte the highest. Not yet: `xxh3`, `blake3`, a hash in HOL4's form, and a map, a pointer, a channel, a thread or a
+  function to hash.
 - **Threads.** `chan<T> c = channel(n)` makes a channel that holds `n` values, and `channel()` one that holds none, so a send waits until its value is
   received. `c.send(v)` waits for room and `c.recv()` for a value. `thread<T> w = spawn f(...)` starts a thread, or `spawn f(...);` one that is not kept,
   and `join(w)` waits for it to end and gives `result<T, i64>`. For now every thread runs in the one machine, and a thread runs until it waits, when the
