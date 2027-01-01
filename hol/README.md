@@ -10,6 +10,7 @@ compiles it, and nothing here is about what frc writes: [`check`](check/README.m
 | [`fahrTest`](fahrTestScript.sml) | 77 small examples worked out by the definition, among them `sum_to` and `count_low` from [examples](../examples). A change that alters one of them stops the build |
 | [`fahrPrograms`](fahrProgramsScript.sml) | [Life](../examples/life.fahr), [the fire](../examples/fire.fahr), [`sum_to`](../examples/sum_to.fahr) and two test programs, run by the definition. [`programs.py`](programs.py) writes it: [frc](../frc/README.md) prints each program in the definition's form. What they give is what microFahr's compiler makes of the same source, and one program with what only Fahr has checks itself |
 | [`fahrProve`](fahrProveScript.sml) | What a function has to show to keep its contract: a formula worked out from its statements, and the proof that it is enough. [`fahrProveLib`](fahrProveLib.sml) proves that formula by itself, for [`frc prove`](../frc/README.md#frc-prove) |
+| [`fahrTbool`](fahrTboolScript.sml) | [`tbool`](../docs/design.md#three-valued-bits-tbool): the word operations frc lowers each of its operations to, on a known-zero and a known-one plane, and the fill that gives unknown positions a value |
 
 ## Proved
 
@@ -28,6 +29,9 @@ compiles it, and nothing here is about what frc writes: [`check`](check/README.m
 | `run_one_end` | A program has one way to end, whatever fuel it is run with |
 | `does_loop`, `does_seq`, `does_if`, `does_call` and the like | How to show that a statement never goes wrong, ends as it should and, if asked, ends at all |
 | `must_is_enough`, `shows_is_enough` | A function for which the formula holds is what its contract says, whatever calls it |
+| `tand_table`, `tor_table`, `txor_table`, `tnot_table`, `timp_table`, `tiff_table` | Each `tbool` operation on the planes gives Kleene's table at every position, for a word of any length |
+| `tand_valid` and the like | No operation and no constructor sets both planes at a position |
+| `all_known`, `tfill_keeps`, `tfill_unknown`, `tfill_all_known` | Once every position is known, the known-one plane is the value. The fill keeps every known position and fills every unknown one |
 
 ## Host calls
 
