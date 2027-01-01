@@ -46,11 +46,22 @@ OPTIONS = [
     ('libs { x version "bad"; }', "a.fahr", "a version is a number"),
     ('libs { http version "1.0.0"; http version "2.0.0"; }', "a.fahr", "this library is already listed above"),
     ('libs { http version "1.0.0"; } compatible lib { geometry; }', "a.fahr", "no library with this name is listed in libs"),
+    # reverse { }: a file's key, x(...) for one written out and X for a provider, which frc does not compile yet; and the key entries the build reads.
+    ('reverse { "a.fahr" "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"; "b.fahr" file("k.key"); }', "a.fahr", "x(00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff)"), ('reverse { "a.fahr" "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"; "b.fahr" file("k.key"); }', "b.fahr", "X"),
+    ('reverse { "a.fahr" env("K"); key env("K") "keys/k.key"; }', "a.fahr", "X"), ('reverse { "a.fahr" "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"; }', "c.fahr", ""), ("reverse { }", "a.fahr", ""),
+    ('reverse { "a.fahr" prompt(); key prompt() "k.key"; "b.fahr" token("t"); key token("t") "t.key"; }', "b.fahr", "X"),
+    ('reverse { "a.fahr" env("K"); }', "a.fahr", "1:20: error: the build needs this key to encrypt the file"), ('reverse { "a.fahr" "k"; }', "a.fahr", "64 hex digits"),
+    ('reverse { "a.fahr" from("x"); }', "a.fahr", "only for a reverse block in the code"), ('reverse { "a.fahr" disk("x"); }', "a.fahr", "this is not where a key comes from"),
+    ('reverse { "a.fahr" server(); }', "a.fahr", "this provider takes one text in quotes"), ('reverse { key file("k") "p"; }', "a.fahr", "the build reads this key itself"),
+    ('reverse { key "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff" "p"; }', "a.fahr", "the build reads this key itself"), ('reverse { key env("K") env("J"); }', "a.fahr", "a key entry ends with the file"),
+    ('reverse { "a.fahr" "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"; "a.fahr" "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"; }', "a.fahr", "this file is already listed above"),
+    ('reverse { key env("K") "a"; key env("K") "b"; }', "a.fahr", "this key is given above already"), ('reverse { } reverse { }', "a.fahr", "already stated"),
 ]
 
 FACT = "{} ngc panic i64 fact(i64 in 0..21 n) {} {{ ret if (n == 0) 1 else n * fact(n - 1); }}"
 # Options, a program, and "" if frc takes it, or a part of the error. $ is ngc void f() {
 CASES = [
+    ("x(00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff)", "ngc void g() { }\n$ g(); }", ""), ("X", "$ }", "a file's key from a provider"),
     ("", FACT.format("", "decreases n"), "recursion is off unless fahr.config allows it"), ("r2", FACT.format("", "decreases n"), "only with recursive in front"), ("r2", FACT.format("recursive", "decreases n"), ""),
     ("r1", FACT.format("", "decreases n"), ""), ("r1", FACT.format("", ""), "Say what gets smaller each time"), ("r1", FACT.format("recursive unbound", ""), "only as the last thing it does"),
     ("r1", "ngc panic i64 f(i64 in 0..21 n) decreases n { ret if (n == 0) 1 else f(n); }", "not proved to make what is after decreases smaller"),

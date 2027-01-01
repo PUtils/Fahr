@@ -438,7 +438,9 @@ global {
     i64 in 0..1000000000000[BOUNDS] bound_ops;
     i64 in 0..REGIONS[BOUNDS] bound_region;
     i64 in 0..BOUNDS bounds;
-    i64 in 0..REGIONS region_now;       // the block whose key encrypts what is written now, or 0
+    i64 in 0..REGIONS region_now;
+    bool file_keyed;                    // fahr.config encrypts the whole file, with file_key
+    u8[64] file_key;                    // its 64 hex digits       // the block whose key encrypts what is written now, or 0
     // Recursion. A circle is functions that all lead back to each other.
     bool[SYMS] sym_round;               // it is in one
     bool[SYMS] sym_unbound;

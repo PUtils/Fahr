@@ -39,6 +39,21 @@ ngc throws(Undefined) void level_two() {
 **A block statement, `reverse(key) { ... }`, and a `fahr.config` form for whole files.** A block that is a function's whole body needs no word of its
 own. A function called only from inside a block is encrypted with it; one called from outside too stays plain, and the compiler says so.
 
+**The `fahr.config` form** (decided 2027-01-01) is one `reverse { }` block, with a key for each file it covers, so the option is stated once:
+
+```
+reverse {
+    "src/level2.fahr" file("keys/level2.key");
+    "src/boss.fahr" env("BOSS_KEY");
+    key env("BOSS_KEY") "keys/boss.key";
+}
+```
+
+Each function of a covered file is encrypted, whoever calls it, and a block inside keeps its own key. An entry that starts with `key` is for the build:
+to encrypt, the build needs the key that `env`, `prompt`, `server` or `token` give only at run time, so it says which file holds it, and a build stays a
+function of its source and its key files. A `file` provider needs no entry, since the build reads the same file, and `from` is only for a block in
+the code, as its value is the program's.
+
 ### 2. What the parentheses take
 
 A key **provider**, not a key, since where the key is at run time is the threat model. The compiler types the provider by where the key comes from:
@@ -60,7 +75,8 @@ A key **provider**, not a key, since where the key is at run time is the threat 
   warns on low entropy, never on a short count of characters.
 - **Until frc has Argon2id, a literal is a key written out** (decided 2027-01-01): exactly 64 hex digits, its 32 bytes, as `frc keygen 32 --hex`
   writes them. Any other text is refused, so that no program's key changes when the derivation comes.
-- **Each provider is a host capability,** so the sandbox shows what a program reads its keys from.
+- **Each provider is a host capability,** so the sandbox shows what a program reads its keys from. They share one, `CAP_KEY`, capability 14
+  (decided 2027-01-01), whose word says which: 1 `env`, 2 `file`, 3 `prompt`, 4 `server` and 5 `token`. A literal and `from` need no host.
 
 ### 3. A wrong or missing key
 

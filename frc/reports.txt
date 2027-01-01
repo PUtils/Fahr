@@ -853,6 +853,42 @@ because A passphrase is turned into a key by Argon2id, a slow derivation that ma
 do Make a key with frc keygen 32 --hex, and write its 64 digits, or better, read it at run time with file("path") or env("NAME")
 see what the parentheses take = docs/reverse.md#2-what-the-parentheses-take
 
+when the build needs this key to encrypt the file
+code F0110
+bad none a fahr.config message: reverse { "a.fahr" env("K"); }
+because The build encrypts the file, so it needs the key that the provider gives only at run time. A key entry says which file holds it, and keeps the build a function of its source and its key files.
+do Add a key entry to the reverse block, such as key env("K") "keys/k.key";, and make the file with frc keygen 32 -o keys/k.key
+see what the parentheses take = docs/reverse.md#2-what-the-parentheses-take
+see fahr.config = docs/grammar.md#fahrconfig
+
+when from makes a key from a value of the program
+code F0111
+bad none a fahr.config message: reverse { "a.fahr" from("x"); }
+because fahr.config has no values of the program, so a key made from one is written in the code, as reverse(from(value)) { }.
+do Write a reverse block in the code, or give the file a key from another provider
+see what reverse covers = docs/reverse.md#1-what-reverse-covers
+
+when the build reads this key itself, so it needs no key entry
+code F0112
+bad none a fahr.config message: reverse { key file("k.key") "k.key"; }
+because A key written out, or one in a file, is there when the program is built, so the build reads it where the program will.
+do Take the key entry out
+see fahr.config = docs/grammar.md#fahrconfig
+
+when a key entry ends with the file that holds the key
+code F0113
+bad none a fahr.config message: reverse { key env("K") env("J"); }
+because A key entry says where the build finds the key a provider gives at run time, and that is a file, in quotes.
+do Write the file's path in quotes after the provider
+see fahr.config = docs/grammar.md#fahrconfig
+
+when this key is given above already
+code F0114
+bad none a fahr.config message: reverse { key env("K") "a"; key env("K") "b"; }
+because Each provider has one key, so the build would not know which file to read.
+do Take out one of the two
+see fahr.config = docs/grammar.md#fahrconfig
+
 when a number is not where a key comes from
 code F0103
 bad ngc void f() { reverse(32) { } }

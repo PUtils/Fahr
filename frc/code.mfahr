@@ -1194,10 +1194,14 @@ void write_regions() {
         say(".keyslot ");
         say_value(i - 1);
         say(", literal, hex:");
-        i64 in 0..SRC1 at = tok_at[node_tok[kid(rev_node[i], 2)]];
-        for (i64 j = 1; j < 65; j++) {
-            i64 c = at + j;
-            if (c in 0..SRC) { put(src[c]); }
+        if (rev_node[i] == 0) {
+            for (i64 j = 0; j < 64; j++) { put(file_key[j]); }
+        } else {
+            i64 in 0..SRC1 at = tok_at[node_tok[kid(rev_node[i], 2)]];
+            for (i64 j = 1; j < 65; j++) {
+                i64 c = at + j;
+                if (c in 0..SRC) { put(src[c]); }
+            }
         }
         put('\n');
     }

@@ -214,6 +214,8 @@ void write_option(i64 in 0..NODES root, i64 in 0..NODES n) {
     } else if (word_is(first, "default") and word_is(second, "array")) {
         i64 in 0..NODES number = node_next[node_next[second]];
         if (covers(last) and not word_is(number, "0")) { put('A'); }
+    } else if (word_is(first, "reverse")) {
+        write_reverse(n);
     } else if (word_is(first, "order")) {
         if (covers(last)) {
             i64 in 0..NODES k = second;
@@ -224,6 +226,116 @@ void write_option(i64 in 0..NODES root, i64 in 0..NODES n) {
             }
         }
     }
+}
+
+// ---- reverse { }: whole files encrypted, and where the build finds the keys that come only at run time ----
+
+// The first part of a key source: a text in quotes, or a provider's name.
+i64 in 0..NODES source_head(i64 in 0..NODES k) {
+    if (is_rule(k, R_KEY_SOURCE)) { ret node_child[k]; }
+    ret k;
+}
+
+// The text a provider takes, or 0.
+i64 in 0..NODES source_text(i64 in 0..NODES k) {
+    i64 in 0..NODES h = source_head(k);
+    if (sort_of(h) != K_NAME) { ret 0; }
+    i64 in 0..NODES a = node_next[node_next[h]];
+    if (sort_of(a) == K_STRING) { ret a; }
+    ret 0;
+}
+
+// Whether a key source is a provider that gives the key only at run time, so that the build needs a key entry for it.
+bool given_late(i64 in 0..NODES k) {
+    i64 in 0..NODES h = source_head(k);
+    ret sort_of(h) == K_NAME and not word_is(h, "file");
+}
+
+// Whether two key sources are the same provider with the same text.
+bool same_source(i64 in 0..NODES a, i64 in 0..NODES b) {
+    if (name_at_node(source_head(a)) != name_at_node(source_head(b))) { ret false; }
+    i64 in 0..NODES x = source_text(a);
+    i64 in 0..NODES y = source_text(b);
+    if (x == 0 or y == 0) { ret x == y; }
+    ret same_text(x, y);
+}
+
+// A key source of the config: a key written out, or a provider of reverse(key) { } but from, which needs a value of the program.
+void check_source(i64 in 0..NODES k) {
+    i64 in 0..NODES h = source_head(k);
+    if (sort_of(h) == K_STRING) {
+        if (not hex_key(h)) { complain(h, "a key written in the program is 64 hex digits, its 32 bytes: a passphrase needs Argon2id, which frc does not have yet"); }
+        ret;
+    }
+    if (word_is(h, "from")) {
+        complain(h, "from makes a key from a value of the program, so it is only for a reverse block in the code");
+        ret;
+    }
+    bool named = word_is(h, "env") or word_is(h, "file") or word_is(h, "server") or word_is(h, "token");
+    if (not named and not word_is(h, "prompt")) {
+        complain(h, "this is not where a key comes from: \"64 hex digits\", env(\"NAME\"), file(\"path\"), prompt(), server(\"address\") or token(\"name\")");
+        ret;
+    }
+    if (named and source_text(k) == 0) { complain(h, "this provider takes one text in quotes: the name, the path, the address or the token"); }
+}
+
+void write_reverse(i64 in 0..NODES n) {
+    i64 in 0..NODES e = kid(n, 2);
+    for (i64 i = 0; i < NODES; i++) {
+        if (not is_rule(e, R_REVERSE_ENTRY) or failed) { break; }
+        i64 in 0..NODES first = node_child[e];
+        i64 in 0..NODES source = node_next[first];
+        if (word_is(first, "key")) {
+            // key PROVIDER "holder": the file the build reads the key from, for a provider that gives it only at run time.
+            check_source(source);
+            i64 in 0..NODES holder = source_head(node_next[source]);
+            if (not failed and not given_late(source)) { complain(source_head(source), "the build reads this key itself, so it needs no key entry"); }
+            if (not failed and sort_of(holder) != K_STRING) { complain(holder, "a key entry ends with the file that holds the key, in quotes"); }
+            i64 in 0..NODES o = kid(n, 2);
+            for (i64 j = 0; j < NODES; j++) {
+                if (o == e or failed) { break; }
+                if (word_is(node_child[o], "key") and same_source(node_next[node_child[o]], source)) { complain(first, "this key is given above already"); }
+                o = node_next[o];
+            }
+        } else {
+            check_source(source);
+            i64 in 0..NODES o = kid(n, 2);
+            for (i64 j = 0; j < NODES; j++) {
+                if (o == e or failed) { break; }
+                if (sort_of(node_child[o]) == K_STRING and same_text(node_child[o], first)) { complain(first, "this file is already listed above"); }
+                o = node_next[o];
+            }
+            if (not failed and given_late(source) and not key_given(n, source)) {
+                complain(source_head(source), "the build needs this key to encrypt the file: say which file holds it, with a key entry such as key env(\"NAME\") \"keys/name.key\";");
+            }
+            if (not failed and names_file(first)) {
+                i64 in 0..NODES h = source_head(source);
+                if (sort_of(h) == K_STRING) {
+                    say("x(");
+                    i64 in 0..SRC1 at = tok_at[node_tok[h]];
+                    for (i64 j = 1; j < 65; j++) {
+                        i64 c = at + j;
+                        if (c in 0..SRC) { put(src[c]); }
+                    }
+                    put(')');
+                } else {
+                    put('X');
+                }
+            }
+        }
+        e = node_next[e];
+    }
+}
+
+// Whether a key entry of reverse block n is for this source.
+bool key_given(i64 in 0..NODES n, i64 in 0..NODES source) {
+    i64 in 0..NODES o = kid(n, 2);
+    for (i64 j = 0; j < NODES; j++) {
+        if (not is_rule(o, R_REVERSE_ENTRY)) { ret false; }
+        if (word_is(node_child[o], "key") and same_source(node_next[node_child[o]], source)) { ret true; }
+        o = node_next[o];
+    }
+    ret false;
 }
 
 void write_options(i64 in 0..NODES root) {
@@ -813,6 +925,17 @@ void read_options() {
         if (c == 'K') { bind_form = true; }
         if (c == 'E') { too_early("express end"); }
         if (c == 'A') { too_early("a first index other than 0"); }
+        if (c == 'X') { too_early("a file's key from a provider, until nanoFahr's assembler takes one: only a key written out is compiled"); }
+        if (c == 'x') {
+            // x(64 hex digits): fahr.config encrypts this whole file with this key.
+            file_keyed = true;
+            for (i64 j = 0; j < 64; j++) {
+                i64 p = at + 1 + j;
+                if (p in 0..1024) { file_key[j] = opts[p]; }
+            }
+            i64 past = at + 66;
+            if (past in 0..1025) { at = past; }
+        }
         if (c == 'u') {
             under_prints = true;
             for (i64 j = 0; j < 4; j++) {
