@@ -377,7 +377,34 @@ one. It is a type of its own, for any program, and has nothing to do with [`secr
   compile time unless frc proves every position known. `known(x)` gives an `option`, checked at run time.
 - **The random cast** gives every unknown position a random value, each one uniform, through the `entropy` host call. Being a host
   call, it leaves the machine deterministic.
-- **A fill from a seed** (decided 2027-01-01). `fill(x, seed)` is pure, beside the random cast, and gives the same result every run.
+- **The fill** (decided 2027-01-02). `fill(x)` is the random cast, a host call on `entropy`. `fill(x, seed)` is pure, with a `u64`
+  seed, and gives the same result on every run and every frc: word `w` of the planes takes SplitMix64 of `seed + w`, and each unknown
+  position takes that word's bit at its place. Both give the same type back, with every position known and proved known, so
+  `fill(a) as u8` compiles. A known position never changes.
+
+**The rest of the surface** (decided 2027-01-02). Below, `a` and `b` are `tbool[N]`, and `t` is one `tbool`.
+
+- **Operators.** On one `tbool`, the logical spellings: `!` and `not`, `&` and `and`, `|` and `or`. On a `tbool[N]`, the bitwise
+  spellings, position by position: `~`, `&&`, `||`. `^`, `==>`, `implies`, `<==>` and `iff` work on both. `&` and `|` on a `tbool`
+  evaluate both sides.
+- **Whole arrays.** An operator works on a whole `tbool[N]` only, and both lengths must be the same at compile time.
+- **One position.** A one-digit literal, as `0t1`, is a `tbool`, and a longer one is a `tbool[N]`. `tbool` and `tbool[1]` are
+  different types. `true` and `false` go into a `tbool` with no cast. Unknown is written `0t-`; there is no keyword for it.
+- **`==` and `!=`** compare the state in every position and give a `bool`. Kleene's equality is `<==>`.
+- **A `tbool` is not a condition.** `if (t)` is refused: write `t == 0t1`, or use `known`.
+- **Indexing** is as for any array: `a[i]` is a `tbool`, `a[i] = 0t-` writes it, and `for (tbool p in a)` and `a.len` work. The
+  index is proved in range. `a[0]` is the lowest position, the literal's rightmost digit.
+- **Shifts, rotates, `#n` and `with`** are refused on `tbool` in this version.
+- **Printing.** `${a}` gives `10-01`, with no prefix and the highest position first, as the literal has it.
+- **The strict cast's widths.** `a as uW` needs N equal to W, and works for any integer type of that width, signed ones too. Position
+  `i` becomes bit `i`. `t as bool` casts one position.
+- **What is proved known.** A value is proved known when it is a literal with no `-`, or comes from a `bool` or from `fill`,
+  through any of the operations above. frc keeps this as a fact on a variable, and a write that could
+  bring in unknown drops it. Inside `match known(a) { some(v) => ... }`, `v` is already binary.
+- **`known(x)`** gives an `option<bool>` for a `tbool`. For a `tbool[N]` it gives an `option<uN>` where N is an integer width, and an
+  `option<bool[N]>` otherwise.
+- **Storage.** A `tbool[N]` is the two planes, each ⌈N/64⌉ words, so its `bitSize` is 128·⌈N/64⌉. One `tbool` takes 2 bits, as an
+  `i4` takes 4. `as bits` is refused on `tbool`.
 
 ### Implication and equivalence
 
@@ -2395,7 +2422,6 @@ The language was decided from 2026-11-22 to 2026-12-13. These are left, and none
 |---|---|
 | **Whether more breaks from microFahr are added** | [Fahr extends microFahr](#fahr-extends-microfahr) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
-| **The rest of `tbool`'s surface:** its operators, indexing one position, what `known` gives, how the random cast is spelled | [Three-valued bits](#three-valued-bits-tbool) |
 
 ## Order
 
