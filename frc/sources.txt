@@ -23,6 +23,7 @@ strgen.mfahr
 hostgen.mfahr
 lists.mfahr
 maps.mfahr
+hash.mfahr
 threads.mfahr
 futures.mfahr
 pointers.mfahr

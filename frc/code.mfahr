@@ -2582,9 +2582,11 @@ void write_program(i64 in 0..NODES root) {
     memory_routines();
     utf8_routine();
     glue_routines();
+    hash_glue_routines();
     sort_routines();
     list_routines();
     map_routines();
+    hash_routines();
     thread_routines();
     future_routines();
     pointer_routines();

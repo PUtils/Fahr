@@ -732,6 +732,10 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         visit(first_argument(n), node_type[first_argument(n)], waiting);
         ret;
     }
+    if (is_hash(n)) {
+        visit(first_argument(n), node_want[first_argument(n)], waiting);
+        ret;
+    }
     if (is_args(n)) {
         ret;
     }
@@ -1104,6 +1108,9 @@ void do_part(i64 in 0..NODES n) {
     } else if (is_keep(n) or is_bind(n, SM_BIND_TEXT) or is_text(node_type[n]) and is_rule(n, R_SUM)) {
         of_type(n, t_str);
     } else if (is_bind(n, SM_BIND_VIEW)) {
+        of_type(n, node_type[n]);
+    } else if (is_hash(n)) {
+        // Any word of its width
         of_type(n, node_type[n]);
     } else if (is_round(n)) {
         // Undefined for a NaN, as panic i64; in another type, by its mode

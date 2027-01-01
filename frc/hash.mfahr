@@ -1,0 +1,462 @@
+// hash(x, method): an unkeyed hash of any value, by the method named, fed the value's canonical bytes. An integer is its bytes at its width, the low first, as
+// it is kept, Undefined too; an i4 or a u4 one byte, in its low half. A bool is one byte, a float its bits. A str is its bytes, and inside an array, a struct, a
+// list or a case its length in 8 bytes first. An array and a list are their elements in order, a struct its fields, and an enum its case's number as a byte and
+// then that case's fields: option's none is 0 and some 1.
+//
+// The hash's state is in the frame, where routine N59 starts it, N60 feeds it bytes and N61 ends it. A value of a type with parts is fed by a routine for the
+// type, NHk, which routine N60 is called from for each part.
+
+@HM_CRC32 (1)
+@HM_FNV1A (2)
+@HM_SIPHASH (3)
+@HM_XXH3 (4)
+@HM_SHA256 (5)
+@HM_BLAKE3 (6)
+
+@N_HASH_START (59)  // the state at r1 starts for method r2
+@N_HASH_FEED (60)   // r3 bytes at r2 go into the state at r1
+@N_HASH_END (61)    // the hash of the state at r1, in r0
+
+// The state: the method, how many bytes so far, how many wait in the word after, that word, four words of the method's own, and a word to put a value in.
+@HASH_STATE (72)
+@HS_SCRATCH (64)
+
+// 1 to 6 for crc32, fnv1a, siphash, xxh3, sha256 and blake3, or 0
+i64 in 0..7 hash_method(i64 in 0..NODES w) {
+    if (sort_of(w) != K_NAME) { ret 0; }
+    i64 in 0..NAMES m = name_at_node(w);
+    if (m == name_of("crc32", 0, 5)) { ret HM_CRC32; }
+    if (m == name_of("fnv1a", 0, 5)) { ret HM_FNV1A; }
+    if (m == name_of("siphash", 0, 7)) { ret HM_SIPHASH; }
+    if (m == name_of("xxh3", 0, 4)) { ret HM_XXH3; }
+    if (m == name_of("sha256", 0, 6)) { ret HM_SHA256; }
+    if (m == name_of("blake3", 0, 6)) { ret HM_BLAKE3; }
+    ret 0;
+}
+
+bool is_hash(i64 in 0..NODES n) { ret (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and node_meth[n] == SM_HASH and sort_of(node_child[n]) == K_NAME; }
+
+// The method hash call n names
+i64 in 0..7 method_of_hash(i64 in 0..NODES n) {
+    i64 in 0..NODES x = first_argument(n);
+    if (x == 0) { ret 0; }
+    ret hash_method(next_argument(x));
+}
+
+// Whether type t is an enum, option and result among them
+bool is_enum_type(i64 in 0..TYPES t) { ret ty_form[t] == F_STRUCT and sym_kind[ty_struct[t]] == S_ENUM; }
+
+// Whether a value of type t can be hashed: if not, says why, at at.
+bool hashable(i64 in 0..TYPES t, i64 in 0..NODES at) {
+    i64 in 0..TYPES[64] pile = 0;
+    i64 in 0..65 top = 1;
+    pile[0] = t;
+    for (i64 step = 0; step < 10000; step++) {
+        if (top < 1) { ret true; }
+        top = top - 1;
+        i64 in 0..TYPES u = pile[top];
+        bool fine = ty_form[u] == F_INT or ty_form[u] == F_BOOL or ty_form[u] == F_FLOAT or is_text(u);
+        if (ty_form[u] == F_ARRAY or ty_form[u] == F_LIST) {
+            fine = true;
+            if (top < 64) {
+                pile[top] = ty_elem[u];
+                top = top + 1;
+            }
+        }
+        if (ty_form[u] == F_STRUCT) {
+            fine = true;
+            i64 in 0..SYMS s = ty_struct[u];
+            // A struct's fields, or each case's
+            i64 in 0..SYMS from = s;
+            i64 in 0..SYMS upto = s;
+            if (sym_kind[s] == S_ENUM) {
+                if (s < SYMS - 1) { from = s + 1; }
+                for (i64 c = s + 1; c < SYMS; c++) {
+                    if (c > syms or sym_enum[c] != s) { break; }
+                    upto = c;
+                }
+            }
+            for (i64 c = from; c < SYMS; c++) {
+                if (c > upto) { break; }
+                for (i64 p = sym_first[c]; p < PARTS; p++) {
+                    if (p - sym_first[c] >= sym_count[c]) { break; }
+                    if (top < 64) {
+                        pile[top] = part_type[p];
+                        top = top + 1;
+                    }
+                }
+            }
+        }
+        if (not fine) {
+            if (wrong(at)) {
+                say("hash takes integers, bool, floats and str, and arrays, lists, structs and enums of them, and this has ");
+                say_type(u);
+                put('\n');
+            }
+            ret false;
+        }
+    }
+    ret true;
+}
+
+// hash(x, method): the type it gives, by the method's width
+void hash_call(i64 in 0..NODES n) {
+    i64 in 0..NODES x = first_argument(n);
+    i64 in 0..NODES w = 0;
+    if (x != 0) { w = next_argument(x); }
+    if (x == 0 or w == 0 or next_argument(w) != 0) {
+        complain(n, "hash takes a value and its method: crc32, fnv1a, siphash, xxh3, sha256 or blake3");
+        ret;
+    }
+    i64 in 0..7 m = hash_method(w);
+    if (m == 0) {
+        complain(w, "this is not a method of hash: crc32, fnv1a, siphash, xxh3, sha256 or blake3");
+        ret;
+    }
+    i64 in 0..TYPES t = node_type[x];
+    if (t == t_number) {
+        complain(x, "this number has no type, so its bytes are not known: cast it with as first");
+        ret;
+    }
+    if (not hashable(t, x)) { ret; }
+    if (m == HM_XXH3 or m == HM_SHA256 or m == HM_BLAKE3) {
+        not_yet(w, "hash by xxh3, sha256 or blake3");
+        ret;
+    }
+    node_meth[n] = SM_HASH;
+    if (m == HM_CRC32) {
+        node_type[n] = int_type(6, M_MODULO);
+    } else if (m == HM_SHA256 or m == HM_BLAKE3) {
+        node_type[n] = int_type(13, M_MODULO);
+    } else {
+        node_type[n] = int_type(7, M_MODULO);
+    }
+    node_want[w] = t_skip;
+}
+
+// ---- The code ----
+
+// hash(x, method) at n, with x in temp, of type t
+void do_hash(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..7 method) {
+    i64 in 0..MEM state = round_up(room_for(HASH_STATE + 8), 8);
+    bring_home(temp);
+    frame_address(1, state);
+    li(2, method);
+    call_routine(N_HASH_START);
+    if (is_text(t)) {
+        // Its bytes alone
+        move(2, taken(temp, SA));
+        mem("load64", 3, 2, 0);
+        li(SA, 8);
+        op3("add", 2, 2, SA);
+        frame_address(1, state);
+        call_routine(N_HASH_FEED);
+    } else if (is_wide(t)) {
+        move(2, taken(temp, SA));
+        li(3, bytes_of(t));
+        frame_address(1, state);
+        call_routine(N_HASH_FEED);
+    } else if (is_big(t)) {
+        move(1, taken(temp, SA));
+        frame_address(2, state);
+        calls_out = true;
+        for (i64 i = 0; i < 6; i++) { touched[i] = true; }
+        touched[SA] = true;
+        touched[SB] = true;
+        say("    jal r15, NH");
+        say_value(hash_glue_of(t));
+        say("_0\n");
+    } else {
+        // A word: as it is kept, put where the state has room for it
+        i64 in 0..16 v = taken(temp, SA);
+        frame_address(SB, state);
+        i64 in 1..33 size = 1;
+        if (packed_int(t)) {
+            li(3, 15);
+            op3("and", 3, v, 3);
+            mem("store8", 3, SB, HS_SCRATCH);
+        } else {
+            store(t, v, SB, HS_SCRATCH, false);
+            if (ty_form[t] == F_INT or ty_form[t] == F_FLOAT) { size = int_size(ty_int[t]); }
+        }
+        frame_address(1, state);
+        frame_address(2, plus(state, HS_SCRATCH));
+        li(3, size);
+        call_routine(N_HASH_FEED);
+    }
+    frame_address(1, state);
+    call_routine(N_HASH_END);
+    i64 in 0..16 r = into(temp, SA);
+    move(r, 0);
+    hold(temp, r);
+}
+
+// The number of type t's routine NHk, which is written with the others.
+i64 in 0..64 hash_glue_of(i64 in 0..TYPES t) {
+    for (i64 i = 0; i < 64; i++) {
+        if (i >= hglue_types) { break; }
+        if (hglue_type[i] == t) { ret i; }
+    }
+    i64 in 0..64 k = hglue_types;
+    if (k >= 63) {
+        too_big("too many types hashed");
+        ret 0;
+    }
+    hglue_type[k] = t;
+    hglue_types = k + 1;
+    ret k;
+}
+
+// Label NHk_i
+void hash_label(i64 in 0..64 k, i64 in 0..100000 i) {
+    say("NH");
+    say_value(k);
+    put('_');
+    say_value(i);
+}
+
+void jump_to_hash(read u8[] jump_op, i64 in 0..64 k, i64 in 0..100000 i) {
+    say("    ");
+    say(jump_op);
+    say(" ");
+    hash_label(k, i);
+    put('\n');
+}
+
+void put_hash_label(i64 in 0..64 k, i64 in 0..100000 i) {
+    hash_label(k, i);
+    say(":\n");
+}
+
+// The value of type u at r1 goes into the state kept at 80 in the routine's frame. Only r0 to r5, r12 and r13 change.
+void feed_at(i64 in 0..TYPES u) {
+    needs[N_HASH_FEED] = true;
+    if (is_text(u)) {
+        // Its length word and its bytes, as they are kept
+        say("    mov r2, r1\n    load64 r3, r2, 0\n    li r12, 8\n    add r3, r3, r12\n    load64 r1, r14, 80\n    jal r15, N60\n");
+    } else if (packed_int(u)) {
+        say("    load8 r3, r1, 0\n    li r12, 15\n    and r3, r3, r12\n    load64 r1, r14, 80\n");
+        say_at("    store8 r3, r1, ", HS_SCRATCH);
+        say_at("    li r12, ", HS_SCRATCH);
+        say("    add r2, r1, r12\n    li r3, 1\n    jal r15, N60\n");
+    } else if (ty_form[u] == F_INT or ty_form[u] == F_FLOAT or ty_form[u] == F_BOOL) {
+        say("    mov r2, r1\n    load64 r1, r14, 80\n");
+        say_at("    li r3, ", bytes_of(u));
+        say("    jal r15, N60\n");
+    } else {
+        say("    load64 r2, r14, 80\n    jal r15, NH");
+        say_value(hash_glue_of(u));
+        say("_0\n");
+    }
+}
+
+// Whether an array of u is fed as its bytes are kept: each element as it is, with nothing between them
+bool kept_as_fed(i64 in 0..TYPES u) {
+    if (packed_int(u)) { ret false; }
+    ret ty_form[u] == F_INT or ty_form[u] == F_FLOAT or ty_form[u] == F_BOOL;
+}
+
+// Routines NHk: the value of type k at r1 into the state at r2. Each keeps r15 and what it walks 64 below the stack, as the glue of lists does.
+void hash_glue_routines() {
+    for (i64 k = 0; k < 64; k++) {
+        if (k >= hglue_types or failed) { ret; }
+        hash_glue(k, hglue_type[k]);
+    }
+}
+
+void hash_glue(i64 in 0..64 k, i64 in 0..TYPES t) {
+    needs[N_HASH_FEED] = true;
+    put_hash_label(k, 0);
+    glue_enter();
+    if (ty_form[t] == F_ARRAY and kept_as_fed(ty_elem[t])) {
+        say("    mov r2, r1\n    load64 r1, r14, 80\n");
+        say_at("    li r3, ", bytes_of(t));
+        say("    jal r15, N60\n");
+    } else if (ty_form[t] == F_ARRAY and packed_int(ty_elem[t])) {
+        // Each half of a byte, the low first, as a byte of its own
+        say("    store64 r11, r14, 88\n");
+        put_hash_label(k, 1);
+        say_at("    load64 r0, r14, 88\n    li r12, ", ty_len[t]);
+        say("    eq r13, r0, r12\n    bnz r13, ");
+        hash_label(k, 2);
+        say("\n    load64 r1, r14, 72\n    li r12, 1\n    shr r2, r0, r12\n    add r2, r1, r2\n    load8 r3, r2, 0\n    and r2, r0, r12\n    li r12, 2\n");
+        say("    shl r2, r2, r12\n    shr r3, r3, r2\n    li r12, 15\n    and r3, r3, r12\n    load64 r1, r14, 80\n");
+        say_at("    store8 r3, r1, ", HS_SCRATCH);
+        say_at("    li r12, ", HS_SCRATCH);
+        say("    add r2, r1, r12\n    li r3, 1\n    jal r15, N60\n    load64 r0, r14, 88\n    li r12, 1\n    add r0, r0, r12\n    store64 r0, r14, 88\n");
+        jump_to_hash("jmp", k, 1);
+        put_hash_label(k, 2);
+    } else if (ty_form[t] == F_ARRAY) {
+        i64 in 0..TYPES e = ty_elem[t];
+        say_at("    li r0, ", ty_len[t]);
+        say("    store64 r0, r14, 88\n");
+        put_hash_label(k, 1);
+        say("    load64 r0, r14, 88\n    bnz r0, ");
+        hash_label(k, 3);
+        put('\n');
+        jump_to_hash("jmp", k, 2);
+        put_hash_label(k, 3);
+        say("    load64 r1, r14, 72\n");
+        feed_at(e);
+        say_at("    load64 r1, r14, 72\n    li r12, ", bytes_of(e));
+        say("    add r1, r1, r12\n    store64 r1, r14, 72\n    load64 r0, r14, 88\n    li r12, 1\n    sub r0, r0, r12\n    store64 r0, r14, 88\n");
+        jump_to_hash("jmp", k, 1);
+        put_hash_label(k, 2);
+    } else if (ty_form[t] == F_LIST) {
+        // Each node's element, from the first
+        say("    load64 r0, r1, 0\n    store64 r0, r14, 88\n");
+        put_hash_label(k, 1);
+        say("    load64 r0, r14, 88\n    bnz r0, ");
+        hash_label(k, 3);
+        put('\n');
+        jump_to_hash("jmp", k, 2);
+        put_hash_label(k, 3);
+        say("    li r12, 16\n    add r1, r0, r12\n");
+        feed_at(ty_elem[t]);
+        say("    load64 r0, r14, 88\n    load64 r0, r0, 0\n    store64 r0, r14, 88\n");
+        jump_to_hash("jmp", k, 1);
+        put_hash_label(k, 2);
+    } else if (is_enum_type(t)) {
+        hash_enum(k, t);
+    } else if (ty_form[t] == F_STRUCT) {
+        i64 in 0..SYMS s = ty_struct[t];
+        hash_fields(s, 0);
+    }
+    glue_leave();
+}
+
+// The fields of struct or case s, at the value kept at 72 and at more bytes in
+void hash_fields(i64 in 0..SYMS s, i64 in 0..MEM more) {
+    for (i64 p = sym_first[s]; p < PARTS; p++) {
+        if (p - sym_first[s] >= sym_count[s]) { break; }
+        say_at("    load64 r1, r14, 72\n    li r12, ", plus(more, part_at[p]));
+        say("    add r1, r1, r12\n");
+        feed_at(part_type[p]);
+    }
+}
+
+// An enum: the number of its case, in the order the cases are written, as a byte, then the case's fields. The tag it keeps can be a number the enum states,
+// so each case is found by its tag; and option's none is 0 and some 1, though some is its first case.
+void hash_enum(i64 in 0..64 k, i64 in 0..TYPES t) {
+    i64 in 0..SYMS s = ty_struct[t];
+    i64 in 1..33 size = int_size(ty_int[sym_tag_type[s]]);
+    if (size == 1) { say("    load8 r3, r1, 0\n"); } else if (size == 2) { say("    load16 r3, r1, 0\n"); } else { say("    load32 r3, r1, 0\n"); }
+    say("    store64 r3, r14, 88\n");
+    bool is_option = sym_name[s] == name_of("option", 0, 6);
+    i64 in 0..100000 label = 10;
+    i64 in 0..256 place = 0;
+    for (i64 c = s + 1; c < SYMS; c++) {
+        if (c > syms or sym_enum[c] != s) { break; }
+        if (label > 99990) { break; }
+        say_at("    load64 r0, r14, 88\n    li r12, ", sym_tag[c]);
+        say("    eq r13, r0, r12\n    bnz r13, ");
+        hash_label(k, label);
+        put('\n');
+        jump_to_hash("jmp", k, label + 1);
+        put_hash_label(k, label);
+        i64 in 0..256 case_byte = place;
+        if (is_option and place < 2) { case_byte = 1 - place; }
+        say("    load64 r1, r14, 80\n");
+        say_at("    li r3, ", case_byte);
+        say_at("    store8 r3, r1, ", HS_SCRATCH);
+        say_at("    li r12, ", HS_SCRATCH);
+        say("    add r2, r1, r12\n    li r3, 1\n    jal r15, N60\n");
+        hash_fields(c, sym_payload[s]);
+        jump_to_hash("jmp", k, 2);
+        put_hash_label(k, label + 1);
+        label = label + 2;
+        if (place < 255) { place = place + 1; }
+    }
+    put_hash_label(k, 2);
+}
+
+// Any 64 bits into reg, 16 at a time. r12 is lost.
+void hash_constant(read u8[] reg, u64 v) {
+    u64 left = v;
+    i64 in 0..65536[4] part = 0;
+    for (i64 i = 3; i >= 0; i--) {
+        i64 low = (left % 65536) as i64 else { ret; };
+        if (low in 0..65536) { part[i] = low; }
+        left = left / 65536;
+    }
+    say("    li ");
+    say(reg);
+    say_at(", ", part[0]);
+    for (i64 i = 1; i < 4; i++) {
+        say("    li r12, 16\n    shl ");
+        say(reg);
+        say(", ");
+        say(reg);
+        say(", r12\n");
+        say_at("    li r12, ", part[i]);
+        say("    or ");
+        say(reg);
+        say(", ");
+        say(reg);
+        say(", r12\n");
+    }
+}
+
+// SipHash's four words, from the state at r1 into r0, r3, r4 and r5, and back
+void sip_load() { say("    load64 r0, r1, 32\n    load64 r3, r1, 40\n    load64 r4, r1, 48\n    load64 r5, r1, 56\n"); }
+void sip_store() { say("    store64 r0, r1, 32\n    store64 r3, r1, 40\n    store64 r4, r1, 48\n    store64 r5, r1, 56\n"); }
+
+// The routines the hashes call: crc32, as zlib has it, a byte and a bit at a time; the 64-bit FNV-1a; and SipHash-2-4 with a key of 0, a word at a time.
+void hash_routines() {
+    if (needs[N_HASH_START]) {
+        say("N59:\n    store64 r2, r1, 0\n    store64 r11, r1, 8\n    store64 r11, r1, 16\n    store64 r11, r1, 24\n");
+        say("    li r12, 1\n    eq r13, r2, r12\n    bnz r13, N59c\n    li r12, 2\n    eq r13, r2, r12\n    bnz r13, N59f\n");
+        sip_constant("r0", 1936682341, 1886610805);
+        sip_constant("r3", 1685025377, 1852075885);
+        sip_constant("r4", 1819895653, 1852142177);
+        sip_constant("r5", 1952801890, 2037671283);
+        sip_store();
+        say("    jr r15\nN59c:\n    li r0, -1\n    li r12, 32\n    shr r0, r0, r12\n    store64 r0, r1, 32\n    jr r15\nN59f:\n");
+        hash_constant("r0", 14695981039346656037);
+        say("    store64 r0, r1, 32\n    jr r15\n");
+    }
+    if (needs[N_HASH_FEED]) {
+        say("N60:\n    load64 r0, r1, 0\n    li r12, 1\n    eq r13, r0, r12\n    bnz r13, N60c\n    li r12, 2\n    eq r13, r0, r12\n    bnz r13, N60f\n");
+        // SipHash: each byte into the word that waits, which is hashed when it has eight
+        say("N60s:\n    bnz r3, N60t\n    jr r15\nN60t:\n    load8 r4, r2, 0\n    load64 r5, r1, 16\n    li r12, 3\n    shl r13, r5, r12\n    shl r4, r4, r13\n");
+        say("    load64 r0, r1, 24\n    or r0, r0, r4\n    store64 r0, r1, 24\n    li r12, 1\n    add r5, r5, r12\n    store64 r5, r1, 16\n");
+        say("    load64 r0, r1, 8\n    add r0, r0, r12\n    store64 r0, r1, 8\n    add r2, r2, r12\n    sub r3, r3, r12\n");
+        say("    li r12, 8\n    eq r13, r5, r12\n    bnz r13, N60u\n    jmp N60s\n");
+        say("N60u:\n    store64 r2, r14, -8\n    store64 r3, r14, -16\n    load64 r2, r1, 24\n");
+        sip_load();
+        say("    xor r5, r5, r2\n");
+        sip_round();
+        sip_round();
+        say("    xor r0, r0, r2\n");
+        sip_store();
+        say("    store64 r11, r1, 24\n    store64 r11, r1, 16\n    load64 r2, r14, -8\n    load64 r3, r14, -16\n    jmp N60s\n");
+        // crc32: each byte, then each of its bits
+        say("N60c:\n    load64 r0, r1, 32\nN60d:\n    bnz r3, N60e\n    store64 r0, r1, 32\n    jr r15\nN60e:\n    load8 r4, r2, 0\n    xor r0, r0, r4\n    li r5, 8\n");
+        // Shifted right, and the polynomial 0xEDB88320, which is 0x76DC4190 doubled, in if the bit that went was 1
+        say("N60g:\n    li r4, 1\n    and r13, r0, r4\n    sub r13, r11, r13\n    li r12, 1994146192\n    shl r12, r12, r4\n");
+        say("    and r13, r13, r12\n    shr r0, r0, r4\n    xor r0, r0, r13\n");
+        say("    sub r5, r5, r4\n    bnz r5, N60g\n    li r12, 1\n    add r2, r2, r12\n    sub r3, r3, r12\n    jmp N60d\n");
+        // FNV-1a: each byte, then the prime
+        say("N60f:\n    load64 r0, r1, 32\n");
+        hash_constant("r5", 1099511628211);
+        say("N60h:\n    bnz r3, N60i\n    store64 r0, r1, 32\n    jr r15\nN60i:\n    load8 r4, r2, 0\n    xor r0, r0, r4\n    mul r0, r0, r5\n");
+        say("    li r12, 1\n    add r2, r2, r12\n    sub r3, r3, r12\n    jmp N60h\n");
+    }
+    if (needs[N_HASH_END]) {
+        say("N61:\n    load64 r0, r1, 0\n    li r12, 1\n    eq r13, r0, r12\n    bnz r13, N61c\n    li r12, 2\n    eq r13, r0, r12\n    bnz r13, N61f\n");
+        // SipHash: the bytes that wait, with the length's low byte at the top, and then the end's four rounds
+        say("    load64 r2, r1, 8\n    li r12, 56\n    shl r2, r2, r12\n    load64 r13, r1, 24\n    or r2, r2, r13\n");
+        sip_load();
+        say("    xor r5, r5, r2\n");
+        sip_round();
+        sip_round();
+        say("    xor r0, r0, r2\n    li r12, 255\n    xor r4, r4, r12\n");
+        sip_round();
+        sip_round();
+        sip_round();
+        sip_round();
+        say("    xor r0, r0, r3\n    xor r0, r0, r4\n    xor r0, r0, r5\n    jr r15\n");
+        say("N61c:\n    load64 r0, r1, 32\n    li r12, -1\n    li r13, 32\n    shr r12, r12, r13\n    xor r0, r0, r12\n    jr r15\n");
+        say("N61f:\n    load64 r0, r1, 32\n    jr r15\n");
+    }
+}
