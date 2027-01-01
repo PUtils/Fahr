@@ -101,4 +101,6 @@ CONTRACTS = {
     # What frc does not check yet, once for each function
     "ngc void f(read panic i64[] a) requires forall (i in 0..a.len) a[i] > 0 ensures old(a[0]) == 1 ensures g(a) { }": "warning: this has a call, forall, exists or old, which frc does not check yet, as do 2 more here",
     F + "requires n + 1 { ret 0; }": "a contract is a bool", F + "requires m > 1 { ret 0; }": "not declared: m",
+    "$ reverse(\"00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\") { } }": "warning: the key is in the program, next to the code it locks",
+    "$ panic i32 s = 1; try { reverse(from(s)) { } } catch (Undefined) { } }": "warning: this value has few bits, so the key made from it is easy to guess",
 }

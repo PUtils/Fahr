@@ -1729,6 +1729,76 @@ bool set_aside(i64 in 0..NODES n) {
     ret go_on();
 }
 
+// The name of the key provider that k calls, as env("NAME"), or 0 when k is not a call of a bare name.
+i64 in 0..NAMES reverse_provider(i64 in 0..NODES k) {
+    if (not (is_rule(k, R_PRIMARY) or is_rule(k, R_CALL)) or sort_of(node_child[k]) != K_NAME or node_next[node_child[k]] == 0) { ret 0; }
+    ret name_at_node(node_child[k]);
+}
+
+// Whether the text at k is a key written out: 64 hex digits between its quotes, and nothing else.
+bool hex_key(i64 in 0..NODES k) {
+    i64 in 0..TOKENS t = node_tok[k];
+    i64 in 0..SRC1 at = tok_at[t];
+    if (tok_end[t] != at + 66) { ret false; }
+    for (i64 i = 0; i < 66; i++) {
+        i64 j = at + i;
+        if (j >= SRC) { ret false; }
+        u8 c = src[j];
+        bool fits = c >= '0' and c <= '9' or c >= 'a' and c <= 'f' or c >= 'A' and c <= 'F';
+        if (i == 0 or i == 65) { fits = c == '"'; }
+        if (not fits) { ret false; }
+    }
+    ret true;
+}
+
+// The key of reverse n, at k: where the key comes from at run time. A literal is in the program; each other provider can fail, and throws Undefined.
+void check_reverse_key(i64 in 0..NODES n, i64 in 0..NODES k) {
+    if (sort_of(k) == K_STRING) {
+        if (not hex_key(k)) {
+            complain(k, "a key written in the program is 64 hex digits, its 32 bytes: a passphrase needs Argon2id, which frc does not have yet");
+            ret;
+        }
+        if (warn(k)) { say("the key is in the program, next to the code it locks: this hides the code from strings, and from nothing more\n"); }
+        ret;
+    }
+    if (sort_of(k) == K_INT) {
+        complain(k, "a number is not where a key comes from: make a key with frc keygen, and read it with file(\"path\")");
+        ret;
+    }
+    i64 in 0..NAMES p = reverse_provider(k);
+    i64 in 0..NODES a = 0;
+    if (p != 0) { a = first_argument(k); }
+    i64 in 0..NODES b = 0;
+    if (a != 0) { b = next_argument(a); }
+    if (p != 0 and p == name_of("from", 0, 4)) {
+        if (a == 0 or b != 0) {
+            complain(k, "from takes the value the key is made from");
+            ret;
+        }
+        type_expression(a);
+        if (failed) { ret; }
+        i64 in 0..TYPES t = node_type[a];
+        if (ty_form[t] == F_BOOL or ty_form[t] == F_INT and bits_of(ty_int[t]) <= 32) {
+            if (warn(a)) { say("this value has few bits, so the key made from it is easy to guess\n"); }
+        }
+    } else if (p != 0 and p == name_of("prompt", 0, 6)) {
+        if (b != 0 or a != 0 and sort_of(a) != K_STRING) {
+            complain(k, "prompt takes nothing, or the text to ask with");
+            ret;
+        }
+    } else if (p != 0 and (p == name_of("env", 0, 3) or p == name_of("file", 0, 4) or p == name_of("server", 0, 6) or p == name_of("token", 0, 5))) {
+        if (a == 0 or b != 0 or sort_of(a) != K_STRING) {
+            complain(k, "this provider takes one text in quotes: the name, the path, the address or the token");
+            ret;
+        }
+    } else {
+        complain(k, "this is not where a key comes from: \"64 hex digits\", env(\"NAME\"), file(\"path\"), prompt(), server(\"address\"), from(value) or token(\"name\")");
+        ret;
+    }
+    // The key is looked for at run time, and a wrong or missing one throws Undefined when the code enters the region.
+    check_caught(n, t_undefined);
+}
+
 // The statement at n. Gives the statement to go on with, and opens what is inside this one.
 i64 in 0..NODES check_statement(i64 in 0..NODES n) {
     i64 in 0..NODES after = node_next[n];
@@ -1818,6 +1888,13 @@ i64 in 0..NODES check_statement(i64 in 0..NODES n) {
         }
         if (check_part(case_simple(n)) != 0) { not_yet(n, "else in a case after =>"); }
         ret after_case(n);
+    }
+    if (is_rule(n, R_REVERSE)) {
+        // reverse (key) block: the key is a provider, and the block is checked as any block is, since reverse changes only what the bytes look like.
+        check_reverse_key(n, kid(n, 2));
+        if (failed) { ret 0; }
+        open_up(after, W_SCOPE, mark);
+        ret node_next[node_child[last_kid(n)]];
     }
     if (is_rule(n, R_CRYPT)) {
         // crypt NAME block: check the block as a scope where the secrecy rules propagate (in_crypt). The NAME labels the region for the certificate and tooling.

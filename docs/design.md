@@ -1359,6 +1359,13 @@ A range on a secret number is public in both, since the certificate and the cost
 - **A region can call Fahr functions.** Each call is inlined into the region, so no new word is needed. A host call is still refused.
 - **A region's name is unique in the program,** and a `crypt` block inside another is a compile error.
 
+### Encrypted code: `reverse`
+
+**Decided 2026-12-10.** `reverse(key) { ... }` ships the code inside it encrypted, and the VM decrypts it one instruction at a time as it runs. The key
+in the parentheses is a provider, typed by where the key is at run time; a wrong one throws `Undefined`; the code may be anything and may nest. It is
+the counterpart of `crypt`: the code is hidden, and the data is not. frc checks it, and refuses to compile it until nanoFahr has a decrypting runtime.
+The whole design, and what is proved, is in [reverse(){}](reverse.md).
+
 ### Modules and host calls
 
 **Decided 2026-11-23.**
