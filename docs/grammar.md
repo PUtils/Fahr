@@ -45,7 +45,7 @@ ends, `// ...` to the line's end and `/* ... */` separate tokens and mean nothin
 
 **Keywords:** `adr alloc and any arena as assert assertive async await bool break case catch clamp continue crypt decreases default edit else ensures enum
 exists fallthrough false fn for forall free gc global goto host if iff impl implies import in invariant is lang lazy match modulo ngc not or over
-panic parse protocol ptr read recursive requires ret return secret self skip spawn str strict struct switch tbool throw throws trait true try unbound Undefined
+panic parse protocol ptr read recursive requires ret return reverse secret self skip spawn str strict struct switch tbool throw throws trait true try unbound Undefined
 void wassertive while with`, and the number types. `free` is called like a function, and cannot be another name. `const` is not a keyword.
 
 **Words in one place.** These have a meaning only where a rule names them, and are ordinary names elsewhere: `bits by csv err example fahrgpu have hot index
@@ -315,6 +315,7 @@ statement = block
           | parse
           | nano
           | crypt
+          | reverse
           | pattern
           | "break" [ NAME | "switch" ] ";"
           | "continue" [ NAME ] ";"
@@ -344,6 +345,7 @@ try = "try" block catch { catch } ;
 catch = "catch" "(" ( type NAME | "Undefined" ) ")" block ;
 
 crypt = "crypt" NAME block ;
+reverse = "reverse" "(" expr ")" block ;
 
 declaration = type NAME [ "=" expr [ "most" INT ] [ handler ] ] ;
 simple = target "=" expr [ handler ]
@@ -402,6 +404,22 @@ ngc panic i64 protect(strict secret panic u64 key, panic u64 in 0..16 idx) {
     }
     ret 0;
 }
+```
+
+**`reverse(key) { }`** ships the code inside it encrypted, and the VM decrypts one instruction at a time as it runs it, then clears it. It is for
+hiding code from being read off the disk, not for hiding data: that is `crypt`. What is in the parentheses is where the key comes from at run time,
+not the key: a key of 64 hex digits in quotes, `env("NAME")`, `file("path")`, `prompt()`, `server("address")`, `from(value)` or `token("name")`. A number is refused. A wrong or
+missing key throws `Undefined`. The code may be anything, with the same meaning as outside, and a `reverse` may nest inside another with its own key.
+The whole design is in [reverse(){}](reverse.md).
+
+```fahr
+ngc throws(Undefined) void level_two() {
+    reverse(file("keys/level2.key")) {
+        run_level();
+    }
+}
+
+ngc void run_level() { }
 ```
 
 ```fahr-refused

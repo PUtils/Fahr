@@ -53,7 +53,7 @@ makes them again, and `sh frc/lib/docs.sh --check`, which the tests run, says wh
 | `isX`, `hasX` | Give a `bool` |
 | `len`, `count` | `len` is known at once, `count` is worked out |
 | `push`, `pop`, `insert`, `remove`, `clear` | Change a collection where it is |
-| `sorted`, `reversed`, `trimmed` | Give a changed copy, beside `sort`, `reverse`, `trim`, which change in place |
+| `sorted`, `flipped`, `trimmed` | Give a changed copy, beside `sort`, `flip`, `trim`, which change in place. `reverse` is a keyword |
 | `open`, `close`, `write` | A file or a socket |
 
 **Keywords are not names.** `read`, `parse`, `exists`, `free`, `in` and `is` are keywords, so no function has those names: a

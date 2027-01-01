@@ -846,6 +846,52 @@ because frc keeps the whole program in memory of fixed sizes.
 do Split the program into smaller files
 see limits = frc/README.md#limits
 
+when a key written in the program is 64 hex digits
+code F0109
+bad ngc void f() { reverse("password") { } }
+because A passphrase is turned into a key by Argon2id, a slow derivation that makes guessing it slow, and frc does not have it yet. A key of 32 bytes needs none.
+do Make a key with frc keygen 32 --hex, and write its 64 digits, or better, read it at run time with file("path") or env("NAME")
+see what the parentheses take = docs/reverse.md#2-what-the-parentheses-take
+
+when a number is not where a key comes from
+code F0103
+bad ngc void f() { reverse(32) { } }
+because A key made when the program is built and kept in it is a literal key with more bits: it sits next to the code it locks. Making a key is its own step, so a build stays a function of the source and the key files.
+do Make a key with frc keygen, and read it at run time with file("path") or env("NAME")
+see what the parentheses take = docs/reverse.md#2-what-the-parentheses-take
+
+when is not where a key comes from
+code F0104
+bad ngc void f() { reverse(disk("k")) { } }
+because What is in the parentheses of reverse is where the key comes from at run time, and Fahr knows each place, since where the key is decides how safe the code is.
+do Write one of the providers: "64 hex digits", env("NAME"), file("path"), prompt(), server("address"), from(value) or token("name")
+see what the parentheses take = docs/reverse.md#2-what-the-parentheses-take
+
+when this provider takes one text in quotes
+when prompt takes nothing, or the text
+when from takes the value
+code F0105
+bad ngc throws(Undefined) void f() { reverse(env(1)) { } }
+because The program keeps a provider's name, path or address with it, so it is written in quotes. from is the one provider that takes a value the program makes.
+do Give the provider what it takes
+see what the parentheses take = docs/reverse.md#2-what-the-parentheses-take
+
+when the key is in the program, next to the code it locks
+code F0106
+bad ngc void f() { reverse("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff") { } }
+because Whoever has the program has the key, so the code is hidden from a look at its bytes and from nothing more. This warning cannot be turned off, since the code is not protected.
+ignore that the code can be read by anyone who reads the program
+do Make a key with frc keygen, and read it at run time with file("path") or env("NAME")
+see what the parentheses take = docs/reverse.md#2-what-the-parentheses-take
+
+when so the key made from it is easy to guess
+code F0107
+bad ngc void f(panic i32 s) { try { reverse(from(s)) { } } catch (Undefined) { } }
+because A key is as hard to guess as the value it is made from, and a value of few bits can be guessed by trying each.
+ignore that anyone can try every value this has
+do Make the key from a value of many bits that only a true run makes, such as the state at the end of the last level
+see progressive decryption = docs/reverse.md#4-what-may-be-inside
+
 # Wider messages, which the narrower ones above come before
 
 when expected

@@ -536,6 +536,10 @@ i64 in 0..NODES code_statement(i64 in 0..NODES n) {
         throw_out(t, taken(temp, SA));
         ret after;
     }
+    if (is_rule(n, R_REVERSE)) {
+        not_yet(n, "reverse, until nanoFahr's runner decrypts code as it runs it");
+        ret 0;
+    }
     if (is_rule(n, R_CRYPT)) {
         // crypt NAME block: the body's secret operations lower to oblivious code, bracketed by the region markers and a per-register certificate that code_close writes when the block ends.
         crypt_begin(n);
