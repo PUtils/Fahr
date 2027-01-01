@@ -498,7 +498,9 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   its own copy, unless it is lent to edit. The methods are a library written in microFahr, [`lib/str.mfahr`](lib/str.mfahr), whose code is put in frc by
   [`lib/make.py`](lib/make.py), and only what a program uses goes in it. Case and white space are Unicode's, from one table. A template, `` `${a} and ${b}` ``, is read as
   `("" + (a).toStr() + " and " + (b).toStr() + "")`. `s.split(sep)` makes a new list, a node for each piece, each with the room of a `str` in a
-  struct; `xs.join(sep)` takes an array, whose length bounds the result's room, and not yet a list. `c"..."` fills an `i8` array with its bytes and a 0,
+  struct; `xs.join(sep)` takes an array, whose length bounds the result's room, and not yet a list. `str out = "" most N;` has room for
+  `N` bytes in place of the bound worked out for it; a value put there that could be longer is tested first, and when it does not fit the
+  variable keeps what it had and its `else` runs. `c"..."` fills an `i8` array with its bytes and a 0,
   which the array has to have room for, and 0 in the rest. `for (T x in e)` walks an array, or the code points of a `str`, and `for (edit T x in e)` writes the
   elements where they are.
 - **`switch`** works its value out once and keeps it in the frame, then tries each case's values in turn, and jumps to the body of the first that holds, or to

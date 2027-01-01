@@ -192,7 +192,7 @@ void follow_arm(i64 in 0..NODES a) {
 
 // T x = value, and x = value. Gives the handler's block, if there is one.
 i64 in 0..NODES follow_value(i64 in 0..SYMS s, i64 in 0..TYPES t, i64 in 0..NODES value) {
-    i64 in 0..NODES h = node_next[value];
+    i64 in 0..NODES h = handler_of(value);
     prove_given(value, t);
     if (failed) { ret 0; }
     if (s != 0) { now_holds(s, value); }

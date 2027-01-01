@@ -30,6 +30,18 @@ FILES = [line[:-len(".mfahr")] for line in open(os.path.join(ROOT, "frc", "sourc
 NAMES = {"fahr": "a.fahr", "ifahr": "a.ifahr", "fahr-config": "fahr.config"}
 
 
+# Programs with a str that has a most (docs/reference/most.md), built and run below.
+MOST = {
+    'm1': 'ngc str stars(i64 in 0..100 n) {\n    str out = "" most 8;\n    for (i64 in 0..100 i = 0; i < n; i++) {\n        out = keep(out + "*") else { ret out; };\n    }\n    ret out;\n}\n\nngc panic i64 main() {\n    str few = stars(3);\n    str many = stars(20);\n    panic i64 r = few.len + many.len * 10;\n    if (r is Undefined) { ret 0; }\n    ret r;\n}\n',
+    'm2': 'ngc panic i64 main() {\n    str out = "" most 4;\n    str p = "abc";\n    out = out + p;\n    ret out.len;\n}\n',
+    'm3': 'ngc panic i64 main() {\n    str out = "ab" most 4 else { ret 1; };\n    ret out.len;\n}\n',
+    'm4': 'ngc panic i64 main() {\n    panic i64 most = 3;\n    str a = "hello" most 3 else { ret most; };\n    ret a.len;\n}\n',
+    'm5': 'ngc panic i64 main() {\n    panic i64 x = 1 most 3;\n    ret x;\n}\n',
+    'm6': 'ngc panic i64 two(read str t) {\n    str s = "" most 2;\n    s = keep(s + t) skip;\n    ret s.len;\n}\nngc panic i64 main() {\n    panic i64 a = two("ab");\n    panic i64 b = two("abc");\n    if (a is Undefined) { ret 1; }\n    if (not (b is Undefined)) { ret 2; }\n    ret a;\n}\n',
+    'm7': 'ngc void fill(edit str s) { s = "toolong"; }\nngc panic i64 main() {\n    str out = "" most 3;\n    fill(out);\n    ret out.len;\n}\n',
+    'm8': 'ngc str line(read str word) {\n    str out = "" most 16;\n    for (panic i64 i = 0; i < 3; i++) {\n        out = keep(`${out}${word};`) else { ret out; };\n    }\n    ret out;\n}\nngc panic i64 main() {\n    str a = line("ab");\n    str b = line("abcdefgh");\n    if (a != "ab;ab;ab;") { ret 1; }\n    if (b != "abcdefgh;") { ret 2; }\n    panic i64 r = a.len + b.len * 10;\n    if (r is Undefined) { ret 3; }\n    ret r;\n}\n',
+}
+
 def build():
     subprocess.run([sys.executable, os.path.join(ROOT, "frc", "tables.py"), "--check"], check=True)
     os.makedirs(os.path.dirname(FRC), exist_ok=True)
@@ -377,6 +389,14 @@ def check_builds(bad):
               "    for (panic i64 i = 0; i < 3; i++) { c = t(c); }\n    ret c.len;\n}\n")
         build_run("a str that grows going round through a function value", os.path.join(gen, "fnstrgrow.fahr"), 0,
                   "could grow without end")
+        # A str with its own bound: appended to in a loop, with an else or skip where a value could be longer; the variable keeps what
+        # it had when one does not fit; and each way a write is refused.
+        most = os.path.join(tmp, "most")
+        for name, want, part in [("m1", 83, ""), ("m2", 0, "so it needs an else"), ("m3", 0, "so this else does nothing"),
+                                 ("m4", 3, ""), ("m5", 0, "only a str has a most"), ("m6", 2, ""),
+                                 ("m7", 0, "can write more than the most"), ("m8", 99, "")]:
+            write(os.path.join(most, name + ".fahr"), MOST[name])
+            build_run(f"a str with a most, {name}", os.path.join(most, name + ".fahr"), want, part)
         gaps = os.path.join(tmp, "gaps")
         write(os.path.join(gaps, "fahr.config"), "underentry print 70;\n")
         write(os.path.join(gaps, "geo", "shapes.ifahr"),

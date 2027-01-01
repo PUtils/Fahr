@@ -48,7 +48,7 @@ panic parse protocol ptr read recursive requires ret return secret self skip spa
 void wassertive while with`, and the number types. `free` is called like a function, and cannot be another name. `const` is not a keyword.
 
 **Words in one place.** These have a meaning only where a rule names them, and are ordinary names elsewhere: `bits by csv err example fahrgpu have hot index
-json many nano nondet ordered pattern recv repeat send slow spec theorem wait write xml`. So are the words of `fahr.config` that are not keywords above.
+json many most nano nondet ordered pattern recv repeat send slow spec theorem wait write xml`. So are the words of `fahr.config` that are not keywords above.
 
 **Labels** are replaced before the grammar applies, as in microFahr: after `@WIDTH (320)`, at the start of a line, every later `WIDTH`
 is `(320)`. A label from another module is brought in as `@WIDTH`, and used as `WIDTH` or `geometry.WIDTH`.
@@ -343,7 +343,7 @@ catch = "catch" "(" ( type NAME | "Undefined" ) ")" block ;
 
 crypt = "crypt" NAME block ;
 
-declaration = type NAME [ "=" expr [ handler ] ] ;
+declaration = type NAME [ "=" expr [ "most" INT ] [ handler ] ] ;
 simple = target "=" expr [ handler ]
        | target ( "++" | "--" )
        | ( "++" | "--" ) target
@@ -360,7 +360,7 @@ call = [ path "." ] NAME call-args
 path = ( NAME [ call-args ] | "self" ) { suffix } ;
 ```
 
-A statement's value is used: only a call can stand on its own. `++` and `--` are statements, not part of an expression. A block's braces are always
+`most INT` after a declaration's value is a `str`'s own bound in bytes: see [most](reference/most.md). A statement's value is used: only a call can stand on its own. `++` and `--` are statements, not part of an expression. A block's braces are always
 written, as in microFahr, so an `else` belongs to one `if`. A name in front of a loop, `outer:`, is the loop's.
 
 ```fahr
