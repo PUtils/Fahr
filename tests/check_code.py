@@ -5,6 +5,7 @@
 - The programs that check_proofs.py makes up, each printing what its functions give back and what is in its variables.
 - tests/structs.fahr, with structs, arrays and texts going everywhere they can, and tests/kept.fahr, about what is kept in registers.
 - Made-up programs of str methods on hard characters, and tests/strs.fahr, against the definition.
+- Made-up values hashed by crc32, fnv1a and siphash, against tests/hashes.py, and tests/hash.fahr.
 - tests/recursion.fahr checks itself, and ends with Undefined. tests/each.fahr, with for ... in over arrays and str, tests/switch.fahr and tests/enums.fahr give what they should.
 - Life, the fire and tests/shared.fahr have to give what microFahr's compiler makes of the same source, and tests/own.fahr checks itself.
 
@@ -14,6 +15,7 @@ MFAHR is where microFahr's nfas and mfrun are, and otherwise they are looked for
 import os
 import random
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import check_frc
 import check_proofs
+import hashes
 import run_hol
 
 ROOT = check_frc.ROOT
@@ -373,6 +376,79 @@ def strings(seed):
     return seed, *compare(src, hol, 300_000), src
 
 
+# Pieces of text for hash, as Fahr writes them and as they are
+HASH_PIECES = [("a", "a"), ("ab", "ab"), (" ", " "), ("\\t", "\t"), ("é", "é"), ("ß", "ß"), ("Σ", "Σ"), ("\\u{1F600}", "\U0001F600"), ("xyzzy", "xyzzy")]
+HASH_INTS = [("panic i8", "<b", -127, 127), ("panic i16", "<h", -32767, 32767), ("panic i32", "<i", -2**31 + 1, 2**31 - 1), ("panic i64", "<q", -2**60, 2**63 - 1),
+             ("modulo u8", "<B", 0, 255), ("modulo u16", "<H", 0, 65535), ("modulo u32", "<I", 0, 2**32 - 1), ("modulo u64", "<Q", 0, 2**64 - 1)]
+
+
+def hash_values(seed):
+    """A program that hashes made-up values of many types by crc32, fnv1a and siphash, each checked against tests/hashes.py."""
+    rng = random.Random(seed)
+
+    def text():
+        parts = [rng.choice(HASH_PIECES) for _ in range(rng.randint(0, 12))]
+        return '"' + "".join(p[0] for p in parts) + '"', "".join(p[1] for p in parts)
+    body, want = [], []
+    for j in range(10):
+        r = rng.randint(0, 4)
+        if r == 0:
+            lit, s = text()
+            body.append(f"    str v{j} = {lit};")
+            data = s.encode()
+        elif r == 1:
+            name, fmt, lo, hi = rng.choice(HASH_INTS)
+            n = rng.choice([lo, hi, 0, -1 if lo < 0 else 1, rng.randint(lo, hi)])
+            body.append(f"    {name} v{j} = {n};")
+            data = struct.pack(fmt, n)
+        elif r == 2:
+            ns = [rng.randint(-2**31, 2**31 - 1) for _ in range(rng.randint(1, 5))]
+            body.append(f"    panic i32[{len(ns)}] v{j} = [{', '.join(map(str, ns))}];")
+            data = struct.pack(f"<{len(ns)}i", *ns)
+        elif r == 3:
+            ts = [text() for _ in range(rng.randint(0, 3))]
+            body.append(f"    list<str> v{j} = [{', '.join(t[0] for t in ts)}];")
+            data = b"".join(hashes.inner_str(t[1]) for t in ts)
+        else:
+            b = rng.choice([True, False])
+            body.append(f"    bool v{j} = {'true' if b else 'false'};")
+            data = bytes([b])
+        method = rng.choice(sorted(hashes.METHODS))
+        body.append(f"    print(`${{hash(v{j}, {method})}}\\n`);")
+        want.append(f"{hashes.METHODS[method](data)}\n")
+    src = "host void print(read str text) = 1;\nngc panic i64 main() {\n" + "\n".join(body) + "\n    ret 0;\n}\n"
+    code, out, said = run_code(src)
+    if (code, out) != (0, "".join(want).encode()):
+        return seed, f"gives {code} and {out!r}, and should give 0 and {''.join(want)!r}. {said}", True, src
+    return seed, "ran", False, src
+
+
+def hash_fahr():
+    """What tests/hash.fahr prints, each value's bytes written out here"""
+    crc, fnv, sip, S = hashes.crc32, hashes.fnv1a, hashes.siphash, hashes.inner_str
+
+    def row(i, tag, flags):
+        return struct.pack("<b", i) + tag + bytes(flags)
+    r0, r1 = row(1, b"\x00" + struct.pack("<h", -5), [1, 0, 1]), row(-2, b"\x01" + struct.pack("<Q", 77), [0, 0, 0])
+    lines = [
+        [crc(b""), crc(b"abc"), fnv(b"hello world"), fnv(b"")],
+        [sip(b""), sip(b"abcdefgh"), sip(b"abcdefghijklmno")],
+        [fnv(struct.pack("<i", -2)), crc(bytes([200])), sip(b"\x01"), fnv(struct.pack("<d", 1.5))],
+        [fnv(struct.pack("<3h", 1, -1, 300)), fnv(S("ab") + S("c"))],
+        [sip(struct.pack("<i", 7) + b"\x00" + S("ada"))],
+        [crc(struct.pack("<3q", 1, 2, 3))],
+        [fnv(b"\x00" + struct.pack("<q", 5)), fnv(b"\x01" + bytes([1, 2])), fnv(b"\x02"), fnv(b"\x01" + struct.pack("<q", 9)), fnv(b"\x00")],
+        [crc(struct.pack("<QQ", 5, 0)), crc(b"\x0f")],
+        [fnv(b"\x01"), fnv(b"\x00")],
+        [crc(struct.pack("<q", -1) + S("a longer string here"))],
+        [sip(r0 + r1), sip(r1)],
+        [fnv(S("ada") + S("") + S("grace hopper")), fnv(b"")],
+        [crc(bytes([1, 14, 7])), crc(struct.pack("<d", -0.0)), fnv((1).to_bytes(32, "little")), fnv(b"\x01" + S("bad"))],
+        [(fnv(struct.pack("<q", 3)) + fnv(struct.pack("<q", 4)) * 2) & hashes.WORD],
+    ]
+    return "".join(" ".join(map(str, line)) + "\n" for line in lines)
+
+
 # ---- Programs that microFahr has too ----
 
 def fire_without_window(frames):
@@ -422,6 +498,10 @@ def programs():
             code, out, said = run_code(f.read())
         if (code, out) != (want_code, want.encode()):
             wrong.append(f"tests/{name}: gives {code} and {out!r}. {said}")
+    with open(os.path.join(ROOT, "tests", "hash.fahr"), encoding="utf8") as f:
+        code, out, said = run_code(f.read())
+    if (code, out) != (0, hash_fahr().encode()):
+        wrong.append(f"tests/hash.fahr: gives {code} and {out!r}. {said}")
     with open(os.path.join(ROOT, "tests", "recursion.fahr"), encoding="utf8") as f:
         code, out, said = run_code(f.read(), "r2u70")
     if (code, out) != (70, b"Undefined\n"):
@@ -592,7 +672,8 @@ def main():
         check_frc.build()
     bad = programs()
     said = []
-    for kind, how, many in (("operations", operations, max(8, count // 2)), ("str", strings, max(8, count // 2)), ("made-up programs", made_up, count)):
+    for kind, how, many in (("operations", operations, max(8, count // 2)), ("str", strings, max(8, count // 2)), ("hash", hash_values, max(8, count // 4)),
+                              ("made-up programs", made_up, count)):
         ends = {}
         with ProcessPoolExecutor(jobs) as pool:
             for s, end, wrong, src in pool.map(how, range(seed * 1_000_000, seed * 1_000_000 + many)):

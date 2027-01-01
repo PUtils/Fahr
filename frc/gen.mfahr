@@ -60,6 +60,7 @@
 @V_ALU (50)         // a secret ALU op (+, &&, ||, ^) at n: the left operand in temp, the right above it, the result into a dedicated register
 @V_BTEXT (51)       // fahr_bind_text at n: the array's address in temp, where from above it, how many bytes above that; the str into temp
 @V_BCOUNT (52)      // the count fahr_bind_view at n gives, in temp, kept to its array's length
+@V_HASH (54)        // hash(x, method) at n, with x in temp, of type t, and the method in number
 @V_SMAKE (53)       // a struct literal at n: the value of each field given, in the order written, above temp
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
@@ -1791,6 +1792,10 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         if (ty_form[t] != F_FLOAT) { t = node_type[n]; }
         if (ty_form[t] != F_FLOAT) { t = t_f64; }
         float_literal(n, t, temp);
+    } else if (is_hash(n)) {
+        i64 in 0..NODES x = first_argument(n);
+        do_next(V_HASH, n, 0, node_want[x], temp, method_of_hash(n));
+        do_next(V_VALUE, x, 0, node_want[x], temp, 0);
     } else if (is_round(n)) {
         i64 in 0..NODES x = first_argument(n);
         do_next(V_ROUND, n, 0, node_type[x], temp, round_way(next_argument(x)));
@@ -2336,6 +2341,7 @@ void work() {
         if (what == V_SLEND) { str_lend(temp); }
         if (what == V_MAKE) { make_case(n, temp); }
         if (what == V_SMAKE) { make_struct(n, temp); }
+        if (what == V_HASH and number in 0..7) { do_hash(n, t, temp, number); }
         if (what == V_ASK) { ask_value(n, temp); }
         if (what == V_FALL) { fall_test(n, temp, number); }
         if (what == V_FALLEN) {

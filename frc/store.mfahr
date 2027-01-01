@@ -85,6 +85,7 @@
 @SM_BIND_VIEW (26)        // fahr_bind_view(a, n), in a bind form only
 @SM_SPLIT (27)
 @SM_JOIN (28)             // on an array of str
+@SM_HASH (29)             // hash(x, method), on the call
 
 // The most bytes fahr_bind_text makes: a call's input, less its first word
 @BIND_TEXT_ROOM (4088)
@@ -551,6 +552,8 @@ global {
     i64 in 0..MEM[NODES] lit_area;          // where an array written out as [a, b, c] is put together, in the frame
     i64 in 0..TYPES[64] glue_type;          // the types whose values have nodes of their own, each with a routine that lets them go and one that copies them
     i64 in 0..64 glue_types;
+    i64 in 0..TYPES[64] hglue_type;         // the types whose values hash by a routine of their own
+    i64 in 0..64 hglue_types;
     i64 in 0..TYPES[64] node_walk;           // the types holds_nodes has still to look at                       // the list or map being stored is a call's, so it moves instead of being copied
     i64 in 0..NODES[SYMS] sym_scope_end;    // an arena of a block: the node after its block, or the end of its function
     bool[SYMS] sym_defrags;                 // a function calls defrag, or calls one that could                   // a struct has a pointer in it, or an enum in one of its cases

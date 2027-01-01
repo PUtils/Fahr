@@ -1113,6 +1113,12 @@ WRONG = {
     "$ list<panic i64> p = \"a\".split(\" \"); }": "this is list<str>, and goes to list<panic i64>", "$ list<str> xs = [\"a\"]; str j = xs.join(\",\"); }": "join on a list<str>",
     "$ panic i64[2] a = [1, 2]; str j = a.join(\",\"); }": "join is for an array of str, and this is panic i64[2]", "$ str j = \"abc\".join(\",\"); }": "join is for an array of str, and this is a str",
     "ngc void g(read str[] a) { str j = a.join(\",\"); }": "join on an array whose length is not known here",
+    "$ modulo u32 h = hash(\"a\", crc32); modulo u64 k = hash(h, siphash); }": "", "$ modulo u64 h = hash(\"a\", md5); }": "this name is not declared: md5",
+    "$ modulo u64 h = hash(\"a\"); }": "hash takes a value and its method", "$ modulo u64 h = hash(\"a\", fnv1a, fnv1a); }": "hash takes a value and its method",
+    "$ modulo u64 h = hash(1, fnv1a); }": "this number has no type", "$ modulo u32 h = hash(\"a\", fnv1a); }": "this is modulo u64, and goes to modulo u32",
+    "$ modulo u64 h = hash(\"a\", xxh3); }": "frc cannot compile this yet: hash by xxh3, sha256 or blake3",
+    "$ map<str, panic i64> m = { \"k\": 40 }; modulo u64 h = hash(m, fnv1a); }": "hash takes integers, bool, floats and str, and arrays, lists, structs and enums of them",
+    "struct Q { ptr<Q> next; } ngc void g(read Q q) { modulo u64 h = hash(q, fnv1a); }": "hash takes integers, bool, floats and str",
 }
 
 

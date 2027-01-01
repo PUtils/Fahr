@@ -550,7 +550,12 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   doubles when there are more entries than buckets. Entries and tables come from the same memory as a list's nodes. A map starts as `{ k: v, ... }`, or `= 0`
   for none. `for (edit K k, V v in m)` changes each value where it is, and the keys are copies. `set(k, v)` puts a value in or replaces it, `get(k)` and `remove(k)` give an `option`, and `has(k)` a `bool`. A generic parameter `map<K, V>`
   gives `K` and `V` their types. A map lets its entries and table go, and is copied, as a list is. SipHash is keyed from a seed the host writes at the start through its `entropy` capability, so bucketing differs between runs while the order above does not; `seed N all` in `fahr.config` fixes the seed instead. Not yet:
-  keys that are not integers of 64 bits or less, `bool` or `str`, `hash(x, method)`, and maps in HOL4's form.
+  keys that are not integers of 64 bits or less, `bool` or `str`, and maps in HOL4's form.
+- **`hash(x, method)`** feeds a state in the frame the value's bytes: an integer's as it is kept, the low byte first, an `i4` or `u4` as a byte, a `bool` as one, a
+  float its bits, a `str` its bytes, and inside an array, a struct, a list or a case its length in 8 bytes first. An array or a list is its elements in order, a struct
+  its fields, and an enum its case's number in the order the cases are written, as a byte, and then its fields; `none` is 0 and `some` 1. A value with parts is fed
+  by a routine for its type. `crc32` is zlib's and gives `u32`, `fnv1a` is the 64-bit FNV-1a and `siphash` SipHash-2-4 with a key of 0, each `u64`. Not yet:
+  `xxh3`, `sha256`, `blake3`, a hash in HOL4's form, and a map, a pointer, a channel, a thread or a function to hash.
 - **Threads.** `chan<T> c = channel(n)` makes a channel that holds `n` values, and `channel()` one that holds none, so a send waits until its value is
   received. `c.send(v)` waits for room and `c.recv()` for a value. `thread<T> w = spawn f(...)` starts a thread, or `spawn f(...);` one that is not kept,
   and `join(w)` waits for it to end and gives `result<T, i64>`. For now every thread runs in the one machine, and a thread runs until it waits, when the
@@ -642,6 +647,7 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`hostgen.mfahr`](hostgen.mfahr) | What a host gives back when it is more than a word: read from its answer, checked and laid out, and the UTF-8 routine |
 | [`lists.mfahr`](lists.mfahr) | `list<T>`: its type, its methods, a loop over it, their code, and the routines for its nodes |
 | [`maps.mfahr`](maps.mfahr) | `map<K,V>`: its type, its methods, a loop over it, their code, SipHash-1-3, and the routines for its table |
+| [`hash.mfahr`](hash.mfahr) | `hash(x, method)`: its type, the bytes a value is fed as, the routine for each type with parts, and the routines of each method |
 | [`threads.mfahr`](threads.mfahr) | Channels and threads: their types, `spawn`, `send`, `recv` and `join`, and the routines that run the threads in turn |
 | [`futures.mfahr`](futures.mfahr) | `async`, `await` and `future<T>`: the checks, the queue each thread runs at an await, and where what is thrown comes out |
 | [`pointers.mfahr`](pointers.mfahr) | Pointers, `alloc`, `free` and arenas: their types, what proves a pointer alive, and the routines that make, free, merge, collect and pack blocks |
@@ -722,7 +728,7 @@ ends of their types, and must never do what the definition has no meaning for. T
 **The code does what the definition says.** [`check_code.py`](../tests/check_code.py) compiles each operation, cast and comparison, in each mode, on each integer type and on
 ranges, and runs it with numbers at the ends of the types and past them. It does the same with the made-up programs, which print what their functions give back and what is in
 their variables, and with [`structs.fahr`](../tests/structs.fahr) and [`kept.fahr`](../tests/kept.fahr), about what is kept in registers. Programs of `str` methods on
-characters whose case and white space are not simple, and [`strs.fahr`](../tests/strs.fahr), are run the same way, and [`each.fahr`](../tests/each.fahr), [`pointers.fahr`](../tests/pointers.fahr), [`gc.fahr`](../tests/gc.fahr) and [`defrag.fahr`](../tests/defrag.fahr) have to print what they should.
+characters whose case and white space are not simple, and [`strs.fahr`](../tests/strs.fahr), are run the same way, values hashed by each method are checked against [`hashes.py`](../tests/hashes.py), with [`hash.fahr`](../tests/hash.fahr), and [`each.fahr`](../tests/each.fahr), [`pointers.fahr`](../tests/pointers.fahr), [`gc.fahr`](../tests/gc.fahr) and [`defrag.fahr`](../tests/defrag.fahr) have to print what they should.
 `lib/make.py --test` runs the library on thousands of calls and compares each with Python. All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
 have to be what `mfc` makes of them. These are tests and not proofs, and nothing relates the code to the definition in HOL4 yet.
 

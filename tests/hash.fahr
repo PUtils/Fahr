@@ -1,0 +1,61 @@
+// hash(x, method) by crc32, fnv1a and siphash, over each kind of value: what it gives is checked against Python, in tests/check_code.py.
+host void print(read str text) = 1;
+
+struct P { panic i32 x; bool b; str name; }
+enum Shape { circle(panic i64), square(panic i8 w, panic i8 h), dot }
+
+enum Http : u16 { ok = 200, not_found = 404 }
+enum Tag { named(panic i16 value), count(modulo u64 n), none_yet }
+struct Pair<A, B> { A a; B b; }
+struct Row { panic i8 id; Tag tag; bool[3] flags; }
+
+ngc modulo u64 of(read Row r) { ret hash(r, siphash); }
+
+ngc panic i64 main() {
+    print(`${hash("", crc32)} ${hash("abc", crc32)} ${hash("hello world", fnv1a)} ${hash("", fnv1a)}\n`);
+    print(`${hash("", siphash)} ${hash("abcdefgh", siphash)} ${hash("abcdefghijklmno", siphash)}\n`);
+    panic i32 n = -2;
+    modulo u8 b = 200;
+    bool t = true;
+    f64 f = 1.5;
+    print(`${hash(n, fnv1a)} ${hash(b, crc32)} ${hash(t, siphash)} ${hash(f, fnv1a)}\n`);
+    panic i16[3] a = [1, -1, 300];
+    str[2] s = ["ab", "c"];
+    print(`${hash(a, fnv1a)} ${hash(s, fnv1a)}\n`);
+    P p = P { x: 7, b: false, name: "ada" };
+    print(`${hash(p, siphash)}\n`);
+    list<panic i64> xs = [1, 2, 3];
+    print(`${hash(xs, crc32)}\n`);
+    Shape c = circle(5);
+    Shape q = square(1, 2);
+    Shape d = dot;
+    option<panic i64> o = some(9);
+    option<panic i64> e = none;
+    print(`${hash(c, fnv1a)} ${hash(q, fnv1a)} ${hash(d, fnv1a)} ${hash(o, fnv1a)} ${hash(e, fnv1a)}\n`);
+    modulo u128 w = 5;
+    panic i4 h = -1;
+    print(`${hash(w, crc32)} ${hash(h, crc32)}\n`);
+    Http code = not_found;
+    print(`${hash(code, fnv1a)} ${hash(Http.ok, fnv1a)}\n`);
+    Pair<panic i64, str> pr = Pair<panic i64, str> { a: -1, b: "a longer string here" };
+    print(`${hash(pr, crc32)}\n`);
+    bool[3] on = [true, false, true];
+    bool[3] off = [false, false, false];
+    Row[2] rows = [Row { id: 1, tag: named(-5), flags: on }, Row { id: -2, tag: count(77), flags: off }];
+    print(`${hash(rows, siphash)} ${of(rows[1])}\n`);
+    list<str> names = ["ada", "", "grace hopper"];
+    list<panic i64> empty = [];
+    print(`${hash(names, fnv1a)} ${hash(empty, fnv1a)}\n`);
+    panic i4[3] nib = 0;
+    nib[0] = 1;
+    nib[1] = -2;
+    nib[2] = 7;
+    f64 g = -0.0;
+    modulo u256 big = 1;
+    result<panic i64, str> r = err("bad");
+    print(`${hash(nib, crc32)} ${hash(g, crc32)} ${hash(big, fnv1a)} ${hash(r, fnv1a)}\n`);
+    panic i64 k = 3;
+    modulo u64 mix = hash(k, fnv1a) + hash(k + 1, fnv1a) * 2;
+    print(`${mix}\n`);
+    ret 0;
+}
