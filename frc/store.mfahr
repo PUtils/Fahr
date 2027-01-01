@@ -54,6 +54,7 @@
 @F_PTR (17)         // T * or ptr<T>, with T in ty_elem: a word, the address with its block's generation above it
 @F_ARENA (18)       // arena: a word, the first block allocated in it
 @F_FN (19)          // a function value: R fn(P...), with R in ty_elem and the parameter types in fn_param from ty_pfirst, ty_len of them. A word: the address of an object whose first word is the code
+@F_TBOOL (21)       // one position of tbool: in a register and in memory, bit 0 says it is known to be 0 and bit 1 that it is known to be 1
 @F_TPARAM (20)      // a generic's type parameter, number ty_len from 0, in the shape of a generic an interface's table carries
 
 // What a suffix of a str, or toStr() on a value, is
@@ -267,6 +268,7 @@ global {
     i64 in 0..FNPARTS[TYPES] ty_pfirst; // F_FN: the first of its parameter types in fn_param (ty_len of them)
     bool[TYPES] ty_secret;              // a secret value (the `secret` qualifier), orthogonal to mode and range: the secrecy half of a crypt region's certificate
     i64 in 0..TYPES t_bool;
+    i64 in 0..TYPES t_tbool;
     i64 in 0..TYPES t_void;
     i64 in 0..TYPES t_number;
     i64 in 0..TYPES t_text;
@@ -639,6 +641,8 @@ global {
     i64 in 0..TYPES pl_type;
     bool pl_moves;                      // an index is not known yet
     bool pl_packed;                     // an i4 or u4 in an array, which shares its byte: pl_off and the indexes count 4-bit halves
+    bool pl_tbool;                      // one position of a tbool array: pl_off is the array's, and its index is the position's
+    i64 in 0..MEM pl_tplane;            // and the known-one plane is this far above the known-zero one
     bool pl_word;                       // a local that is kept as a whole word
     bool pl_length;                     // the array's length is asked for
     i64 in 0..16 pl_base;
