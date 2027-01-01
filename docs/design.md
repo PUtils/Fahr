@@ -72,8 +72,7 @@ function needs `gc` or `ngc`, every integer type needs its overflow mode, and a 
 | A plain signed type spreads `Undefined`, a plain unsigned one must be proved not to wrap | Decided: every integer type has its [overflow mode](#overflow-modes) written. `panic` does both of these |
 | Arithmetic wraps if either operand is `modulo` | Decided: the [destination's mode](#overflow-modes) decides |
 
-Open: whether these breaks are the only ones allowed, and whether a tool applies them, such as one adding `ngc` to each
-function, `panic` to each integer type without a mode, and a `decreases` or `unbound` to each loop the compiler cannot see ends.
+**Open:** whether more breaks are added. No tool that applies them is planned.
 
 ### Number widths
 
@@ -353,6 +352,8 @@ This is noted, not a reason to change it, and the swap option is the answer for 
 - **An `Undefined` operand gives `Undefined`,** as in arithmetic.
 - **`^` is exclusive or,** confirmed.
 - **`with` takes a `bool`,** and works with both indexes: `x with #3 = true` and `x with ##i = true`.
+- **Setting a bit of a number with a range** (decided 2027-01-01), by `x#n = v` or `with`, is a write like any other: with no mode,
+  the result is proved in range or it is a compile error, and with a mode, the mode handles it.
 
 Only `fahr.config` says whether a file uses `cbit`. The file itself does not.
 
@@ -955,12 +956,10 @@ strict parse csv (text) {
 - **A format is named:** `lazy parse json (s) { ... }`, `xml` or `csv`. With none named, the template is plain text, matched in order.
 - **`strict` in JSON and XML** needs the keys in the template's order, with none extra. `lazy` takes them in any order, and skips extra ones.
 
-**Open:**
+**Decided 2027-01-01:**
 
-| Question | Recommendation |
-|---|---|
-| **`repeat`, three times:** here, in a string's `repeat(n)`, and in a [protocol](#threads-and-async) | Keep all three, since each is only in its own place |
-| **Its meaning in HOL** | Linear time, as a `pattern` is |
+- **`repeat` keeps all three uses:** here, in a string's `repeat(n)`, and in a [protocol](#threads-and-async), since each is only in its own place.
+- **A parse block's meaning in HOL** runs in linear time, as a `pattern`'s does.
 
 ### Methods and traits
 
@@ -1249,6 +1248,19 @@ nondet async void serve(...) {
 - **A future that is never awaited is a compile error.**
 - **`await all` where several throw** gives the first in the order written, so it is the same every time.
 
+**What was left** (decided 2027-01-01):
+
+- **`recv` gives a plain value,** never an `option`. A `recv` whose sender has ended waits, as any `recv` does, so if no thread
+  can go on, the program ends with exit code 124.
+- **A protocol is `send`, `recv` and `repeat`, and `end;`.** `end;` closes a finite conversation, such as a request and its reply.
+  A protocol has no choice between branches.
+- **`shared` comes first, before `strict secret` or `lazy secret`,** as `shared strict secret modulo u8[16]`, and the other order is a
+  compile error. It is allowed only on a block type, an array or a block from `alloc`, and is a compile error on a number or a flat struct.
+- **Only a function that does not throw can be spawned.** A thread that fails gives -1 from `join`, and a thread reports its own
+  errors through its return type, as `thread<result<T, E>>`.
+- **A `spawn` closure keeps what a channel can carry:** copied types, `shared T`, `chan` and `thread`. A type that moves is moved into
+  the closure, and a later use is a compile error, as after `send`.
+
 ### Encrypted regions: `crypt` and `secret`
 
 **Decided 2026-12-23 to 2026-12-25.** A `crypt` block names a region of code that runs on encrypted data, and `secret` marks a
@@ -1323,14 +1335,18 @@ type without an overflow mode is:
 
 A range on a secret number is public in both, since the certificate and the cost of a secret index are worked out from it.
 
-**Open:**
+- **A strict pointer is a compile error,** since an address is always public. A lazy pointer hides what it points to, and its address is public.
+- **A `shared` secret block is read-only,** and a strict one is read obliviously in every thread that has it.
+- **A lazy value inside a strict one becomes strict,** as the outer value hides its shape.
 
-| Question | Options |
-|---|---|
-| **Where a secret value can be held** | Anywhere, with arithmetic on it only inside a `crypt` block, or only in parameters and inside regions |
-| **How a secret constant is written** | A literal, encrypted when the program is built, a value from the build's inputs, or both |
-| **Calls inside a region** | None, calls to Fahr functions inlined into the region, or calls to functions marked for regions |
-| **The region's name** | Unique in the program, with no region inside another, or unique in the file, with nesting merged |
+**What was left** (decided 2027-01-01):
+
+- **A secret value can be held and moved anywhere,** in variables, parameters, structs and channels. Arithmetic on it is allowed
+  only inside a `crypt` block.
+- **A secret constant is written two ways:** as a literal, encrypted when the program is built, for tests, or as a value from the
+  build's inputs, for a release.
+- **A region can call Fahr functions.** Each call is inlined into the region, so no new word is needed. A host call is still refused.
+- **A region's name is unique in the program,** and a `crypt` block inside another is a compile error.
 
 ### Modules and host calls
 
@@ -1499,7 +1515,8 @@ compatible lib {            // for the libraries listed
 - **The commands are part of `frc`:** `frc add http`, `frc remove http` and `frc update`.
 - **A library is published with `frc pack`,** which takes its name and version from a [`package`](reference/package-config.md) block in `fahr.config`, bundles the files a [`publish`](reference/publish-config.md) statement names, stores the bundle in a registry by its sha256, adds it to the index, and signs the index with a key when given one. When the project is a git work tree, the version must match a tag on the current commit, keeping a release in step with its git tag. A version is immutable. The registry is a local folder (`$FRC_REGISTRY`) today; `pack` writes it and never pushes.
 
-**Open:** where a registry is, once there is one.
+**The public registry is [PUtils/fahr-registry](https://github.com/PUtils/fahr-registry)** (decided 2027-01-01). A version is
+published to it by a pull request.
 
 ### Files, networking and access
 
@@ -2366,10 +2383,8 @@ The language was decided from 2026-11-22 to 2026-12-13. These are left, and none
 
 | Question | Where |
 |---|---|
-| **How a parse block is defined in HOL4** | [Parse blocks](#parse-blocks) |
-| **Where a registry is** | [Packages](#packages) |
+| **Whether more breaks from microFahr are added** | [Fahr extends microFahr](#fahr-extends-microfahr) |
 | **How often a pointer is proved live** in a tight loop: to be measured | [Memory](#memory) |
-| **Where a secret value can be held, and the rest of the open rows for encrypted regions** | [Encrypted regions](#encrypted-regions-crypt-and-secret) |
 | **The planes and the literals of `tbool`** | [Three-valued bits](#three-valued-bits-tbool) |
 
 ## Order
