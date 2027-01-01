@@ -94,7 +94,7 @@ i64 in 0..PAST name_end(i64 in 0..PAST i) {
     ret end;
 }
 
-// Digits from i on, with _ between them where that is allowed. base is 2, 10 or 16.
+// Digits from i on, with _ between them where that is allowed. base is 2, 10 or 16, or 3 for a tbool's 0, 1 and -.
 i64 in 0..PAST digits_end(i64 in 0..PAST i, i64 in 0..17 base, bool gaps) {
     i64 in 0..PAST end = i;
     for (i64 k = 0; k < SRC; k++) {
@@ -104,6 +104,7 @@ i64 in 0..PAST digits_end(i64 in 0..PAST i, i64 in 0..17 base, bool gaps) {
         bool one = digit(c);
         if (base == 16) { one = hex(c); }
         if (base == 2) { one = c == '0' or c == '1'; }
+        if (base == 3) { one = c == '0' or c == '1' or c == '-'; }
         if (not one or p >= PAST - 1) { ret end; }
         end = p + 1;
     }
@@ -586,6 +587,20 @@ void read_tokens() {
             } else if (c == '0' and d == 'b') {
                 if (i < PAST - 2) { end = digits_end(i + 2, 2, true); }
                 if (end == i + 2) { end = 0; }
+            } else if (c == '0' and d == 't') {
+                if (i < PAST - 2) { end = digits_end(i + 2, 3, true); }
+                if (end == i + 2) { end = 0; }
+                if (end != 0) {
+                    if (letter(byte(end)) or digit(byte(end))) { end = 0; }
+                }
+                if (end != 0) { add(K_TBITS, K_TBITS, 0, i, end, i, false); }
+                if (end == 0) {
+                    bad_token(i, c);
+                    if (not skip_bad(i, c)) { ret; }
+                    continue;
+                }
+                i = end;
+                continue;
             } else {
                 end = digits_end(i, 10, false);
                 i64 in 0..PAST more = 0;

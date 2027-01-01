@@ -83,6 +83,7 @@ function name_end(s, i,    q) {
 
 function num_end(s, i,    q) {
     q = i
+    if (substr(s, i, 2) == "0t") { q = i + 2; while (substr(s, q, 1) ~ /[01_-]/) q++; return q }
     while (substr(s, q, 1) ~ /[0-9A-Fa-fxXbBoO_]/) q++
     if (substr(s, q, 1) == "." && substr(s, q + 1, 1) ~ /[0-9]/) { q++; while (substr(s, q, 1) ~ /[0-9A-Fa-fxX_eEpP]/) q++ }
     return q

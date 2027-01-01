@@ -1195,7 +1195,7 @@ class Tree:
 class Maker:
     """Makes up programs from the rules."""
     WORDS = {"NAME": ["a", "b", "my-value", "by", "slow", "err", "index", "file", "many"], "TYPENAME": ["Box", "list", "Kind"], "INTTYPE": ["i8", "u64"], "FLOATTYPE": ["f64", "f8p"],
-             "BIGTYPE": ["infi", "inff20"], "INT": ["0", "0x1F", "7_000"], "FLOAT": ["1.5"], "CHAR": ["'a'", "'\\n'"], "STRING": ['"s"', '"a\\"b"'], "CSTRING": ['c"s"'],
+             "BIGTYPE": ["infi", "inff20"], "INT": ["0", "0x1F", "7_000"], "FLOAT": ["1.5"], "TBITS": ["0t10-01", "0t-"], "CHAR": ["'a'", "'\\n'"], "STRING": ['"s"', '"a\\"b"'], "CSTRING": ['c"s"'],
              "TEMPLATE": ["`${a}`"], "TRY": ["?"], "RAW": ["{ {} x }"]}
 
     def __init__(self, rules, rng):

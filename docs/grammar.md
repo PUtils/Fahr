@@ -33,6 +33,7 @@ ends, `// ...` to the line's end and `/* ... */` separate tokens and mean nothin
 | `BIGTYPE` | `infi`, `inff`, and `inff` with its digits, as `inff20` |
 | `INT` | `12`, `0xFF`, `0b1000_0001`. `_` may stand between digits. A number cannot run into a name |
 | `FLOAT` | Digits on both sides of a point, `1.5` |
+| `TBITS` | [Three-valued bits](design.md#three-valued-bits-tbool) after `0t`: `1`, `0`, and `-` for unknown, the leftmost the highest position, `0t10-01`. `_` may stand between digits. It cannot run into a name |
 | `CHAR` | One character, `'a'`, or an escape: `\n \t \0 \\ \' \" \u{1F600}` |
 | `STRING` | Characters in double quotes on one line, with the same escapes |
 | `CSTRING` | The same with `c` in front, `c"hello"` |
@@ -44,7 +45,7 @@ ends, `// ...` to the line's end and `/* ... */` separate tokens and mean nothin
 
 **Keywords:** `adr alloc and any arena as assert assertive async await bool break case catch clamp continue crypt decreases default edit else ensures enum
 exists fallthrough false fn for forall free gc global goto host if iff impl implies import in invariant is lang lazy match modulo ngc not or over
-panic parse protocol ptr read recursive requires ret return secret self skip spawn str strict struct switch throw throws trait true try unbound Undefined
+panic parse protocol ptr read recursive requires ret return secret self skip spawn str strict struct switch tbool throw throws trait true try unbound Undefined
 void wassertive while with`, and the number types. `free` is called like a function, and cannot be another name. `const` is not a keyword.
 
 **Words in one place.** These have a meaning only where a rule names them, and are ordinary names elsewhere: `bits by csv err example fahrgpu have hot index
@@ -213,7 +214,7 @@ type = [ ( "strict" | "lazy" ) "secret" ] base-type { "[" [ expr | ".." expr ] "
 base-type = mode INTTYPE
           | [ mode ] INTTYPE "in" bound ".." bound
           | [ mode ] FLOATTYPE | BIGTYPE
-          | "bool" | "void" | "str" | "any" | "arena"
+          | "bool" | "tbool" | "void" | "str" | "any" | "arena"
           | "ptr" "<" type ">"
           | "index" "<" NAME { "." NAME } ">"
           | named-type ;
@@ -263,6 +264,7 @@ ngc void types(read panic u8[] text, clamp i64 in 0..100 hp, i8 in -100..101[64]
     modulo u8[] * buffer = alloc<modulo u8>(1024) else { ret; };
     Pair<clamp i16, chan<Pair<f64, bool>>> p;
     thread<panic i64> t;
+    tbool[6] bits = 0t10-0_01;
     free(buffer);
 }
 
@@ -598,7 +600,7 @@ unary = ( "-" | "!" | "~" | "*" | "ptr" | "&" | "adr" | "await" ) unary
       | "(" ( [ mode ] INTTYPE | [ mode ] FLOATTYPE | BIGTYPE ) ")" unary
       | postfix ;
 postfix = primary { suffix } ;
-primary = INT | FLOAT | CHAR | STRING | CSTRING | TEMPLATE | "true" | "false" | "Undefined" | "self"
+primary = INT | FLOAT | TBITS | CHAR | STRING | CSTRING | TEMPLATE | "true" | "false" | "Undefined" | "self"
         | NAME [ call-args ]
         | [ NAME "." ] TYPENAME "." NAME [ call-args ]
         | "alloc" "<" type ">" "(" expr [ "," NAME ] ")"

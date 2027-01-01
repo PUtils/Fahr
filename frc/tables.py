@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "tests"))
 import check_grammar as grammar
 
-CLASSES = ["END", "NAME", "TYPENAME", "INTTYPE", "FLOATTYPE", "BIGTYPE", "INT", "FLOAT", "CHAR", "STRING", "CSTRING", "TEMPLATE", "TRY", "RAW"]
+CLASSES = ["END", "NAME", "TYPENAME", "INTTYPE", "FLOATTYPE", "BIGTYPE", "INT", "FLOAT", "CHAR", "STRING", "CSTRING", "TEMPLATE", "TRY", "RAW", "TBITS"]
 # The instructions, in parse.mfahr's order.
 TOK, SHIFT, CALL, RET, UNLESS, CHOICE, JUMP, CUT, FAIL, ACCEPT = range(10)
 # Once one of these is read, there is no other way to read what came before it.
@@ -29,7 +29,7 @@ SAID = {"expr": "a value", "unary": "a value", "primary": "a value", "postfix": 
 SETS = {"TRY_SET": grammar.AFTER_TRY, "COMPARE_SET": ["==", "!=", "<", "<=", ">", ">="],
         "BETWEEN_SET": ["and", "or", "&", "|", "implies", "iff", "==>", "<==>", "?", ":", ",", ";", "(", ")", "{", "}", "="],
         "MODE_SET": ["modulo", "clamp", "panic", "assertive", "wassertive"],
-        "RESULT_SET": ["void", "bool", "str", "modulo", "clamp", "panic", "assertive", "wassertive", "INTTYPE", "FLOATTYPE", "BIGTYPE", "TYPENAME"]}
+        "RESULT_SET": ["void", "bool", "tbool", "str", "modulo", "clamp", "panic", "assertive", "wassertive", "INTTYPE", "FLOATTYPE", "BIGTYPE", "TYPENAME"]}
 
 
 def load():

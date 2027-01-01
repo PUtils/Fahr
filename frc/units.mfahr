@@ -230,7 +230,7 @@ void take_own_names(i64 in 0..256 u, i64 in 0..TOKENS from, i64 in 0..TOKENS sto
                 if (last == K_STRUCT or last == K_ENUM or last == K_TRAIT or last == K_PROTOCOL) { decl = true; }
                 if (not named and after == K_LPAREN) { decl = true; }
                 if (not named and after == K_LESS and (last == K_NAME or last == K_TYPENAME or last == K_INTTYPE or last == K_MORE
-                        or last == K_RBRACKET or last == K_BOOL or last == K_STR)) { decl = true; }
+                        or last == K_RBRACKET or last == K_BOOL or last == K_TBOOL or last == K_STR)) { decl = true; }
                 if (decl) {
                     add_map(tok_name[t], qualify(module, tok_name[t]), 0);
                     named = true;
