@@ -5,9 +5,9 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 177 |
-| **Pending** | Decided; its page is not yet written | 69 |
-| | Total | 246 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 179 |
+| **Pending** | Decided; its page is not yet written | 68 |
+| | Total | 247 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes. Every example is checked by a test: an example compiles and does what
@@ -168,7 +168,7 @@ A new page is written once its feature is designed.
 | Entry | Status | In Fahr |
 |---|---|---|
 | `hash` | Pending | Hashes any value, unkeyed, so its value can be stored. The method is always named: `hash("ada", xxh3)`, or `siphash`, `fnv1a`, `crc32`, `sha256`, `blake3`. [Lists and maps](../design.md#lists-and-maps) |
-| `decode`, `encode` | Pending | Bytes in another encoding to a `str`, with a call-site fallback for invalid bytes, and back. Needs its page: [strings](../design.md#strings) |
+| [`decode`, `encode`](decode.md) | Written | Bytes in another encoding to a `str`, with a call-site fallback for invalid bytes, and back |
 | Encodings | Pending | Every encoding in the WHATWG Encoding Standard, named as identifiers: `utf8`, `utf16le`, `windows1252`, `shiftJis` and the rest. Needs its page: [strings](../design.md#strings) |
 | `file` | Pending | A typed file handle, from `open(path, read)` or `open(path, "a")`, mode words or C's mode strings, with `write`, `readLine` and `close`. It closes itself at the end of its scope. Needs its page: [files](../design.md#files-networking-and-access) |
 | `readFile`, `writeFile` | Pending | One-call helpers, giving a `result`, each with an async version such as `readFileAsync`. Needs its page: [files](../design.md#files-networking-and-access) |

@@ -852,6 +852,8 @@ void size_node(i64 in 0..NODES n) {
         c = node_cap[first_of(node_next[first])];
     } else if (is_bind(n, SM_BIND_TEXT)) {
         c = BIND_TEXT_ROOM;
+    } else if (is_decode(n)) {
+        c = decode_size(n);
     } else if (is_call(n) and fallback_of(n) != 0) {
         // What is in the ok or the some, or the fallback
         c = cap_most(inner_cap, node_cap[fallback_value(fallback_of(n))]);

@@ -940,7 +940,7 @@ void check_given_lists() {
             complain(n, "the list split gives is put in a variable, as in list<str> parts = s.split(\",\"), which lets it go");
             ret;
         }
-        if (is_args(n) and not kept_where(n)) {
+        if ((is_args(n) or is_encode(n)) and not kept_where(n)) {
             complain(n, "a list or a map given back is put in a variable, as in list<T> xs = f(), which lets it go");
             ret;
         }

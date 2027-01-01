@@ -559,6 +559,11 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   by a routine for its type. `crc32` is zlib's and gives `u32`, `fnv1a` is the 64-bit FNV-1a and `siphash` SipHash-2-4 with a key of 0, each `u64`, and
   `sha256` gives `u256`, its digest's first byte the highest. Not yet: `xxh3`, `blake3`, a hash in HOL4's form, and a map, a pointer, a channel, a thread or a
   function to hash.
+- **`decode(raw, e){fallback}` and `encode(s, e)`** are routines in nanoFahr assembly that keep their state in the frame. decode writes into a new `str` with room for
+  each byte as three, or as the fallback, and encode writes the bytes into a place of their own and then makes a node for each, or gives `none`. The WHATWG
+  decoders' errors are each the fallback. The tables of the single-byte encodings are in [`codectab.mfahr`](codectab.mfahr), which [`codec.py`](codec.py) writes from
+  the standard's `indexes.json`, and a program has those it uses after the Unicode tables. Not yet: decode of a list or of an array whose length is not known
+  there, a fallback on encode, the multi-byte Chinese, Japanese and Korean encodings, and both in HOL4's form.
 - **Threads.** `chan<T> c = channel(n)` makes a channel that holds `n` values, and `channel()` one that holds none, so a send waits until its value is
   received. `c.send(v)` waits for room and `c.recv()` for a value. `thread<T> w = spawn f(...)` starts a thread, or `spawn f(...);` one that is not kept,
   and `join(w)` waits for it to end and gives `result<T, i64>`. For now every thread runs in the one machine, and a thread runs until it waits, when the
@@ -651,6 +656,8 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
 | [`lists.mfahr`](lists.mfahr) | `list<T>`: its type, its methods, a loop over it, their code, and the routines for its nodes |
 | [`maps.mfahr`](maps.mfahr) | `map<K,V>`: its type, its methods, a loop over it, their code, SipHash-1-3, and the routines for its table |
 | [`hash.mfahr`](hash.mfahr) | `hash(x, method)`: its type, the bytes a value is fed as, the routine for each type with parts, and the routines of each method |
+| [`codec.mfahr`](codec.mfahr) | `decode` and `encode`: their types, their code, and the routines of each encoding |
+| [`codectab.mfahr`](codectab.mfahr) | The single-byte encodings' tables, as [`codec.py`](codec.py) writes them. Not to be changed by hand |
 | [`threads.mfahr`](threads.mfahr) | Channels and threads: their types, `spawn`, `send`, `recv` and `join`, and the routines that run the threads in turn |
 | [`futures.mfahr`](futures.mfahr) | `async`, `await` and `future<T>`: the checks, the queue each thread runs at an await, and where what is thrown comes out |
 | [`pointers.mfahr`](pointers.mfahr) | Pointers, `alloc`, `free` and arenas: their types, what proves a pointer alive, and the routines that make, free, merge, collect and pack blocks |
@@ -731,7 +738,7 @@ ends of their types, and must never do what the definition has no meaning for. T
 **The code does what the definition says.** [`check_code.py`](../tests/check_code.py) compiles each operation, cast and comparison, in each mode, on each integer type and on
 ranges, and runs it with numbers at the ends of the types and past them. It does the same with the made-up programs, which print what their functions give back and what is in
 their variables, and with [`structs.fahr`](../tests/structs.fahr) and [`kept.fahr`](../tests/kept.fahr), about what is kept in registers. Programs of `str` methods on
-characters whose case and white space are not simple, and [`strs.fahr`](../tests/strs.fahr), are run the same way, values hashed by each method are checked against [`hashes.py`](../tests/hashes.py), with [`hash.fahr`](../tests/hash.fahr), and [`each.fahr`](../tests/each.fahr), [`pointers.fahr`](../tests/pointers.fahr), [`gc.fahr`](../tests/gc.fahr) and [`defrag.fahr`](../tests/defrag.fahr) have to print what they should.
+characters whose case and white space are not simple, and [`strs.fahr`](../tests/strs.fahr), are run the same way, values hashed by each method are checked against [`hashes.py`](../tests/hashes.py), with [`hash.fahr`](../tests/hash.fahr), bytes decoded and text encoded in each encoding against [`whatwg.py`](../tests/whatwg.py), with [`codec.fahr`](../tests/codec.fahr), and [`each.fahr`](../tests/each.fahr), [`pointers.fahr`](../tests/pointers.fahr), [`gc.fahr`](../tests/gc.fahr) and [`defrag.fahr`](../tests/defrag.fahr) have to print what they should.
 `lib/make.py --test` runs the library on thousands of calls and compares each with Python. All has to be what the definition gives, as `run_hol.py` has it. Life, `shared.fahr` and 30 frames of the fire
 have to be what `mfc` makes of them. These are tests and not proofs, and nothing relates the code to the definition in HOL4 yet.
 

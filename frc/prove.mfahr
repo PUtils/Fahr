@@ -739,6 +739,15 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     if (is_args(n)) {
         ret;
     }
+    if (is_encode(n)) {
+        visit(first_argument(n), t_str, waiting);
+        ret;
+    }
+    if (is_decode(n)) {
+        visit(first_argument(n), node_want[first_argument(n)], waiting);
+        visit(fallback_value(fallback_of(n)), t_str, waiting);
+        ret;
+    }
     if (is_call(n)) {
         i64 in 0..NODES args = node_next[first];
         i64 in 0..NODES k = last_kid(args);
@@ -1115,8 +1124,8 @@ void do_part(i64 in 0..NODES n) {
     } else if (is_round(n)) {
         // Undefined for a NaN, as panic i64; in another type, by its mode
         of_type(n, node_type[n]);
-    } else if (is_args(n)) {
-        // A list<str>, with no range of its own
+    } else if (is_args(n) or is_encode(n) or is_decode(n)) {
+        // A list<str>, an option of a list, or a str, with no range of their own
         of_type(n, node_type[n]);
     } else if (ty_form[node_type[n]] == F_FLOAT) {
         // A float has no range, and is never Undefined.

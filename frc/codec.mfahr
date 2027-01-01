@@ -1,0 +1,494 @@
+// decode(raw, encoding){fallback} and encode(s, encoding): bytes in an encoding to a str, and back.
+//
+// decode takes an array of modulo u8 whose length is known here. Each sequence of bytes the encoding has no character for becomes the fallback, where WHATWG's
+// decoders give U+FFFD, and the rest is decoded as the Encoding Standard has it, with no byte-order mark looked for. encode gives option<list<modulo u8>>:
+// none when a character is not in the encoding. ascii is 7 bits and latin1 is ISO-8859-1, whose byte n is U+00n; the others are WHATWG's. The
+// single-byte encodings' tables are in codectab.mfahr, and a program has those it uses after the Unicode tables.
+//
+// The routines keep their state in the frame, at r1: decode's at NCD, encode's at NCE.
+
+
+// The number of the encoding word w names, or 0
+i64 in 0..EN_COUNT encoding_of(i64 in 0..NODES w) {
+    if (sort_of(w) != K_NAME) { ret 0; }
+    i64 in 0..NAMES m = name_at_node(w);
+    if (name_is(m, "utf8")) { ret 1; }
+    if (name_is(m, "utf16le")) { ret 2; }
+    if (name_is(m, "utf16be")) { ret 3; }
+    if (name_is(m, "ascii")) { ret 4; }
+    if (name_is(m, "latin1")) { ret 5; }
+    if (name_is(m, "xUserDefined")) { ret 6; }
+    if (name_is(m, "ibm866")) { ret 7; }
+    if (name_is(m, "iso88592")) { ret 8; }
+    if (name_is(m, "iso88593")) { ret 9; }
+    if (name_is(m, "iso88594")) { ret 10; }
+    if (name_is(m, "iso88595")) { ret 11; }
+    if (name_is(m, "iso88596")) { ret 12; }
+    if (name_is(m, "iso88597")) { ret 13; }
+    if (name_is(m, "iso88598")) { ret 14; }
+    if (name_is(m, "iso88598I")) { ret 15; }
+    if (name_is(m, "iso885910")) { ret 16; }
+    if (name_is(m, "iso885913")) { ret 17; }
+    if (name_is(m, "iso885914")) { ret 18; }
+    if (name_is(m, "iso885915")) { ret 19; }
+    if (name_is(m, "iso885916")) { ret 20; }
+    if (name_is(m, "koi8R")) { ret 21; }
+    if (name_is(m, "koi8U")) { ret 22; }
+    if (name_is(m, "macintosh")) { ret 23; }
+    if (name_is(m, "windows874")) { ret 24; }
+    if (name_is(m, "windows1250")) { ret 25; }
+    if (name_is(m, "windows1251")) { ret 26; }
+    if (name_is(m, "windows1252")) { ret 27; }
+    if (name_is(m, "windows1253")) { ret 28; }
+    if (name_is(m, "windows1254")) { ret 29; }
+    if (name_is(m, "windows1255")) { ret 30; }
+    if (name_is(m, "windows1256")) { ret 31; }
+    if (name_is(m, "windows1257")) { ret 32; }
+    if (name_is(m, "windows1258")) { ret 33; }
+    if (name_is(m, "xMacCyrillic")) { ret 34; }
+    if (name_is(m, "gbk")) { ret 35; }
+    if (name_is(m, "gb18030")) { ret 36; }
+    if (name_is(m, "big5")) { ret 37; }
+    if (name_is(m, "eucJp")) { ret 38; }
+    if (name_is(m, "iso2022Jp")) { ret 39; }
+    if (name_is(m, "shiftJis")) { ret 40; }
+    if (name_is(m, "eucKr")) { ret 41; }
+    ret 0;
+}
+
+// The table of encoding e, which has one: ISO-8859-8-I has ISO-8859-8's
+i64 in 0..CODEC_TABLES codec_table(i64 in 0..EN_COUNT e) {
+    if (e < EN_TABLES or e >= EN_CJK) { ret 0; }
+    if (e <= 14) { ret e - 7; }
+    if (e == 15) { ret 7; }
+    ret e - 8;
+}
+
+bool is_decode(i64 in 0..NODES n) { ret (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and node_meth[n] == SM_DECODE and sort_of(node_child[n]) == K_NAME; }
+
+// encode(s, e) is a call that gives a fresh list, as args() is.
+bool is_encode(i64 in 0..NODES n) {
+    if (not is_rule(n, R_PRIMARY) or sort_of(node_child[n]) != K_NAME or node_sym[n] != 0 or node_case[n] != 0) { ret false; }
+    ret name_at_node(node_child[n]) == name_of("encode", 0, 6);
+}
+
+// The encoding of call n, decode or encode
+i64 in 0..EN_COUNT encoding_of_call(i64 in 0..NODES n) {
+    i64 in 0..NODES x = first_argument(n);
+    if (x == 0) { ret 0; }
+    ret encoding_of(next_argument(x));
+}
+
+// The encoding word of call n, which takes a value and it: says what is wrong, if anything, as what, and gives the encoding or 0.
+i64 in 0..EN_COUNT codec_word(i64 in 0..NODES n, read u8[] what) {
+    i64 in 0..NODES x = first_argument(n);
+    i64 in 0..NODES w = 0;
+    if (x != 0) { w = next_argument(x); }
+    if (x == 0 or w == 0 or next_argument(w) != 0) {
+        complain(n, what);
+        ret 0;
+    }
+    i64 in 0..EN_COUNT e = encoding_of(w);
+    if (e == 0) {
+        complain(w, "this is not an encoding: utf8, utf16le, utf16be, ascii, latin1, windows1252 and the others of the WHATWG Encoding Standard");
+        ret 0;
+    }
+    if (e >= EN_CJK) {
+        not_yet(w, "gbk, gb18030, big5, eucJp, iso2022Jp, shiftJis and eucKr");
+        ret 0;
+    }
+    node_want[w] = t_skip;
+    ret e;
+}
+
+// decode(raw, encoding){fallback}: a str
+void decode_call(i64 in 0..NODES n) {
+    i64 in 0..EN_COUNT e = codec_word(n, "decode takes bytes and their encoding, and a fallback for bytes that are not in it: decode(raw, utf8){\"?\"}");
+    if (e == 0) { ret; }
+    i64 in 0..NODES x = first_argument(n);
+    i64 in 0..NODES fb = fallback_of(n);
+    if (fb == 0) {
+        complain(n, "decode always has its fallback, for bytes that are not in the encoding: decode(raw, utf8){\"?\"}");
+        ret;
+    }
+    if (err_fallback(fb)) {
+        complain(fb, "the fallback of decode is a str, which takes the place of each sequence of bytes not in the encoding");
+        ret;
+    }
+    i64 in 0..TYPES t = node_type[x];
+    i64 in 0..TYPES octet = int_type(4, M_MODULO);
+    if (ty_form[t] == F_LIST and ty_elem[t] == octet) {
+        not_yet(x, "decode of a list, whose length has no bound here");
+        ret;
+    }
+    if (ty_form[t] != F_ARRAY or ty_elem[t] != octet) {
+        if (wrong(x)) {
+            say("decode takes an array of modulo u8, and this is ");
+            say_type(t);
+            put('\n');
+        }
+        ret;
+    }
+    if (ty_open[t]) {
+        not_yet(x, "decode of an array whose length is not known here");
+        ret;
+    }
+    node_meth[n] = SM_DECODE;
+    node_type[n] = t_str;
+}
+
+// encode(s, encoding): option<list<modulo u8>>
+void encode_call(i64 in 0..NODES n) {
+    i64 in 0..EN_COUNT e = codec_word(n, "encode takes a str and the encoding to put it in: encode(s, utf16le)");
+    if (e == 0) { ret; }
+    i64 in 0..NODES x = first_argument(n);
+    if (fallback_of(n) != 0) {
+        not_yet(fallback_of(n), "a fallback on encode: match its option");
+        ret;
+    }
+    if (not is_text(node_type[x])) {
+        if (wrong(x)) {
+            say("encode takes a str, and this is ");
+            say_type(node_type[x]);
+            put('\n');
+        }
+        ret;
+    }
+    i64 in 0..TYPES bytes = make_type(F_LIST, 0, M_NONE, false, 0, 0, int_type(4, M_MODULO), 0, false, 0);
+    node_type[n] = built_enum(n, 1, bytes, 0);
+}
+
+// How many bytes decode can give: each byte a character of at most 3, or the fallback
+i64 in 0..STR_MOST1 decode_size(i64 in 0..NODES n) {
+    i64 in 0..NODES x = first_argument(n);
+    i64 in 0..TYPES t = node_type[x];
+    i64 in 0..STR_MOST1 count = STR_MOST;
+    i64 array_len = ty_len[t];
+    if (array_len in 0..STR_MOST) { count = array_len; }
+    i64 in 0..STR_MOST1 each = cap_most(3, node_cap[fallback_value(fallback_of(n))]);
+    ret cap_times(count, each);
+}
+
+// ---- The code ----
+
+// Where table k is: after the Unicode tables, each table used, in order
+i64 in 0..MEM codec_table_at(i64 in 0..CODEC_TABLES k) {
+    i64 in 0..MEM at = codec_start;
+    for (i64 i = 0; i < CODEC_TABLES; i++) {
+        if (i >= k) { break; }
+        if (codec_used[i]) { at = plus(at, 256); }
+    }
+    ret at;
+}
+
+// The bytes of the tables used
+i64 in 0..MEM codec_bytes() {
+    i64 in 0..MEM b = 0;
+    for (i64 i = 0; i < CODEC_TABLES; i++) {
+        if (codec_used[i]) { b = plus(b, 256); }
+    }
+    ret b;
+}
+
+void say_codec_tables() {
+    for (i64 i = 0; i < CODEC_TABLES; i++) {
+        if (codec_used[i]) { say_codec_table(i); }
+    }
+}
+
+// The address of encoding e's table, or 0, into r
+void codec_table_to(i64 in 0..16 r, i64 in 0..EN_COUNT e) {
+    if (e < EN_TABLES or e >= EN_CJK) {
+        li(r, 0);
+        ret;
+    }
+    i64 in 0..CODEC_TABLES k = codec_table(e);
+    codec_used[k] = true;
+    li(r, codec_table_at(k));
+}
+
+void codec_call(read u8[] label) {
+    calls_out = true;
+    for (i64 i = 0; i < 6; i++) { touched[i] = true; }
+    touched[SA] = true;
+    touched[SB] = true;
+    say("    jal r15, ");
+    say(label);
+    put('\n');
+}
+
+// decode(raw, e){fallback} at n: raw's address in temp, and the fallback above it
+void do_decode(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..EN_COUNT e) {
+    i64 in 0..DEEP fb = above(temp);
+    i64 in 0..NODES x = first_argument(n);
+    i64 in 0..MEM state = round_up(room_for(136), 8);
+    i64 in 0..MEM area = str_area(node_cap[n]);
+    i64 in 0..MEM count = 0;
+    i64 raw_len = ty_len[node_type[x]];
+    if (raw_len in 0..MEM) { count = raw_len; }
+    bring_home(temp);
+    bring_home(fb);
+    move(2, taken(temp, SA));
+    move(3, taken(fb, SA));
+    frame_address(1, state);
+    mem("store64", 2, 1, 0);
+    li(2, count);
+    mem("store64", 2, 1, 8);
+    frame_address(2, plus(area, 8));
+    mem("store64", 2, 1, 16);
+    frame_address(2, area);
+    mem("store64", 2, 1, 24);
+    mem("store64", 3, 1, 32);
+    codec_table_to(2, e);
+    mem("store64", 2, 1, 40);
+    li(2, e);
+    mem("store64", 2, 1, 48);
+    decode_used = true;
+    codec_call("NCD");
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// encode(s, e) at n, with s in temp: its bytes in a place of their own, and then each in a node of the list, or none
+void do_encode(i64 in 0..NODES n, i64 in 0..DEEP temp, i64 in 0..EN_COUNT e) {
+    i64 in 0..NODES x = first_argument(n);
+    i64 in 0..TYPES t = node_type[n];
+    i64 in 0..SYMS en = ty_struct[t];
+    i64 in 0..SYMS some = en;
+    i64 in 0..SYMS none = en;
+    if (en < SYMS - 2) {
+        some = en + 1;
+        none = en + 2;
+    }
+    i64 in 0..TYPES list = part_type[sym_first[some]];
+    i64 in 0..MEM head = plus(sym_payload[en], part_at[sym_first[some]]);
+    // A character of 1 to 4 bytes takes 2 or 4 in UTF-16, and at most 1 in the others
+    i64 in 0..STR_MOST1 most = node_cap[x];
+    if (e == EN_UTF16LE or e == EN_UTF16BE) { most = cap_times(most, 2); }
+    i64 in 0..MEM buf = round_up(room_for(plus(most, 8)), 8);
+    i64 in 0..MEM state = round_up(room_for(72), 8);
+    i64 in 0..MEM area = round_up(room_for(plus(bytes_of(t), 8)), 8);
+    i64 in 0..MEM got = room_for(8);
+    i64 in 0..MEM at = room_for(8);
+    i64 in 0..MEM nd = room_for(8);
+    bring_home(temp);
+    move(2, taken(temp, SA));
+    frame_address(1, state);
+    mem("load64", 3, 2, 0);
+    mem("store64", 3, 1, 8);
+    li(3, 8);
+    op3("add", 2, 2, 3);
+    mem("store64", 2, 1, 0);
+    frame_address(2, buf);
+    mem("store64", 2, 1, 16);
+    mem("store64", 2, 1, 24);
+    codec_table_to(2, e);
+    mem("store64", 2, 1, 40);
+    li(2, e);
+    mem("store64", 2, 1, 48);
+    encode_used = true;
+    codec_call("NCE");
+    mem("store64", 0, SP, got);
+    // The option, cleared, with an empty list
+    for (i64 i = 0; i < 64; i++) {
+        if (i * 8 >= bytes_of(t)) { break; }
+        mem("store64", ZR, SP, plus(area, i * 8));
+    }
+    i64 in 0..MEM none_is = new_label();
+    i64 in 0..MEM loop = new_label();
+    i64 in 0..MEM done = new_label();
+    op3("slt", 1, 0, ZR);
+    jump_if(1, none_is);
+    li(SA, sym_tag[some]);
+    store(sym_tag_type[en], SA, SP, area, true);
+    mem("store64", ZR, SP, at);
+    put_label(loop);
+    mem("load64", 1, SP, at);
+    mem("load64", 2, SP, got);
+    op3("slt", 1, 1, 2);
+    jump_if_not(1, done);
+    li(2, node_bytes(list, n));
+    call_routine(N_ALLOC);
+    mem("store64", 0, SP, nd);
+    mem("load64", 1, SP, at);
+    frame_address(2, buf);
+    op3("add", 2, 2, 1);
+    mem("load8", 1, 2, 0);
+    mem("store8", 1, 0, 16);
+    frame_address(1, plus(area, head));
+    move(3, ZR);
+    call_routine(N_LINK);
+    mem("load64", 1, SP, at);
+    li(2, 1);
+    op3("add", 1, 1, 2);
+    mem("store64", 1, SP, at);
+    jump(loop);
+    put_label(none_is);
+    li(SA, sym_tag[none]);
+    store(sym_tag_type[en], SA, SP, area, true);
+    put_label(done);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// ---- The routines ----
+
+// Routine NCD: the state at r1 holds where the bytes are and how many are left, where the str's next byte goes and the str, the fallback, the table and the
+// encoding. Then what the UTF-8 and UTF-16 decoders keep. It writes the str's length at the end.
+void decode_routines() {
+    say("NCD:\n    store64 r15, r1, 56\n    load64 r0, r1, 48\n    li r12, 1\n    eq r13, r0, r12\n    bnz r13, NCD8\n");
+    say("    li r12, 2\n    eq r13, r0, r12\n    bnz r13, NCDu\n    li r12, 3\n    eq r13, r0, r12\n    bnz r13, NCDu\n    jmp NCDs\n");
+    say("NCDend:\n    load64 r0, r1, 16\n    load64 r2, r1, 24\n    sub r0, r0, r2\n    li r12, 8\n    sub r0, r0, r12\n    store64 r0, r2, 0\n");
+    say("    load64 r15, r1, 56\n    jr r15\n");
+    // NCDpt: code point r0 on the end of the str, as UTF-8
+    say("NCDpt:\n    load64 r2, r1, 16\n    li r12, 128\n    ltu r13, r0, r12\n    bnz r13, NCDp1\n    li r12, 2048\n    ltu r13, r0, r12\n    bnz r13, NCDp2\n");
+    say("    li r12, 65536\n    ltu r13, r0, r12\n    bnz r13, NCDp3\n");
+    codec_lead(18, 240, 0);
+    codec_more(12, 1);
+    codec_more(6, 2);
+    codec_more(0, 3);
+    say("    li r12, 4\n    jmp NCDp9\nNCDp3:\n");
+    codec_lead(12, 224, 0);
+    codec_more(6, 1);
+    codec_more(0, 2);
+    say("    li r12, 3\n    jmp NCDp9\nNCDp2:\n");
+    codec_lead(6, 192, 0);
+    codec_more(0, 1);
+    say("    li r12, 2\n    jmp NCDp9\nNCDp1:\n    store8 r0, r2, 0\n    li r12, 1\nNCDp9:\n    add r2, r2, r12\n    store64 r2, r1, 16\n    jr r15\n");
+    // NCDfb: the fallback on the end of the str
+    say("NCDfb:\n    load64 r2, r1, 32\n    load64 r3, r2, 0\n    li r12, 8\n    add r2, r2, r12\n    load64 r4, r1, 16\n");
+    say("NCDf1:\n    bnz r3, NCDf2\n    store64 r4, r1, 16\n    jr r15\n");
+    say("NCDf2:\n    load8 r0, r2, 0\n    store8 r0, r4, 0\n    li r12, 1\n    add r2, r2, r12\n    add r4, r4, r12\n    sub r3, r3, r12\n    jmp NCDf1\n");
+    // A single-byte encoding: a byte below 128 is itself, and the rest are looked up
+    say("NCDs:\n    load64 r3, r1, 8\n    bnz r3, NCDs1\n    jmp NCDend\n");
+    say("NCDs1:\n    load64 r2, r1, 0\n    load8 r0, r2, 0\n    li r12, 1\n    add r2, r2, r12\n    store64 r2, r1, 0\n    sub r3, r3, r12\n    store64 r3, r1, 8\n");
+    say("    li r12, 128\n    ltu r13, r0, r12\n    bnz r13, NCDs9\n    load64 r4, r1, 48\n");
+    say("    li r12, 4\n    eq r13, r4, r12\n    bnz r13, NCDs8\n    li r12, 5\n    eq r13, r4, r12\n    bnz r13, NCDs9\n    li r12, 6\n    eq r13, r4, r12\n    bnz r13, NCDs7\n");
+    say("    li r12, 128\n    sub r0, r0, r12\n    add r0, r0, r0\n    load64 r4, r1, 40\n    add r4, r4, r0\n    load16 r0, r4, 0\n    bnz r0, NCDs9\n");
+    say("NCDs8:\n    jal r15, NCDfb\n    jmp NCDs\nNCDs7:\n    li r12, 63232\n    add r0, r0, r12\nNCDs9:\n    jal r15, NCDpt\n    jmp NCDs\n");
+    // UTF-16, a code unit of two bytes at a time, and a lead surrogate kept at 104 until its trail
+    say("NCDu:\n    store64 r11, r1, 104\n");
+    say("NCDu1:\n    load64 r3, r1, 8\n    li r12, 2\n    ltu r13, r3, r12\n    bnz r13, NCDu8\n");
+    say("    load64 r2, r1, 0\n    load8 r4, r2, 0\n    load8 r5, r2, 1\n    add r2, r2, r12\n    store64 r2, r1, 0\n    sub r3, r3, r12\n    store64 r3, r1, 8\n");
+    say("    load64 r0, r1, 48\n    eq r13, r0, r12\n    bnz r13, NCDu2\n    li r12, 8\n    shl r0, r4, r12\n    or r0, r0, r5\n    jmp NCDu3\n");
+    say("NCDu2:\n    li r12, 8\n    shl r0, r5, r12\n    or r0, r0, r4\n");
+    say("NCDu3:\n    store64 r0, r1, 96\n    load64 r4, r1, 104\n    bnz r4, NCDu4\n");
+    say("NCDu5:\n    li r12, 55296\n    ltu r13, r0, r12\n    bnz r13, NCDu9\n    li r12, 57344\n    ltu r13, r0, r12\n    bnz r13, NCDu6\n    jmp NCDu9\n");
+    say("NCDu6:\n    li r12, 56320\n    ltu r13, r0, r12\n    bnz r13, NCDu7\n    jal r15, NCDfb\n    jmp NCDu1\n");
+    say("NCDu7:\n    store64 r0, r1, 104\n    jmp NCDu1\nNCDu9:\n    jal r15, NCDpt\n    jmp NCDu1\n");
+    say("NCDu4:\n    store64 r11, r1, 104\n    li r12, 56320\n    ltu r13, r0, r12\n    bnz r13, NCDua\n    li r12, 57344\n    ltu r13, r0, r12\n    bnz r13, NCDub\n");
+    say("NCDua:\n    jal r15, NCDfb\n    load64 r0, r1, 96\n    jmp NCDu5\n");
+    say("NCDub:\n    li r12, 55296\n    sub r4, r4, r12\n    li r12, 10\n    shl r4, r4, r12\n    li r12, 56320\n    sub r0, r0, r12\n    add r0, r0, r4\n");
+    say("    li r12, 65536\n    add r0, r0, r12\n    jmp NCDu9\n");
+    say("NCDu8:\n    load64 r4, r1, 104\n    or r4, r4, r3\n    bnz r4, NCDuc\n    jmp NCDend\nNCDuc:\n    jal r15, NCDfb\n    jmp NCDend\n");
+    // UTF-8: how many bytes are still needed at 64, how many were seen at 72, the least and most the next can be at 80 and 88, and the code point so far at
+    // 96. A byte that cannot come next is not taken, and is looked at again after the fallback.
+    say("NCD8:\n    store64 r11, r1, 64\n    store64 r11, r1, 72\n    store64 r11, r1, 96\n    li r0, 128\n    store64 r0, r1, 80\n    li r0, 191\n    store64 r0, r1, 88\n");
+    say("NCD81:\n    load64 r3, r1, 8\n    bnz r3, NCD82\n    load64 r0, r1, 64\n    bnz r0, NCD8e\n    jmp NCDend\nNCD8e:\n    jal r15, NCDfb\n    jmp NCDend\n");
+    say("NCD82:\n    load64 r2, r1, 0\n    load8 r0, r2, 0\n    load64 r4, r1, 64\n    bnz r4, NCD8c\n");
+    say("    li r12, 1\n    add r2, r2, r12\n    store64 r2, r1, 0\n    sub r3, r3, r12\n    store64 r3, r1, 8\n");
+    say("    li r12, 128\n    ltu r13, r0, r12\n    bnz r13, NCD8p\n    li r12, 194\n    ltu r13, r0, r12\n    bnz r13, NCD8x\n");
+    say("    li r12, 224\n    ltu r13, r0, r12\n    bnz r13, NCD8b\n    li r12, 240\n    ltu r13, r0, r12\n    bnz r13, NCD83\n    li r12, 245\n    ltu r13, r0, r12\n    bnz r13, NCD84\n");
+    say("NCD8x:\n    jal r15, NCDfb\n    jmp NCD81\nNCD8p:\n    jal r15, NCDpt\n    jmp NCD81\n");
+    say("NCD8b:\n    li r12, 31\n    and r0, r0, r12\n    store64 r0, r1, 96\n    li r4, 1\n    store64 r4, r1, 64\n    jmp NCD81\n");
+    say("NCD83:\n    li r12, 224\n    eq r13, r0, r12\n    bnz r13, NCD83a\n    li r12, 237\n    eq r13, r0, r12\n    bnz r13, NCD83b\n    jmp NCD83c\n");
+    say("NCD83a:\n    li r4, 160\n    store64 r4, r1, 80\n    jmp NCD83c\nNCD83b:\n    li r4, 159\n    store64 r4, r1, 88\n");
+    say("NCD83c:\n    li r12, 15\n    and r0, r0, r12\n    store64 r0, r1, 96\n    li r4, 2\n    store64 r4, r1, 64\n    jmp NCD81\n");
+    say("NCD84:\n    li r12, 240\n    eq r13, r0, r12\n    bnz r13, NCD84a\n    li r12, 244\n    eq r13, r0, r12\n    bnz r13, NCD84b\n    jmp NCD84c\n");
+    say("NCD84a:\n    li r4, 144\n    store64 r4, r1, 80\n    jmp NCD84c\nNCD84b:\n    li r4, 143\n    store64 r4, r1, 88\n");
+    say("NCD84c:\n    li r12, 7\n    and r0, r0, r12\n    store64 r0, r1, 96\n    li r4, 3\n    store64 r4, r1, 64\n    jmp NCD81\n");
+    say("NCD8c:\n    load64 r5, r1, 80\n    ltu r13, r0, r5\n    bnz r13, NCD8r\n    load64 r5, r1, 88\n    ltu r13, r5, r0\n    bnz r13, NCD8r\n");
+    say("    li r12, 1\n    add r2, r2, r12\n    store64 r2, r1, 0\n    sub r3, r3, r12\n    store64 r3, r1, 8\n");
+    say("    li r5, 128\n    store64 r5, r1, 80\n    li r5, 191\n    store64 r5, r1, 88\n");
+    say("    load64 r5, r1, 96\n    li r12, 6\n    shl r5, r5, r12\n    li r12, 63\n    and r0, r0, r12\n    or r5, r5, r0\n    store64 r5, r1, 96\n");
+    say("    load64 r0, r1, 72\n    li r12, 1\n    add r0, r0, r12\n    store64 r0, r1, 72\n    eq r13, r0, r4\n    bnz r13, NCD8d\n    jmp NCD81\n");
+    say("NCD8d:\n    store64 r11, r1, 64\n    store64 r11, r1, 72\n    store64 r11, r1, 96\n    mov r0, r5\n    jal r15, NCDpt\n    jmp NCD81\n");
+    say("NCD8r:\n    store64 r11, r1, 64\n    store64 r11, r1, 72\n    store64 r11, r1, 96\n    li r5, 128\n    store64 r5, r1, 80\n    li r5, 191\n    store64 r5, r1, 88\n");
+    say("    jal r15, NCDfb\n    jmp NCD81\n");
+}
+
+// The first byte of a code point in UTF-8, at r2 + at: r0 moved down by shift, with mark
+void codec_lead(i64 in 0..64 shift, i64 in 0..256 mark, i64 in 0..4 at) {
+    say_at("    li r12, ", shift);
+    say("    shr r3, r0, r12\n");
+    say_at("    li r12, ", mark);
+    say("    or r3, r3, r12\n");
+    say_at("    store8 r3, r2, ", at);
+}
+
+// A byte after it: six bits of r0, moved down by shift
+void codec_more(i64 in 0..64 shift, i64 in 0..4 at) {
+    say_at("    li r12, ", shift);
+    say("    shr r3, r0, r12\n    li r12, 63\n    and r3, r3, r12\n    li r12, 128\n    or r3, r3, r12\n");
+    say_at("    store8 r3, r2, ", at);
+}
+
+// A UTF-16 code unit in r4 at r2, the low byte first or the high
+void codec_unit(bool low_first) {
+    say("    li r12, 8\n    shr r5, r4, r12\n    li r12, 255\n    and r4, r4, r12\n");
+    if (low_first) { say("    store8 r4, r2, 0\n    store8 r5, r2, 1\n"); } else { say("    store8 r5, r2, 0\n    store8 r4, r2, 1\n"); }
+    say("    li r12, 2\n    add r2, r2, r12\n");
+}
+
+// Routine NCE: the state at r1 holds where the str's bytes are and how many are left, where the next byte goes and where the first went, the table and the
+// encoding. It gives how many bytes it wrote, or -1 for a character the encoding has not.
+void encode_routines() {
+    say("NCE:\n    store64 r15, r1, 56\nNCE1:\n    load64 r3, r1, 8\n    bnz r3, NCE2\n");
+    say("    load64 r0, r1, 16\n    load64 r2, r1, 24\n    sub r0, r0, r2\n    load64 r15, r1, 56\n    jr r15\n");
+    // The next code point, from the str's UTF-8
+    say("NCE2:\n    load64 r2, r1, 0\n    load8 r0, r2, 0\n    li r12, 128\n    ltu r13, r0, r12\n    bnz r13, NCE3\n");
+    say("    li r12, 224\n    ltu r13, r0, r12\n    bnz r13, NCE4\n    li r12, 240\n    ltu r13, r0, r12\n    bnz r13, NCE5\n");
+    say("    li r12, 7\n    and r0, r0, r12\n    li r4, 4\n    jmp NCE6\n");
+    say("NCE5:\n    li r12, 15\n    and r0, r0, r12\n    li r4, 3\n    jmp NCE6\nNCE4:\n    li r12, 31\n    and r0, r0, r12\n    li r4, 2\n    jmp NCE6\n");
+    say("NCE3:\n    li r4, 1\n    jmp NCE7\nNCE6:\n    li r5, 1\n");
+    say("NCE6a:\n    eq r13, r5, r4\n    bnz r13, NCE7\n    add r13, r2, r5\n    load8 r13, r13, 0\n    li r12, 63\n    and r13, r13, r12\n");
+    say("    li r12, 6\n    shl r0, r0, r12\n    or r0, r0, r13\n    li r12, 1\n    add r5, r5, r12\n    jmp NCE6a\n");
+    say("NCE7:\n    add r2, r2, r4\n    store64 r2, r1, 0\n    sub r3, r3, r4\n    store64 r3, r1, 8\n    load64 r4, r1, 48\n    load64 r2, r1, 16\n");
+    say("    li r12, 1\n    eq r13, r4, r12\n    bnz r13, NCEu8\n    li r12, 2\n    eq r13, r4, r12\n    bnz r13, NCEle\n    li r12, 3\n    eq r13, r4, r12\n    bnz r13, NCEbe\n");
+    // A single-byte encoding: below 128 itself, and the rest looked for in the table
+    say("    li r12, 128\n    ltu r13, r0, r12\n    bnz r13, NCEb\n");
+    say("    li r12, 4\n    eq r13, r4, r12\n    bnz r13, NCEno\n    li r12, 5\n    eq r13, r4, r12\n    bnz r13, NCElat\n    li r12, 6\n    eq r13, r4, r12\n    bnz r13, NCExud\n");
+    say("    load64 r3, r1, 40\n    li r5, 0\nNCEt:\n    li r12, 128\n    eq r13, r5, r12\n    bnz r13, NCEno\n");
+    say("    add r13, r5, r5\n    add r13, r13, r3\n    load16 r13, r13, 0\n    eq r13, r13, r0\n    bnz r13, NCEtf\n    li r12, 1\n    add r5, r5, r12\n    jmp NCEt\n");
+    say("NCEtf:\n    li r12, 128\n    add r0, r5, r12\n    jmp NCEb\n");
+    say("NCElat:\n    li r12, 256\n    ltu r13, r0, r12\n    bnz r13, NCEb\n    jmp NCEno\n");
+    say("NCExud:\n    li r12, 63360\n    ltu r13, r0, r12\n    bnz r13, NCEno\n    li r12, 63488\n    ltu r13, r0, r12\n    bnz r13, NCExu2\n    jmp NCEno\n");
+    say("NCExu2:\n    li r12, 63232\n    sub r0, r0, r12\n");
+    say("NCEb:\n    store8 r0, r2, 0\n    li r12, 1\n    add r2, r2, r12\n    store64 r2, r1, 16\n    jmp NCE1\n");
+    say("NCEno:\n    li r0, -1\n    load64 r15, r1, 56\n    jr r15\n");
+    // UTF-8: the same bytes, from the code point
+    say("NCEu8:\n    mov r4, r0\n    li r12, 128\n    ltu r13, r4, r12\n    bnz r13, NCEu1\n    li r12, 2048\n    ltu r13, r4, r12\n    bnz r13, NCEu2\n");
+    say("    li r12, 65536\n    ltu r13, r4, r12\n    bnz r13, NCEu3\n");
+    codec_lead(18, 240, 0);
+    codec_more(12, 1);
+    codec_more(6, 2);
+    codec_more(0, 3);
+    say("    li r12, 4\n    jmp NCEu9\nNCEu3:\n");
+    codec_lead(12, 224, 0);
+    codec_more(6, 1);
+    codec_more(0, 2);
+    say("    li r12, 3\n    jmp NCEu9\nNCEu2:\n");
+    codec_lead(6, 192, 0);
+    codec_more(0, 1);
+    say("    li r12, 2\n    jmp NCEu9\nNCEu1:\n    store8 r0, r2, 0\n    li r12, 1\nNCEu9:\n    add r2, r2, r12\n    store64 r2, r1, 16\n    jmp NCE1\n");
+    // UTF-16: one unit, or a lead and a trail surrogate past U+FFFF
+    for (i64 i = 0; i < 2; i++) {
+        if (i == 0) { say("NCEle:\n"); } else { say("NCEbe:\n"); }
+        say("    li r12, 65536\n    ltu r13, r0, r12\n    bnz r13, ");
+        if (i == 0) { say("NCEle1\n"); } else { say("NCEbe1\n"); }
+        say("    li r12, 65536\n    sub r0, r0, r12\n    li r12, 10\n    shr r4, r0, r12\n    li r12, 55296\n    add r4, r4, r12\n");
+        codec_unit(i == 0);
+        say("    li r12, 1023\n    and r0, r0, r12\n    li r12, 56320\n    add r0, r0, r12\n");
+        if (i == 0) { say("NCEle1:\n"); } else { say("NCEbe1:\n"); }
+        say("    mov r4, r0\n");
+        codec_unit(i == 0);
+        say("    store64 r2, r1, 16\n    jmp NCE1\n");
+    }
+}
+
+void codec_routines() {
+    if (decode_used) { decode_routines(); }
+    if (encode_used) { encode_routines(); }
+}

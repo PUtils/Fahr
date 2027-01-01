@@ -24,6 +24,8 @@ hostgen.mfahr
 lists.mfahr
 maps.mfahr
 hash.mfahr
+codectab.mfahr
+codec.mfahr
 threads.mfahr
 futures.mfahr
 pointers.mfahr
