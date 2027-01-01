@@ -70,6 +70,11 @@
 .Op Fl \-only Ar repo
 .Nm
 .Cm repl
+.Nm
+.Cm keygen
+.Ar n
+.Op Fl o Ar file
+.Op Fl \-hex
 .Sh DESCRIPTION
 .Nm
 compiles the core of the Fahr language and says where each of a program's
@@ -357,6 +362,15 @@ is not formatted and 0 when it is, so
 is a check for a script or CI.
 See
 .Sx OPTIONS .
+.It Cm keygen Ar n
+Write
+.Ar n
+bytes of key for
+.Ic reverse ,
+32 or more, from the system's random source: as they are, to
+.Fl o Ar file
+or standard output but never a terminal, or as hex digits with
+.Fl \-hex .
 .It Cm repl
 Start an interactive session.
 A top-level item (a struct, enum, global, host or function, or an import) is
