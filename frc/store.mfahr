@@ -86,6 +86,18 @@
 @SM_SPLIT (27)
 @SM_JOIN (28)             // on an array of str
 @SM_HASH (29)             // hash(x, method), on the call
+@SM_DECODE (30)           // decode(raw, encoding){fallback}, on the call
+
+// The encodings of decode and encode, as codec.mfahr numbers them
+@EN_UTF8 (1)
+@EN_UTF16LE (2)
+@EN_UTF16BE (3)
+@EN_ASCII (4)
+@EN_LATIN1 (5)
+@EN_USER (6)
+@EN_TABLES (7)      // from here up to EN_CJK, an encoding with a table
+@EN_CJK (35)        // gbk, gb18030, big5, eucJp, iso2022Jp, shiftJis and eucKr
+@EN_COUNT (42)
 
 // The most bytes fahr_bind_text makes: a call's input, less its first word
 @BIND_TEXT_ROOM (4088)
@@ -556,6 +568,10 @@ global {
     i64 in 0..TYPES[64] hglue_type;         // the types whose values hash by a routine of their own
     i64 in 0..64 hglue_types;
     bool[8] hash_uses;                      // the methods hash is called with
+    bool decode_used;
+    bool encode_used;
+    bool[27] codec_used;                    // the encodings' tables a program has
+    i64 in 0..MEM codec_start;
     i64 in 0..TYPES[64] node_walk;           // the types holds_nodes has still to look at                       // the list or map being stored is a call's, so it moves instead of being copied
     i64 in 0..NODES[SYMS] sym_scope_end;    // an arena of a block: the node after its block, or the end of its function
     bool[SYMS] sym_defrags;                 // a function calls defrag, or calls one that could                   // a struct has a pointer in it, or an enum in one of its cases

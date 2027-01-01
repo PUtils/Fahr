@@ -819,13 +819,14 @@ underentry print 70;        // prints that the result is Undefined, and exits wi
 
 - **`str`** is a built-in string type, always UTF-8 inside.
 - **Other encodings convert at the edges.** Every encoding in the WHATWG Encoding Standard is offered, named as identifiers: `utf8`,
-  `utf16le`, `utf16be`, `ascii`, `latin1`, `windows1252`, `shiftJis`, `eucKr`, `gb18030`, `big5`, and the rest.
+  `utf16le`, `utf16be`, `windows1252`, `shiftJis`, `eucKr`, `gb18030`, `big5`, and the rest, with no byte-order mark looked for. `ascii`
+  (7 bits) and `latin1` (ISO-8859-1) are added beside them, with their own meanings; the standard's `replacement` is left out.
 - **`s.len`** is the length in bytes, and **`for (u32 c in s)`** walks the code points.
 - **A C string** is an array of `i8` ending in 0.
 
 ```
-str s = decode(raw, windows1252){str "?"};   // bytes to str; invalid bytes give the call-site fallback
-u8[] out = encode(s, utf16le);                // str to bytes
+str s = decode(raw, windows1252){str "?"};                // bytes to str; each invalid sequence gives the fallback
+option<list<modulo u8>> out = encode(s, utf16le);          // str to bytes, or none
 ```
 
 **Literals:**
@@ -908,7 +909,7 @@ out = keep(out + piece) else { ret err(TooLong); };
 **What was left** (decided 2026-12-02):
 
 - **`decode` always has its fallback:** `decode(raw, utf8){"?"}`.
-- **`encode` gives `Undefined`** when the encoding cannot hold a character, since any replacement, such as `?`, could be in the text itself.
+- **`encode` gives `none`** when the encoding cannot hold a character, since any replacement, such as `?`, could be in the text itself.
 - **`return` keeps a string by itself,** in the caller's arena. `keep` is for storing one elsewhere.
 - **Each turn of a loop has its own arena,** freed when the turn ends, so a long loop does not grow.
 - **`replaceIndex[n]` counts from 0,** as arrays do. An `n` past the last match changes nothing.

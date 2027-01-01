@@ -1,0 +1,175 @@
+// decode and encode in each encoding of the WHATWG Encoding Standard frc has, and ascii and latin1: what they give is checked against tests/whatwg.py,
+// in tests/check_code.py.
+host void print(read str text) = 1;
+
+ngc void show(read str s) {
+    print(s);
+    print("|\n");
+}
+
+// Each byte of a list, or none
+ngc void shown(read option<list<modulo u8>> o) {
+    match (o) {
+        some b => {
+            for (modulo u8 x in b.value) { print(`${x} `); }
+            print("\n");
+        }
+        none => { print("none\n"); }
+    }
+}
+
+ngc panic i64 main() {
+    // Every byte from 128, in each encoding, and back
+    modulo u8[128] high = 0;
+    for (panic i64 i = 0; i < 128; i++) { high[i] = (i + 128) as modulo u8; }
+    str utf8_text = decode(high, utf8){"?"};
+    show(utf8_text);
+    option<list<modulo u8>> utf8_bytes = encode(utf8_text, utf8);
+    shown(utf8_bytes);
+    str utf16le_text = decode(high, utf16le){"?"};
+    show(utf16le_text);
+    option<list<modulo u8>> utf16le_bytes = encode(utf16le_text, utf16le);
+    shown(utf16le_bytes);
+    str utf16be_text = decode(high, utf16be){"?"};
+    show(utf16be_text);
+    option<list<modulo u8>> utf16be_bytes = encode(utf16be_text, utf16be);
+    shown(utf16be_bytes);
+    str ascii_text = decode(high, ascii){"?"};
+    show(ascii_text);
+    option<list<modulo u8>> ascii_bytes = encode(ascii_text, ascii);
+    shown(ascii_bytes);
+    str latin1_text = decode(high, latin1){"?"};
+    show(latin1_text);
+    option<list<modulo u8>> latin1_bytes = encode(latin1_text, latin1);
+    shown(latin1_bytes);
+    str xUserDefined_text = decode(high, xUserDefined){"?"};
+    show(xUserDefined_text);
+    option<list<modulo u8>> xUserDefined_bytes = encode(xUserDefined_text, xUserDefined);
+    shown(xUserDefined_bytes);
+    str ibm866_text = decode(high, ibm866){"?"};
+    show(ibm866_text);
+    option<list<modulo u8>> ibm866_bytes = encode(ibm866_text, ibm866);
+    shown(ibm866_bytes);
+    str iso88592_text = decode(high, iso88592){"?"};
+    show(iso88592_text);
+    option<list<modulo u8>> iso88592_bytes = encode(iso88592_text, iso88592);
+    shown(iso88592_bytes);
+    str iso88593_text = decode(high, iso88593){"?"};
+    show(iso88593_text);
+    option<list<modulo u8>> iso88593_bytes = encode(iso88593_text, iso88593);
+    shown(iso88593_bytes);
+    str iso88594_text = decode(high, iso88594){"?"};
+    show(iso88594_text);
+    option<list<modulo u8>> iso88594_bytes = encode(iso88594_text, iso88594);
+    shown(iso88594_bytes);
+    str iso88595_text = decode(high, iso88595){"?"};
+    show(iso88595_text);
+    option<list<modulo u8>> iso88595_bytes = encode(iso88595_text, iso88595);
+    shown(iso88595_bytes);
+    str iso88596_text = decode(high, iso88596){"?"};
+    show(iso88596_text);
+    option<list<modulo u8>> iso88596_bytes = encode(iso88596_text, iso88596);
+    shown(iso88596_bytes);
+    str iso88597_text = decode(high, iso88597){"?"};
+    show(iso88597_text);
+    option<list<modulo u8>> iso88597_bytes = encode(iso88597_text, iso88597);
+    shown(iso88597_bytes);
+    str iso88598_text = decode(high, iso88598){"?"};
+    show(iso88598_text);
+    option<list<modulo u8>> iso88598_bytes = encode(iso88598_text, iso88598);
+    shown(iso88598_bytes);
+    str iso88598I_text = decode(high, iso88598I){"?"};
+    show(iso88598I_text);
+    option<list<modulo u8>> iso88598I_bytes = encode(iso88598I_text, iso88598I);
+    shown(iso88598I_bytes);
+    str iso885910_text = decode(high, iso885910){"?"};
+    show(iso885910_text);
+    option<list<modulo u8>> iso885910_bytes = encode(iso885910_text, iso885910);
+    shown(iso885910_bytes);
+    str iso885913_text = decode(high, iso885913){"?"};
+    show(iso885913_text);
+    option<list<modulo u8>> iso885913_bytes = encode(iso885913_text, iso885913);
+    shown(iso885913_bytes);
+    str iso885914_text = decode(high, iso885914){"?"};
+    show(iso885914_text);
+    option<list<modulo u8>> iso885914_bytes = encode(iso885914_text, iso885914);
+    shown(iso885914_bytes);
+    str iso885915_text = decode(high, iso885915){"?"};
+    show(iso885915_text);
+    option<list<modulo u8>> iso885915_bytes = encode(iso885915_text, iso885915);
+    shown(iso885915_bytes);
+    str iso885916_text = decode(high, iso885916){"?"};
+    show(iso885916_text);
+    option<list<modulo u8>> iso885916_bytes = encode(iso885916_text, iso885916);
+    shown(iso885916_bytes);
+    str koi8R_text = decode(high, koi8R){"?"};
+    show(koi8R_text);
+    option<list<modulo u8>> koi8R_bytes = encode(koi8R_text, koi8R);
+    shown(koi8R_bytes);
+    str koi8U_text = decode(high, koi8U){"?"};
+    show(koi8U_text);
+    option<list<modulo u8>> koi8U_bytes = encode(koi8U_text, koi8U);
+    shown(koi8U_bytes);
+    str macintosh_text = decode(high, macintosh){"?"};
+    show(macintosh_text);
+    option<list<modulo u8>> macintosh_bytes = encode(macintosh_text, macintosh);
+    shown(macintosh_bytes);
+    str windows874_text = decode(high, windows874){"?"};
+    show(windows874_text);
+    option<list<modulo u8>> windows874_bytes = encode(windows874_text, windows874);
+    shown(windows874_bytes);
+    str windows1250_text = decode(high, windows1250){"?"};
+    show(windows1250_text);
+    option<list<modulo u8>> windows1250_bytes = encode(windows1250_text, windows1250);
+    shown(windows1250_bytes);
+    str windows1251_text = decode(high, windows1251){"?"};
+    show(windows1251_text);
+    option<list<modulo u8>> windows1251_bytes = encode(windows1251_text, windows1251);
+    shown(windows1251_bytes);
+    str windows1252_text = decode(high, windows1252){"?"};
+    show(windows1252_text);
+    option<list<modulo u8>> windows1252_bytes = encode(windows1252_text, windows1252);
+    shown(windows1252_bytes);
+    str windows1253_text = decode(high, windows1253){"?"};
+    show(windows1253_text);
+    option<list<modulo u8>> windows1253_bytes = encode(windows1253_text, windows1253);
+    shown(windows1253_bytes);
+    str windows1254_text = decode(high, windows1254){"?"};
+    show(windows1254_text);
+    option<list<modulo u8>> windows1254_bytes = encode(windows1254_text, windows1254);
+    shown(windows1254_bytes);
+    str windows1255_text = decode(high, windows1255){"?"};
+    show(windows1255_text);
+    option<list<modulo u8>> windows1255_bytes = encode(windows1255_text, windows1255);
+    shown(windows1255_bytes);
+    str windows1256_text = decode(high, windows1256){"?"};
+    show(windows1256_text);
+    option<list<modulo u8>> windows1256_bytes = encode(windows1256_text, windows1256);
+    shown(windows1256_bytes);
+    str windows1257_text = decode(high, windows1257){"?"};
+    show(windows1257_text);
+    option<list<modulo u8>> windows1257_bytes = encode(windows1257_text, windows1257);
+    shown(windows1257_bytes);
+    str windows1258_text = decode(high, windows1258){"?"};
+    show(windows1258_text);
+    option<list<modulo u8>> windows1258_bytes = encode(windows1258_text, windows1258);
+    shown(windows1258_bytes);
+    str xMacCyrillic_text = decode(high, xMacCyrillic){"?"};
+    show(xMacCyrillic_text);
+    option<list<modulo u8>> xMacCyrillic_bytes = encode(xMacCyrillic_text, xMacCyrillic);
+    shown(xMacCyrillic_bytes);
+    // UTF-8 that is cut short, too long, a surrogate, or past U+10FFFF, and UTF-16 with surrogates alone
+    modulo u8[16] bad = [97, 226, 130, 98, 192, 175, 237, 160, 128, 244, 144, 128, 128, 240, 159, 152];
+    show(decode(bad, utf8){"<?>"});
+    show(decode(bad, utf16le){"?"});
+    show(decode(bad, utf16be){""});
+    modulo u8[7] odd = [0, 216, 0, 216, 0, 220, 65];
+    show(decode(odd, utf16le){"!"});
+    option<list<modulo u8>> more0 = encode("😀 é €", utf16be);
+    shown(more0);
+    option<list<modulo u8>> more1 = encode("", windows1252);
+    shown(more1);
+    option<list<modulo u8>> more2 = encode("Ж", windows1252);
+    shown(more2);
+    ret 0;
+}

@@ -488,6 +488,8 @@ void hol_part(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
         say("(BoolConst F)");
     } else if (is_hash(n)) {
         not_yet(n, "hash, in HOL4's form");
+    } else if (is_decode(n) or is_encode(n)) {
+        not_yet(n, "decode and encode, in HOL4's form");
     } else if ((k == K_STRING or k == K_CSTRING) and ty_form[node_want[n]] == F_ARRAY) {
         hol_text(n);
     } else if (k == K_STRING) {

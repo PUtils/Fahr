@@ -6,6 +6,7 @@
 - tests/structs.fahr, with structs, arrays and texts going everywhere they can, and tests/kept.fahr, about what is kept in registers.
 - Made-up programs of str methods on hard characters, and tests/strs.fahr, against the definition.
 - Made-up values hashed by each method, against tests/hashes.py, and tests/hash.fahr.
+- Made-up bytes decoded and text encoded, in each encoding, against tests/whatwg.py, and tests/codec.fahr.
 - tests/recursion.fahr checks itself, and ends with Undefined. tests/each.fahr, with for ... in over arrays and str, tests/switch.fahr and tests/enums.fahr give what they should.
 - Life, the fire and tests/shared.fahr have to give what microFahr's compiler makes of the same source, and tests/own.fahr checks itself.
 
@@ -24,6 +25,7 @@ from concurrent.futures import ProcessPoolExecutor
 import check_frc
 import check_proofs
 import hashes
+import whatwg
 import run_hol
 
 ROOT = check_frc.ROOT
@@ -455,6 +457,60 @@ def hash_fahr():
     return "".join(" ".join(map(str, line)) + "\n" for line in lines)
 
 
+def codec_fahr():
+    """What tests/codec.fahr prints, from tests/whatwg.py"""
+    out = []
+
+    def shown(b):
+        out.append("none\n" if b is None else "".join(f"{x} " for x in b) + "\n")
+    high = bytes(range(128, 256))
+    for name in whatwg.NAMES:
+        text = whatwg.decode(high, name, "?")
+        out.append(text + "|\n")
+        shown(whatwg.encode(text, name))
+    bad = bytes([97, 226, 130, 98, 192, 175, 237, 160, 128, 244, 144, 128, 128, 240, 159, 152])
+    out += [whatwg.decode(bad, "utf8", "<?>") + "|\n", whatwg.decode(bad, "utf16le", "?") + "|\n", whatwg.decode(bad, "utf16be", "") + "|\n"]
+    out.append(whatwg.decode(bytes([0, 216, 0, 216, 0, 220, 65]), "utf16le", "!") + "|\n")
+    for s, name in (("\U0001F600 \u00e9 \u20ac", "utf16be"), ("", "windows1252"), ("\u0416", "windows1252")):
+        shown(whatwg.encode(s, name))
+    return "".join(out)
+
+
+# Bytes that make UTF-8 and UTF-16 hard: leads, continuations, surrogates' halves, and a few that are never in UTF-8
+CODEC_BYTES = [0, 65, 97, 127, 128, 159, 160, 191, 192, 194, 223, 224, 225, 237, 239, 240, 244, 245, 255, 216, 219, 220, 223, 0xD8, 0xDC]
+CODEC_TEXT = [("a", "a"), (" ", " "), ("é", "é"), ("€", "€"), ("Ж", "Ж"), ("ß", "ß"), ("\\u{1F600}", "\U0001F600"), ("\\u{f780}", "\uf780"), ("ÿ", "ÿ"),
+              ("ק", "ק"), ("ا", "ا"), ("Ω", "Ω"), ("ő", "ő")]
+
+
+def codec_values(seed):
+    """A program that decodes made-up bytes and encodes made-up text, in encodings picked at random, each checked against tests/whatwg.py."""
+    rng = random.Random(seed)
+    body, want = [], []
+    for j in range(8):
+        name = rng.choice(whatwg.NAMES)
+        if rng.randint(0, 1):
+            data = [rng.choice(CODEC_BYTES) for _ in range(rng.randint(1, 12))]
+            fallback = rng.choice(["?", "", "<>", "\u00bf"])
+            body.append(f"    modulo u8[{len(data)}] v{j} = [{', '.join(map(str, data))}];")
+            body.append(f'    show(decode(v{j}, {name}){{"{fallback}"}});')
+            want.append(whatwg.decode(bytes(data), name, fallback) + "|\n")
+        else:
+            parts = [rng.choice(CODEC_TEXT) for _ in range(rng.randint(0, 6))]
+            body.append(f'    option<list<modulo u8>> v{j} = encode("{"".join(p[0] for p in parts)}", {name});')
+            body.append(f"    shown(v{j});")
+            b = whatwg.encode("".join(p[1] for p in parts), name)
+            want.append("none\n" if b is None else "".join(f"{x} " for x in b) + "\n")
+    head = ("host void print(read str text) = 1;\nngc void show(read str s) {\n    print(s);\n    print(\"|\\n\");\n}\n"
+            "ngc void shown(read option<list<modulo u8>> o) {\n    match (o) {\n        some b => {\n"
+            "            for (modulo u8 x in b.value) { print(`${x} `); }\n            print(\"\\n\");\n        }\n"
+            "        none => { print(\"none\\n\"); }\n    }\n}\n")
+    src = head + "ngc panic i64 main() {\n" + "\n".join(body) + "\n    ret 0;\n}\n"
+    code, out, said = run_code(src)
+    if (code, out) != (0, "".join(want).encode()):
+        return seed, f"gives {code} and {out!r}, and should give 0 and {''.join(want)!r}. {said}", True, src
+    return seed, "ran", False, src
+
+
 # ---- Programs that microFahr has too ----
 
 def fire_without_window(frames):
@@ -508,6 +564,10 @@ def programs():
         code, out, said = run_code(f.read())
     if (code, out) != (0, hash_fahr().encode()):
         wrong.append(f"tests/hash.fahr: gives {code} and {out!r}. {said}")
+    with open(os.path.join(ROOT, "tests", "codec.fahr"), encoding="utf8") as f:
+        code, out, said = run_code(f.read())
+    if (code, out) != (0, codec_fahr().encode()):
+        wrong.append(f"tests/codec.fahr: gives {code} and {out!r}. {said}")
     with open(os.path.join(ROOT, "tests", "recursion.fahr"), encoding="utf8") as f:
         code, out, said = run_code(f.read(), "r2u70")
     if (code, out) != (70, b"Undefined\n"):
@@ -679,6 +739,7 @@ def main():
     bad = programs()
     said = []
     for kind, how, many in (("operations", operations, max(8, count // 2)), ("str", strings, max(8, count // 2)), ("hash", hash_values, max(8, count // 4)),
+                              ("codec", codec_values, max(8, count // 4)),
                               ("made-up programs", made_up, count)):
         ends = {}
         with ProcessPoolExecutor(jobs) as pool:

@@ -62,7 +62,7 @@ void visit_kids(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     for (i64 i = 0; i < NODES; i++) {
         if (k == 0) { ret; }
         // round's way is a word, not a value.
-        bool way = is_rule(n, R_CALL_ARGS) and (round_way(k) != 0 or hash_method(k) != 0) and name_sym[name_at_node(k)] == 0;
+        bool way = is_rule(n, R_CALL_ARGS) and (round_way(k) != 0 or hash_method(k) != 0 or encoding_of(k) != 0) and name_sym[name_at_node(k)] == 0;
         if (starts_value(k) and not (call and i == 0) and not (full and i == 2) and not way) { to_visit(k, waiting); }
         k = node_next[k];
     }
@@ -1140,6 +1140,14 @@ void type_call(i64 in 0..NODES n) {
         hash_call(n);
         ret;
     }
+    if (s == 0 and name == name_of("decode", 0, 6)) {
+        decode_call(n);
+        ret;
+    }
+    if (s == 0 and name == name_of("encode", 0, 6)) {
+        encode_call(n);
+        ret;
+    }
     if (s == 0 and name == name_of("args", 0, 4)) {
         type_args_call(n);
         ret;
@@ -1685,6 +1693,13 @@ void want_arguments(i64 in 0..NODES call) {
         // hash(x, method): x as it is, and text as a str
         i64 in 0..NODES x = first_argument(call);
         if (x != 0 and is_text(node_type[x])) { node_want[x] = t_str; } else if (x != 0) { node_want[x] = node_type[x]; }
+        ret;
+    }
+    if (s == 0 and (is_decode(call) or is_encode(call))) {
+        // decode(raw, e){fallback}: raw as it is, and the fallback a str; encode(s, e): s a str
+        i64 in 0..NODES x = first_argument(call);
+        if (x != 0 and is_encode(call)) { node_want[x] = t_str; } else if (x != 0) { node_want[x] = node_type[x]; }
+        if (is_decode(call)) { node_want[fallback_value(fallback_of(call))] = t_str; }
         ret;
     }
     if (s == 0 and node_case[call] == 0) {

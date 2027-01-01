@@ -2449,8 +2449,9 @@ void write_program(i64 in 0..NODES root) {
     if (failed) { ret; }
     // Where everything is
     tab_start = consts * 8;
-    text_start = tab_start;
-    if (tab_used) { text_start = plus(tab_start, TAB_WORDS * 8); }
+    codec_start = tab_start;
+    if (tab_used) { codec_start = plus(tab_start, TAB_WORDS * 8); }
+    text_start = plus(codec_start, codec_bytes());
     i64 in 0..MEM at = round_up(plus(text_start, text_end), 8);
     // No global is at 0, which a pointer and an arena take as none.
     if (at == 0) { at = 8; }
@@ -2545,6 +2546,7 @@ void write_program(i64 in 0..NODES root) {
         put('\n');
     }
     if (tab_used) { say_tab(); }
+    say_codec_tables();
     i64 in 0..MEM text_done = 0;
     for (i64 i = 0; i < CONSTS; i++) {
         if (i >= all_texts) { break; }
@@ -2630,6 +2632,7 @@ void write_program(i64 in 0..NODES root) {
     list_routines();
     map_routines();
     hash_routines();
+    codec_routines();
     thread_routines();
     future_routines();
     pointer_routines();

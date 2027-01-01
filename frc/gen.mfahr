@@ -61,6 +61,8 @@
 @V_BTEXT (51)       // fahr_bind_text at n: the array's address in temp, where from above it, how many bytes above that; the str into temp
 @V_BCOUNT (52)      // the count fahr_bind_view at n gives, in temp, kept to its array's length
 @V_HASH (54)        // hash(x, method) at n, with x in temp, of type t, and the method in number
+@V_DECODE (55)      // decode(raw, e){fallback} at n: raw in temp, the fallback above it, and e in number
+@V_ENCODE (56)      // encode(s, e) at n, with s in temp, and e in number
 @V_SMAKE (53)       // a struct literal at n: the value of each field given, in the order written, above temp
 
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
@@ -1792,6 +1794,11 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         if (ty_form[t] != F_FLOAT) { t = node_type[n]; }
         if (ty_form[t] != F_FLOAT) { t = t_f64; }
         float_literal(n, t, temp);
+    } else if (is_decode(n)) {
+        i64 in 0..NODES x = first_argument(n);
+        do_next(V_DECODE, n, 0, 0, temp, encoding_of_call(n));
+        do_next(V_VALUE, fallback_value(fallback_of(n)), 0, t_str, above(temp), 0);
+        do_next(V_VALUE, x, 0, node_want[x], temp, 0);
     } else if (is_hash(n)) {
         i64 in 0..NODES x = first_argument(n);
         do_next(V_HASH, n, 0, node_want[x], temp, method_of_hash(n));
@@ -1802,6 +1809,9 @@ void do_value(i64 in 0..NODES n, i64 in 0..TYPES way, i64 in 0..DEEP temp) {
         do_next(V_VALUE, x, 0, node_type[x], temp, 0);
     } else if (is_args(n)) {
         do_arg_list(n, temp);
+    } else if (is_encode(n)) {
+        do_next(V_ENCODE, n, 0, 0, temp, encoding_of_call(n));
+        do_next(V_VALUE, first_argument(n), 0, t_str, temp, 0);
     } else if ((is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) and is_bit_suffix(last_kid(n))) {
         i64 in 0..NODES s = last_kid(n);
         i64 in 0..NODES wrap = 0;
@@ -2342,6 +2352,8 @@ void work() {
         if (what == V_MAKE) { make_case(n, temp); }
         if (what == V_SMAKE) { make_struct(n, temp); }
         if (what == V_HASH and number in 0..7) { do_hash(n, t, temp, number); }
+        if (what == V_DECODE and number in 0..EN_COUNT) { do_decode(n, temp, number); }
+        if (what == V_ENCODE and number in 0..EN_COUNT) { do_encode(n, temp, number); }
         if (what == V_ASK) { ask_value(n, temp); }
         if (what == V_FALL) { fall_test(n, temp, number); }
         if (what == V_FALLEN) {
