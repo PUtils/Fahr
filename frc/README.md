@@ -642,7 +642,9 @@ The registers, the calls and the way a program is packed are [`mfc`'s](https://g
   first statement. One back says `unbound`, or `decreases` and what gets smaller, which frc does not prove yet. frc knows nothing at a label of what the function writes.
 - **`reverse(key) { }`** is checked: the key has to be one of the [providers](../docs/reverse.md#2-what-the-parentheses-take), a literal key, 64 hex digits, is a warning that
   cannot be turned off, and any other provider can throw `Undefined`. A function used only inside a block goes with it, and frc says when one
-  used inside stays plain, because it is used outside too or as a value. It is not compiled until nanoFahr's runner decrypts code as it runs it.
+  used inside stays plain, because it is used outside too or as a value. With a key written in the program, `frc asm` marks each block and
+  each such function between labels, with a `.keyslot` for each block and a `.reverse` for each stretch of instructions under a key, and nfas encrypts
+  them. `frc build` stops there, since no runner decrypts code yet, and a key from a provider waits for nfas to take one.
 - **Not yet:** an index of `i128` to `u256`, a range or an array length past 2 to the 61, lending one `i4` or `u4` of an array or a host an array of them or of
   `i128` to `u256`, `with` on a number that has a range, a `main` with parameters or one that gives back `i128` to `u256`, and lending a host a `bool` to edit.
 
@@ -769,6 +771,11 @@ from another folder.
 **Updates, on made-up repositories.** [`check_update.py`](../tests/check_update.py) runs `frc update` on clones of made-up origins,
 with stand-ins for microFahr's build: what it updates and builds, each reason it leaves a repository as it is, a fetch and a build that
 fail, and its flags.
+
+**reverse, before a runner decrypts it.** [`check_reverse.py`](../tests/check_reverse.py) has frc and nfas encrypt programs with nested
+blocks, loops, calls and throws, and opens them with nanoFahr's own ChaCha20 and Poly1305 through [`reverse_open.c`](../tests/reverse_open.c):
+each region's tag has to verify, the code has to be the plain build's, instruction for instruction, and a tag or key changed by one bit has to be
+refused. The plain build has to run and give what it should.
 
 **Errors do not stop frc.** [`fuzz_frc.py`](../tests/fuzz_frc.py) breaks the examples and the test programs at random, by a token taken out, put in twice, swapped
 with the next or by a character put in, 300 times, and frc has to end, with 0 or 1, and write only errors, warnings and notes at places in the file. A seed

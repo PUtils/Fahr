@@ -14,6 +14,7 @@
 @NODES (1048576)
 @SYMS (16384)
 @REGIONS (4096)
+@BOUNDS (16384)
 @TRAIL (262144)     // facts to take back
 @GAINS (65536)
 @TYPES (4096)
@@ -119,6 +120,7 @@
 // What a name is
 @X_TRY (8)          // what the code has open for a try's block, whose catches start at open_after, after X_ARM in code.mfahr
 @X_CATCH (9)        // a catch's block: on to the end of the try, in open_label
+@X_REVERSE (11)     // a reverse block: the key in force before it, to go back to at its end, in open_label
 @X_CRYPT (10)       // a crypt region's block: its oblivious code is bracketed by #@crypt / #@endcrypt and a per-register secret certificate
 @W_TRY (6)          // what the checker has open for a try's block, whose catches start at open_after, after W_MATCH in stmts.mfahr
 @W_CRYPT (7)        // a crypt { } region's block: secret operations inside lower to oblivious code, so the secrecy rules propagate secrecy rather than refuse it
@@ -432,6 +434,11 @@ global {
     i64 in 0..REGIONS[SYMS] sym_region; // the block whose key encrypts the function, or 0 when it stays plain
     bool[SYMS] sym_placed;              // sym_region is worked out
     bool[SYMS] sym_inside;              // some call of the function is inside a reverse block
+    // Where the key changes in the code written: a label, the instructions before it, and the block whose key is in force after it, or 0
+    i64 in 0..1000000000000[BOUNDS] bound_ops;
+    i64 in 0..REGIONS[BOUNDS] bound_region;
+    i64 in 0..BOUNDS bounds;
+    i64 in 0..REGIONS region_now;       // the block whose key encrypts what is written now, or 0
     // Recursion. A circle is functions that all lead back to each other.
     bool[SYMS] sym_round;               // it is in one
     bool[SYMS] sym_unbound;
@@ -467,6 +474,9 @@ global {
     // Text on its way out
     u8[65536] out;
     i64 in 0..65537 out_len;
+    i64 in 0..1000000000000 ops;        // the instructions written so far, counted as their lines end
+    u8 line_at;                         // how far into its line the output is, up to the fifth character, or 9 past it
+    bool line_op;                       // the line is an instruction: four spaces and a letter
     bool told;                          // the error is written
     bool wide;                          // a place in a message also says where what it is about ends, for the long form
     i64 in 0..SRC1 err_end;             // where what the next message is about ends, or 0 if only its start is known

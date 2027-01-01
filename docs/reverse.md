@@ -1,7 +1,7 @@
 <h1><img src="logo/fahr-mark.svg" alt="" height="32"> reverse(){}</h1>
 
-**Status: decided, 2026-12-10.** The syntax and meaning below are settled, and the grammar has them. frc reads and checks `reverse`, and refuses to
-compile it until nanoFahr's decrypting runtime lands. This page takes nanoFahr's [reverse{} design](https://github.com/PUtils/nanoFahr/blob/main/docs/design/reverse.md)
+**Status: decided, 2026-12-10.** The syntax and meaning below are settled, and the grammar has them. frc reads and checks `reverse`, and with a key written in the
+program it writes the assembly that nfas encrypts; it makes no program of it until nanoFahr's decrypting runtime lands. This page takes nanoFahr's [reverse{} design](https://github.com/PUtils/nanoFahr/blob/main/docs/design/reverse.md)
 into Fahr, and states, as importantly, its honest limits.
 
 ## What it is for
