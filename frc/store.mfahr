@@ -13,6 +13,7 @@
 @LOG (2097152)
 @NODES (1048576)
 @SYMS (16384)
+@REGIONS (4096)
 @TRAIL (262144)     // facts to take back
 @GAINS (65536)
 @TYPES (4096)
@@ -424,6 +425,13 @@ global {
     i64 in 0..NODES[DEEP] learn_node;
     bool[DEEP] learn_sense;
     i64 in 0..TRAIL[DEEP] mark_trail;   // where to go back to inside an expression
+    // reverse blocks, and which of them encrypts each function's code
+    i64 in 0..NODES[REGIONS] rev_node;  // each reverse block, by the function it is in
+    i64 in 0..SYMS[REGIONS] rev_fn;
+    i64 in 0..REGIONS revs;
+    i64 in 0..REGIONS[SYMS] sym_region; // the block whose key encrypts the function, or 0 when it stays plain
+    bool[SYMS] sym_placed;              // sym_region is worked out
+    bool[SYMS] sym_inside;              // some call of the function is inside a reverse block
     // Recursion. A circle is functions that all lead back to each other.
     bool[SYMS] sym_round;               // it is in one
     bool[SYMS] sym_unbound;
