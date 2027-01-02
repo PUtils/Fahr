@@ -362,6 +362,114 @@ void type_token(i64 in 0..NODES n) {
     }
 }
 
+// t as bool, and a as uN for a tbool[N]: the strict cast, which the prover allows only where every position is known.
+void tbool_cast(i64 in 0..NODES n) {
+    i64 in 0..NODES x = node_child[n];
+    i64 in 0..TYPES s = node_type[x];
+    i64 in 0..NODES m = last_kid(n);
+    node_over[n] = s;
+    if (node_next[node_next[node_next[x]]] != 0) {
+        not_yet(n, "two casts in a row: put the first in parentheses");
+        ret;
+    }
+    if (is_bit_cast(n)) {
+        complain(m, "a tbool has no bits to read as another type: cast it with as, once every position is known");
+        ret;
+    }
+    if (sort_of(m) == K_BOOL) {
+        if (s != t_tbool) {
+            complain(m, "only one tbool casts to bool: a tbool array casts to an integer of as many bits");
+            ret;
+        }
+        node_type[n] = t_bool;
+        ret;
+    }
+    if (s == t_tbool) {
+        complain(m, "one tbool casts only to bool");
+        ret;
+    }
+    i64 in 0..14 width = 0;
+    i64 in 0..NODES w = m;
+    if (is_rule(m, R_CAST_TYPE) and mode_of(sort_of(node_child[m])) != M_NONE) { w = node_next[node_child[m]]; }
+    if (sort_of(w) != K_INTTYPE or not which_int(w, width)) {
+        complain(m, "a tbool array casts only to an integer of as many bits as it has positions");
+        ret;
+    }
+    if (ty_len[s] != bits_of(width)) {
+        if (wrong(m)) {
+            say("a tbool array casts only to an integer of as many bits as it has positions: this has ");
+            say_value(ty_len[s]);
+            say(", and the integer ");
+            say_value(bits_of(width));
+            put('\n');
+        }
+        ret;
+    }
+    if (wide_int(width)) {
+        not_yet(n, "a tbool array of more than 64 positions cast to an integer");
+        ret;
+    }
+    node_type[n] = cast_type(m);
+}
+
+// known(x) and fill(x), or fill(x, seed), on a tbool or a tbool array x.
+void tbool_call(i64 in 0..NODES n, bool fill) {
+    i64 in 0..NODES x = first_argument(n);
+    i64 in 0..NODES seed = 0;
+    if (x != 0) { seed = next_argument(x); }
+    if (x == 0 or seed != 0 and (not fill or next_argument(seed) != 0)) {
+        if (fill) { complain(n, "fill takes a tbool, and maybe a u64 seed"); } else { complain(n, "known takes a tbool"); }
+        ret;
+    }
+    i64 in 0..TYPES t = node_type[x];
+    if (not is_tboolish(t)) {
+        if (wrong(x)) {
+            if (fill) { say("fill"); } else { say("known"); }
+            say(" is for a tbool or a tbool array, and this is ");
+            say_type(t);
+            put('\n');
+        }
+        ret;
+    }
+    node_want[x] = t;
+    if (seed != 0) {
+        i64 in 0..TYPES u = int_type(7, M_MODULO);
+        if (node_type[seed] == t_number) {
+            node_want[seed] = u;
+        } else if (ty_form[node_type[seed]] == F_INT and ty_int[node_type[seed]] == 7) {
+            node_want[seed] = node_type[seed];
+        } else {
+            complain(seed, "a seed is a u64");
+            ret;
+        }
+    }
+    if (is_tbools(t) and tbool_words(t) > 32) {
+        not_yet(x, "known and fill of a tbool array of more than 2048 positions");
+        ret;
+    }
+    if (fill) {
+        node_meth[n] = SM_FILL;
+        node_type[n] = t;
+        ret;
+    }
+    node_meth[n] = SM_KNOWN;
+    i64 in 0..TYPES some = t_bool;
+    if (is_tbools(t)) {
+        i64 in 0..LONG count = ty_len[t];
+        some = array_type(t_bool, count, false);
+        if (count == 4) { some = int_type(9, M_MODULO); }
+        if (count == 8) { some = int_type(4, M_MODULO); }
+        if (count == 16) { some = int_type(5, M_MODULO); }
+        if (count == 32) { some = int_type(6, M_MODULO); }
+        if (count == 64) { some = int_type(7, M_MODULO); }
+    }
+    node_type[n] = built_enum(n, 1, some, 0);
+}
+
+bool is_fill(i64 in 0..NODES n) { ret (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and node_meth[n] == SM_FILL; }
+
+bool is_known_call(i64 in 0..NODES n) { ret (is_rule(n, R_PRIMARY) or is_rule(n, R_CALL)) and node_meth[n] == SM_KNOWN; }
+
 // x as bits T
 bool is_bit_cast(i64 in 0..NODES n) {
     if (not is_rule(n, R_CAST) or not is_rule(last_kid(n), R_CAST_TYPE)) { ret false; }
@@ -1297,6 +1405,10 @@ void type_call(i64 in 0..NODES n) {
         hash_call(n);
         ret;
     }
+    if (s == 0 and (name == name_of("known", 0, 5) or name == name_of("fill", 0, 4))) {
+        tbool_call(n, name == name_of("fill", 0, 4));
+        ret;
+    }
     if (s == 0 and name == name_of("args", 0, 4)) {
         type_args_call(n);
         ret;
@@ -1401,12 +1513,14 @@ bool size_call(i64 in 0..NODES n, i64 in 0..NAMES name, i64 in 0..NODES args) {
         if (ty_form[e] != F_ARRAY) { break; }
         e = ty_elem[e];
     }
-    if (ty_open[t] or (ty_form[e] != F_INT and e != t_bool)) {
+    if (ty_open[t] or (ty_form[e] != F_INT and e != t_bool and e != t_tbool)) {
         not_yet(x, "the size of a struct, an enum, a str, or an array whose length is not known");
         ret true;
     }
     i64 v = 0;
-    if (ty_form[t] == F_INT) {
+    if (t == t_tbool) {
+        v = 2;
+    } else if (ty_form[t] == F_INT) {
         v = bits_of(ty_int[t]);
     } else if (packed(t)) {
         v = halves_of(t) * 4;
@@ -1553,6 +1667,8 @@ void type_part(i64 in 0..NODES n) {
         type_place(n);
     } else if (is_rule(n, R_UNARY)) {
         type_unary(n);
+    } else if (is_rule(n, R_CAST) and is_tboolish(node_type[first])) {
+        tbool_cast(n);
     } else if (is_bit_cast(n)) {
         bit_cast(n);
     } else if (is_rule(n, R_CAST) and enum_of(node_type[first]) != 0) {
@@ -2041,7 +2157,7 @@ void want_kids(i64 in 0..NODES n, i64 in 0..TYPES w) {
         node_want[last_kid(n)] = t_bool;
         ret;
     }
-    if (is_rule(n, R_CAST) and (enum_of(node_type[k]) != 0 or is_bit_cast(n) or ty_form[node_type[n]] == F_FLOAT)) {
+    if (is_rule(n, R_CAST) and (enum_of(node_type[k]) != 0 or is_bit_cast(n) or ty_form[node_type[n]] == F_FLOAT or is_tboolish(node_type[k]))) {
         node_want[k] = node_type[k];
         ret;
     }

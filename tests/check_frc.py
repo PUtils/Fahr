@@ -912,6 +912,19 @@ TOLD = {"ngc void f() { i64 x = 3; }": "1:16: error: this does not say what happ
 
 # Wrong names and types: the source, and a part of what is said. $ stands for a function's start, ngc void f() {
 WRONG = {
+    '$ tbool[8] a = 0t10100101; a[2] = 0t1; a = ~a && a; modulo u8 x = a as u8; modulo u8 y = fill(0t10-00101, 9) as u8; tbool t = true; bool b = (t & false) as bool; }': '',
+    '$ tbool[8] a = 0t10-00101; modulo u8 x = a as u8; }': 'this is not proved known in every position, and the cast to u8 needs it',
+    '$ tbool[8] a = 0t10100101; a[2] = 0t-; modulo u8 x = a as u8; }': 'this is not proved known in every position',
+    'ngc void f(bool c) { tbool[8] a = 0t10100101; if (c) { a[1] = 0t-; } modulo u8 x = a as u8; }': 'this is not proved known in every position',
+    'ngc void f(read tbool[8] a) { modulo u8 x = a as u8; }': 'this is not proved known in every position',
+    '$ tbool[8] a = 0t1010_0101; modulo u16 x = a as u16; }': 'a tbool array casts only to an integer of as many bits as it has positions: this has 8, and the integer 16',
+    '$ tbool[8] a = 0t10100101; bool x = a as bool; }': 'only one tbool casts to bool',
+    '$ tbool t = 0t1; modulo u8 x = t as u8; }': 'one tbool casts only to bool',
+    '$ tbool[8] a = 0t10100101; modulo u8 x = a as bits u8; }': 'a tbool has no bits to read as another type',
+    '$ panic i64 x = known(3); }': 'known is for a tbool or a tbool array, and this is a number',
+    '$ tbool t = 0t1; tbool u = fill(t, true); }': 'a seed is a u64',
+    '$ tbool t = 0t1; tbool u = fill(t, 1, 2); }': 'fill takes a tbool, and maybe a u64 seed',
+    '$ tbool[3] a = 0t1-0; panic i64 n = 0; for (tbool p in a) { if (p == 0t-) { n++; } } bool q = bitSize(a) == 128 and n is Undefined; }': '',
     '$ tbool t = 0t1; tbool u = !t & true | 0t-; tbool[3] a = 0t1-0; tbool[3] b = ~a && a || a ^ a; bool c = (t ==> u) == (t <==> u) and a != b; a[1] = t; tbool v = a[2]; }': '',
     '$ tbool t = 0t1; if (t) { } }': 'a condition is a bool, and a tbool is not one',
     '$ tbool[2] a = 0t1-; tbool[2] b = a & a; }': 'on a tbool array, write ~, && and ||',
