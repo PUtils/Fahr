@@ -299,6 +299,21 @@ def check_builds(bad):
         write(os.path.join(nest, "broken.fahr"), "ngc panic i64 one() { ret x; }\n")
         write(os.path.join(nest, "usebroken.fahr"), "import broken { one };\nngc panic i64 main() { ret 0; }\n")
         build_run("a module that does not check", os.path.join(nest, "usebroken.fahr"), 0, "the module broken does not check")
+        # What a function throws is part of its interface: a throw crosses into the caller's catch, a call outside any try
+        # is refused, and a library is held to what its interface says it throws.
+        write(os.path.join(nest, "thrower.ifahr"), "enum Oops { bad }\nngc throws(Oops) panic i64 risky(bool b);\n")
+        write(os.path.join(nest, "thrower.fahr"), "enum Oops { bad }\nngc throws(Oops) panic i64 risky(bool b) {\n"
+              "    if (b) { throw Oops.bad; }\n    ret 1;\n}\n")
+        write(os.path.join(nest, "catches.fahr"), "import thrower { risky, Oops };\nngc panic i64 main() {\n"
+              "    try { panic i64 x = risky(true); if (x is Undefined) { ret 1; } ret 2; } catch (Oops e) { ret 7; }\n}\n")
+        build_run("a throw across an interface", os.path.join(nest, "catches.fahr"), 7)
+        write(os.path.join(nest, "uncaught.fahr"), "import thrower { risky, Oops };\nngc panic i64 main() {\n"
+              "    panic i64 x = risky(true);\n    if (x is Undefined) { ret 1; }\n    ret x;\n}\n")
+        build_run("an uncaught throw across an interface", os.path.join(nest, "uncaught.fahr"), 0, "which nothing catches")
+        write(os.path.join(nest, "quiet.ifahr"), "ngc panic i64 risky(bool b);\n")
+        write(os.path.join(nest, "quiet.fahr"), "ngc throws(str) panic i64 risky(bool b) {\n    if (b) { throw \"x\"; }\n    ret 1;\n}\n")
+        write(os.path.join(nest, "usequiet.fahr"), "import quiet { risky };\nngc panic i64 main() { ret 0; }\n")
+        build_run("a library that throws what its interface does not say", os.path.join(nest, "usequiet.fahr"), 0, "what it throws differs")
         # Each case checked on its own, with the tables, and then built: a module's labels brought in with @NAME and used
         # either way; an interface naming a struct of a module it imports; calls through an as name and a full name.
         def check(label, main, part=""):
