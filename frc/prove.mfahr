@@ -47,6 +47,7 @@ void forget(i64 in 0..SYMS s) {
         set_fact(s, not can_be_undefined(t), lowest(t), highest(t), 0, fact_has[s]);
     }
     if (is_ptr(t)) { set_fact(s, false, 0, LONG, 0, fact_has[s]); }
+    if (is_tboolish(t)) { set_fact(s, false, 0, 0, 0, fact_has[s]); }
     if (is_text(t)) { forget_below(s); }
 }
 
@@ -106,6 +107,10 @@ void forget_written(i64 in 0..NODES n) {
             i64 in 0..NODES b = node_next[a];
             if (sort_of(a) == K_UP or sort_of(a) == K_DOWN) { a = b; }
             if (sort_of(a) == K_NAME) { forget(node_sym[a]); }
+            if (is_rule(a, R_PLACE) and sort_of(node_child[a]) == K_NAME) {
+                i64 in 0..SYMS s = node_sym[node_child[a]];
+                if (is_tbools(sym_type[s])) { forget(s); }
+            }
         } else if (is_call(k)) {
             forget_lent(k);
             calls = true;
@@ -529,6 +534,7 @@ void is_known(i64 in 0..NODES side) {
     i64 in 0..NODES a = no_parens(side);
     if (not is_variable(a)) { ret; }
     i64 in 0..SYMS s = node_sym[a];
+    if (is_tboolish(sym_type[s])) { ret; }
     set_fact(s, true, fact_from[s], fact_to[s], fact_below[s], fact_has[s]);
 }
 
@@ -568,7 +574,7 @@ void learn_comparison(i64 in 0..NODES n, bool sense) {
     if (o == K_IS) {
         i64 in 0..NODES x = no_parens(a);
         if (sense and (is_variable(x) and fact_known[node_sym[x]] or not is_variable(x) and part_known[x])) { clash_seen = true; }
-        if (not sense and is_variable(x)) {
+        if (not sense and is_variable(x) and not is_tboolish(sym_type[node_sym[x]])) {
             i64 in 0..SYMS s = node_sym[x];
             set_fact(s, true, fact_from[s], fact_to[s], fact_below[s], fact_has[s]);
         }
@@ -734,6 +740,16 @@ void visit_parts(i64 in 0..NODES n, edit i64 in 0..FRAMES waiting) {
     }
     if (is_hash(n)) {
         visit(first_argument(n), node_want[first_argument(n)], waiting);
+        ret;
+    }
+    if (is_fill(n) or is_known_call(n)) {
+        // The tbool, and the seed
+        i64 in 0..NODES a = first_argument(n);
+        for (i64 i = 0; i < 2; i++) {
+            if (a == 0) { ret; }
+            visit(a, on_the_way(node_want[a]), waiting);
+            a = next_argument(a);
+        }
         ret;
     }
     if (is_args(n)) {
@@ -1068,6 +1084,16 @@ void do_part(i64 in 0..NODES n) {
     part_below[n] = 0;
     part_len[n] = 0;
     part_known[n] = true;
+    if (tbool_part(n)) { ret; }
+    if (is_rule(n, R_CAST) and is_tboolish(node_type[first])) {
+        if (not part_known[first] and wrong(first)) {
+            say("this is not proved known in every position, and the cast to ");
+            say_type(node_type[n]);
+            say(" needs it: use known(x), which gives none where a position is unknown, or fill(x)\n");
+        }
+        of_type(n, node_type[n]);
+        ret;
+    }
     if (node_type[n] == t_number and not chosen_number(n)) {
         part_from[n] = HIGH - 1;
         part_to[n] = HIGH - 1;
@@ -1386,4 +1412,54 @@ void check_lent_global(i64 in 0..NODES a, i64 in 0..SYMS g, i64 in 0..SYMS f, bo
         say_name(sym_name[found]);
         if (edits) { say(" uses it by its own name too\n"); } else { say(" writes it by its own name\n"); }
     }
+}
+
+// For a tbool value, part_known says that every position is known: a literal with no -, a bool, what fill gives, and what the
+// operators make of those. Gives whether n is a tbool value.
+bool tbool_part(i64 in 0..NODES n) {
+    i64 in 0..TYPES t = node_type[n];
+    if (not is_tboolish(t)) { ret false; }
+    i64 in 0..NODES first = node_child[n];
+    if (sort_of(n) == K_TBITS) {
+        part_known[n] = tbits_known(n);
+        ret true;
+    }
+    if (node_rule[n] == 0) {
+        if (is_variable(n)) { part_known[n] = fact_known[node_sym[n]] and fact_has[node_sym[n]]; } else { part_known[n] = false; }
+        ret true;
+    }
+    if (is_rule(n, R_PRIMARY) and sort_of(first) == K_LPAREN) {
+        part_known[n] = part_known[node_next[first]];
+        ret true;
+    }
+    if (is_fill(n)) {
+        part_known[n] = true;
+        ret true;
+    }
+    if (is_rule(n, R_POSTFIX) or is_rule(n, R_PLACE)) {
+        // One position of a known array is known.
+        i64 in 0..NODES k = node_next[first];
+        if (sort_of(first) == K_NAME and node_sym[first] != 0 and node_next[k] == 0 and sort_of(node_child[k]) == K_LBRACKET) {
+            i64 in 0..SYMS s = node_sym[first];
+            part_known[n] = fact_known[s] and fact_has[s];
+            ret true;
+        }
+        part_known[n] = false;
+        ret true;
+    }
+    if (tbool_op_of(n) != 0) {
+        bool all = true;
+        i64 in 0..NODES k = first;
+        for (i64 i = 0; i < NODES; i++) {
+            if (k == 0) { break; }
+            if (is_tboolish(node_type[k]) or node_type[k] == t_bool) {
+                if (not part_known[k]) { all = false; }
+            }
+            k = node_next[k];
+        }
+        part_known[n] = all;
+        ret true;
+    }
+    part_known[n] = false;
+    ret true;
 }

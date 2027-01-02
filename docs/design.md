@@ -400,7 +400,7 @@ one. It is a type of its own, for any program, and has nothing to do with [`secr
   `i` becomes bit `i`. `t as bool` casts one position.
 - **What is proved known.** A value is proved known when it is a literal with no `-`, or comes from a `bool` or from `fill`,
   through any of the operations above. frc keeps this as a fact on a variable, and a write that could
-  bring in unknown drops it. Inside `match known(a) { some(v) => ... }`, `v` is already binary.
+  bring in unknown drops it. Inside `match (known(a)) { some v => ... }`, `v.value` is already binary.
 - **`known(x)`** gives an `option<bool>` for a `tbool`. For a `tbool[N]` it gives an `option<uN>` where N is an integer width, and an
   `option<bool[N]>` otherwise.
 - **Storage.** A `tbool[N]` is the two planes, each ⌈N/64⌉ words, so its `bitSize` is 128·⌈N/64⌉. One `tbool` takes 2 bits, as an

@@ -87,6 +87,8 @@
 @SM_SPLIT (27)
 @SM_JOIN (28)             // on an array of str
 @SM_HASH (29)             // hash(x, method), on the call
+@SM_KNOWN (30)            // known(x), of a tbool
+@SM_FILL (31)             // fill(x) and fill(x, seed), of a tbool
 
 // The most bytes fahr_bind_text makes: a call's input, less its first word
 @BIND_TEXT_ROOM (4088)

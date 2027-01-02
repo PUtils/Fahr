@@ -43,6 +43,7 @@ GIVES = {
     "funvals.fahr": (0, "42\n42\n40\n10\n"),
     "lists.fahr": (0, "(0)\n0 10 20 30 40 (5)\ntrue false true\n0 10 15 20 30 40 99 (7)\n10 99 -1 -1\n10 15 20 30 40 99 (6)\n20 30 40 60 80 198 100 (7)\n30 40 60 80 198 (5)\n(0)\n-1\n2 1 0 (3)\n3912 3\n11 2 2\n2\n5 true 170141183460469231731687303715884105727 2 66 3 103\n"),
     "stuck.fahr": (124, "waiting\n"),
+    "tbool.fahr": (68, "-01---1- true true\n10-000 11-1-1 01-1-1 01-110 11-110 10-0-0 1-\n001001 true\n1----0---------------------------------------------------------------- 68\n1011101001000100001010001011011110110010001001000000100101110011000001 0 true\n-1 133 true none 256 2\n"),
     "threads.fahr": (0, "total 190\nmain sends 0\nping 0\nmain sends 10\nping 10\nmain sends 110\nping 110\nx 1110\ntrue false 1\n100 1100 2100 3100 4100 \nsquares 285\n"),
     "futures.fahr": (0, "note 1\nouter 1 starts\nouter 2 starts\ninner 1\ninner 2\nouter 2 got 102\nouter 1 got 101\nx 204 y 202\ninner 1\ninner 2\ninner 3\nall 101 102 103\nnote 7\nnote 8\nodd and half\ntotal 14950\nload 3\nv 4\nload 7\ncaught 70\nbefore\ncheck 0\nload 2\ntick 1\ncheck threw true\ncheck 1\nload 9\ntick 2\ntick done\ncheck done\nload threw 90\nload 8\nboth threw 80\nworker 530 main 103\n"),
     "futures_gc.fahr": (0, "build 1\nbuild 2\ngot 101 102\nheavy 500 510\nv 4\ncaught 70\n"),

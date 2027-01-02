@@ -1,0 +1,35 @@
+host void print(read str text) = 1;
+ngc panic i64 unknowns(read tbool[70] a) {
+    panic i64 n = 0;
+    for (tbool p in a) {
+        if (p == 0t-) { n++; }
+    }
+    ret n;
+}
+ngc panic i64 main() {
+    tbool t = 0t1;
+    tbool f = false;
+    tbool u = 0t-;
+    print(`${t & u}${f & u}${t | u}${f | u}${!u}${t ^ u}${f ==> u}${u <==> u} ${t == true} ${u != f}\n`);
+    tbool[6] a = 0t10-0_01;
+    tbool[6] b = 0t11-1-0;
+    print(`${a && b} ${a || b} ${a ^ b} ${~a} ${a ==> b} ${a <==> b} ${a[0]}${a[3]}\n`);
+    a[3] = 0t1;
+    a[5] = false;
+    print(`${a} ${a == 0t001001}\n`);
+    tbool[70] w = 0;
+    w[69] = 0t1;
+    w[64] = t & f;
+    print(`${w} ${unknowns(w)}\n`);
+    tbool[70] filled = fill(w, 1);
+    print(`${filled} ${unknowns(filled)} ${filled == fill(w, 1)}\n`);
+    tbool[8] c = 0t10-0_0101;
+    panic i64 k = match (known(c)) { some v => v.value as panic i64, none => -1, };
+    panic i64 m = match (known(fill(c, 7))) { some v => v.value as panic i64, none => -1, };
+    tbool[8] r = fill(c);
+    modulo i8 s = r as i8;
+    str q = match (known(0t1-0)) { some v => `some ${v.value[0]}`, none => "none", };
+    print(`${k} ${m} ${s < 0} ${q} ${bitSize(w) as panic i64} ${bitSize(t) as panic i64}\n`);
+    panic i64 left = unknowns(w) else { ret 1; };
+    ret left;
+}

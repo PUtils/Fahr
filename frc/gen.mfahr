@@ -64,6 +64,20 @@
 @V_SMAKE (53)       // a struct literal at n: the value of each field given, in the order written, above temp
 @V_TBOOL (55)       // an operation on tbool, or on tbool arrays of type t, in number: the left operand in temp, the right above it
 
+// What V_TBOOL does
+@TB_NOT (1)
+@TB_AND (2)
+@TB_OR (3)
+@TB_XOR (4)
+@TB_IMPLIES (5)
+@TB_IFF (6)
+@TB_SAME (7)
+@TB_DIFFERENT (8)
+@TB_CAST (9)
+@TB_KNOWN (10)
+@TB_FILL (11)
+@TB_SEEDED (12)
+
 void do_next(u8 what, i64 in 0..NODES n, i64 in 0..NODES of, i64 in 0..TYPES t, i64 in 0..DEEP temp, i64 in 0..MEM number) {
     i64 in 0..FRAMES top = todo;
     if (top >= FRAMES - 1) {
@@ -2377,6 +2391,9 @@ void work() {
         if (what == V_MAKE) { make_case(n, temp); }
         if (what == V_SMAKE) { make_struct(n, temp); }
         if (what == V_TBOOL and number in 1..9) { tbool_op(t, temp, number); }
+        if (what == V_TBOOL and number == TB_CAST) { tbool_cast_to(t, temp); }
+        if (what == V_TBOOL and number == TB_KNOWN) { tbool_known(n, t, temp); }
+        if (what == V_TBOOL and (number == TB_FILL or number == TB_SEEDED)) { tbool_fill(t, temp, number == TB_SEEDED); }
         if (what == V_HASH and number in 0..7) { do_hash(n, t, temp, number); }
         if (what == V_ASK) { ask_value(n, temp); }
         if (what == V_FALL) { fall_test(n, temp, number); }
@@ -3137,14 +3154,6 @@ void evaluate_indexes(i64 in 0..NODES n, i64 in 0..DEEP temp) {
 // unknown position has neither bit set, and both are never set. hol/fahrTboolScript.sml proves that each operation below gives Kleene's
 // table at every position and keeps that so.
 
-@TB_NOT (1)
-@TB_AND (2)
-@TB_OR (3)
-@TB_XOR (4)
-@TB_IMPLIES (5)
-@TB_IFF (6)
-@TB_SAME (7)
-@TB_DIFFERENT (8)
 
 // The operation a rule on tbool is.
 i64 in 0..9 tbool_op_of(i64 in 0..NODES n) {
@@ -3165,6 +3174,22 @@ bool tbool_value(i64 in 0..NODES n, i64 in 0..DEEP temp) {
     i64 in 0..NODES first = node_child[n];
     if (sort_of(n) == K_TBITS) {
         tbool_literal(n, temp);
+        ret true;
+    }
+    if (is_fill(n) or is_known_call(n)) {
+        i64 in 0..NODES x = first_argument(n);
+        i64 in 0..NODES seed = next_argument(x);
+        i64 in 0..13 how = TB_KNOWN;
+        if (is_fill(n)) { how = TB_FILL; }
+        if (seed != 0) { how = TB_SEEDED; }
+        do_next(V_TBOOL, n, 0, node_type[x], temp, how);
+        if (seed != 0) { value_as(seed, int_type(7, M_MODULO), above(temp)); }
+        value_as(x, node_type[x], temp);
+        ret true;
+    }
+    if (is_rule(n, R_CAST) and is_tboolish(node_type[first])) {
+        do_next(V_TBOOL, n, 0, node_type[n], temp, TB_CAST);
+        value_as(first, node_type[first], temp);
         ret true;
     }
     i64 in 0..TYPES tb = node_type[n];
@@ -3443,4 +3468,202 @@ void tbool_store(i64 in 0..DEEP temp, i64 in 0..DEEP from) {
     op3("shl", 2, 2, 5);
     op3("or", 1, 1, 2);
     mem("store64", 1, 4, tbool_high());
+}
+
+// The strict cast of what is in temp to t, where every position is proved known: one tbool is 1 for false and 2 for true, and the
+// known-one plane of a tbool array is the integer, its padding 0.
+void tbool_cast_to(i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    i64 in 0..16 v = taken(temp, SA);
+    i64 in 0..16 r = into(temp, SA);
+    if (t == t_bool) {
+        li(3, 1);
+        op3("shr", r, v, 3);
+        hold(temp, r);
+        ret;
+    }
+    i64 in 0..14 w = ty_int[t];
+    if (int_size(w) == 1) { mem("load8", r, v, 8); }
+    if (int_size(w) == 2) { mem("load16", r, v, 8); }
+    if (int_size(w) == 4) { mem("load32", r, v, 8); }
+    if (int_size(w) == 8) { mem("load64", r, v, 8); }
+    if (narrow_signed(w)) {
+        if (w == 8) { sext4(r, r, 5); }
+        if (w == 0) { op2("sext8", r, r); }
+        if (w == 1) { op2("sext16", r, r); }
+        if (w == 2) { op2("sext32", r, r); }
+    }
+    hold(temp, r);
+}
+
+// Which positions of word j of a tbool array of type t there are: every bit but in the last word.
+u64 tbool_mask(i64 in 0..TYPES t, i64 in 0..MEM j) {
+    i64 in 0..LONG n = ty_len[t];
+    i64 rest = n - j * 64;
+    modulo u64 m = 0;
+    m = m - 1;
+    if (rest >= 64 or rest < 1) { ret m; }
+    modulo u64 p = 1;
+    for (i64 i = 0; i < 64; i++) {
+        if (i >= rest) { break; }
+        p = p * 2;
+    }
+    ret p - 1;
+}
+
+// known(x), for the tbool or tbool array of type t in temp: some with its value where every position is known, else none.
+void tbool_known(i64 in 0..NODES n, i64 in 0..TYPES t, i64 in 0..DEEP temp) {
+    i64 in 0..SYMS o = ty_struct[node_type[n]];
+    i64 in 0..SYMS some = case_in(o, name_of("some", 0, 4));
+    i64 in 0..SYMS none = case_in(o, name_of("none", 0, 4));
+    i64 in 0..TYPES e = part_type[sym_first[some]];
+    i64 in 0..MEM area = room_for(sym_size[o]);
+    i64 in 0..MEM off = plus(plus(area, sym_payload[o]), part_at[sym_first[some]]);
+    i64 in 0..MEM got = new_label();
+    i64 in 0..MEM end = new_label();
+    i64 in 0..16 v = taken(temp, SA);
+    move(SA, v);
+    if (t == t_tbool) {
+        jump_if(SA, got);
+    } else {
+        // r4 stays 1 while every word has each of its positions known.
+        li(4, 1);
+        i64 in 0..MEM words = tbool_words(t);
+        i64 in 0..MEM ones = times(words, 8);
+        for (i64 j = 0; j < 32; j++) {
+            if (j >= words) { break; }
+            mem("load64", 1, SA, times(j, 8));
+            mem("load64", 2, SA, plus(ones, times(j, 8)));
+            op3("or", 1, 1, 2);
+            constant_to(2, tbool_mask(t, j));
+            op3("eq", 1, 1, 2);
+            op3("and", 4, 4, 1);
+        }
+        jump_if(4, got);
+    }
+    li(1, sym_tag[none]);
+    store(sym_tag_type[o], 1, SP, area, true);
+    jump(end);
+    put_label(got);
+    li(1, sym_tag[some]);
+    store(sym_tag_type[o], 1, SP, area, true);
+    if (t == t_tbool) {
+        li(3, 1);
+        op3("shr", 1, SA, 3);
+        store(t_bool, 1, SP, off, true);
+    } else if (ty_form[e] == F_INT) {
+        mem("load64", 1, SA, times(tbool_words(t), 8));
+        store(e, 1, SP, off, true);
+    } else {
+        // A bool for each position, from the lowest: r1 counts them, and r2 is where each goes.
+        i64 in 0..MEM ones = times(tbool_words(t), 8);
+        i64 in 0..MEM back = new_label();
+        i64 in 0..LONG count = ty_len[t];
+        i64 in LOW..HIGH most = 0;
+        if (count in 0..MEM) { most = count; }
+        move(1, ZR);
+        frame_address(2, off);
+        put_label(back);
+        li(4, 6);
+        op3("shr", 3, 1, 4);
+        li(4, 3);
+        op3("shl", 3, 3, 4);
+        op3("add", 3, 3, SA);
+        mem("load64", 3, 3, ones);
+        li(5, 63);
+        op3("and", 5, 1, 5);
+        op3("shr", 3, 3, 5);
+        li(5, 1);
+        op3("and", 3, 3, 5);
+        mem("store8", 3, 2, 0);
+        op3("add", 2, 2, 5);
+        op3("add", 1, 1, 5);
+        li(3, most);
+        op3("ltu", 3, 1, 3);
+        jump_if(3, back);
+    }
+    put_label(end);
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
+}
+
+// r1 gets SplitMix64 of the seed in seed plus j: the first number SplitMix64 gives from that state. Uses r2 and r3.
+void splitmix(i64 in 0..16 seed, i64 in 0..MEM j) {
+    li(2, j);
+    op3("add", 1, seed, 2);
+    constant_to(2, 11400714819323198485);
+    op3("add", 1, 1, 2);
+    li(2, 30);
+    op3("shr", 3, 1, 2);
+    op3("xor", 1, 1, 3);
+    constant_to(2, 13787848793156543929);
+    op3("mul", 1, 1, 2);
+    li(2, 27);
+    op3("shr", 3, 1, 2);
+    op3("xor", 1, 1, 3);
+    constant_to(2, 10723151780598845931);
+    op3("mul", 1, 1, 2);
+    li(2, 31);
+    op3("shr", 3, 1, 2);
+    op3("xor", 1, 1, 3);
+}
+
+// fill(x), or fill(x, seed) with the seed above temp: each unknown position takes a bit of a random word, from the host's entropy or
+// from SplitMix64 of the seed plus the word's number. A known position, and the padding past the last, stay as they are.
+void tbool_fill(i64 in 0..TYPES t, i64 in 0..DEEP temp, bool seeded) {
+    i64 in 0..16 v = taken(temp, SA);
+    move(SA, v);
+    if (seeded) { move(SB, taken(above(temp), SB)); }
+    i64 in 0..MEM words = 1;
+    if (is_tbools(t)) { words = tbool_words(t); }
+    i64 in 0..MEM random = 0;
+    if (not seeded) {
+        random = room_for(times(words, 8));
+        li(1, 0);
+        li(2, 0);
+        frame_address(3, random);
+        li(4, times(words, 8));
+        li(5, 0);
+        if (held) { write_held(); }
+        say("    hostio 6\n");
+    }
+    if (t == t_tbool) {
+        // Unknown, 0, becomes 1 or 2, by the random word's lowest bit.
+        if (seeded) { splitmix(SB, 0); } else { mem("load64", 1, SP, random); }
+        li(2, 1);
+        op3("and", 1, 1, 2);
+        op3("add", 1, 1, 2);
+        op3("eq", 3, SA, ZR);
+        op3("mul", 1, 1, 3);
+        i64 in 0..16 r = into(temp, SA);
+        op3("or", r, SA, 1);
+        hold(temp, r);
+        ret;
+    }
+    i64 in 0..MEM ones = times(words, 8);
+    i64 in 0..MEM area = room_for(times(words, 16));
+    for (i64 j = 0; j < 32; j++) {
+        if (j >= words) { break; }
+        i64 in 0..MEM z = times(j, 8);
+        if (seeded) { splitmix(SB, j); } else { mem("load64", 1, SP, plus(random, z)); }
+        mem("load64", 4, SA, z);
+        mem("load64", 5, SA, plus(ones, z));
+        // r2: the positions that are unknown
+        op3("or", 2, 4, 5);
+        li(3, -1);
+        op3("xor", 2, 2, 3);
+        constant_to(3, tbool_mask(t, j));
+        op3("and", 2, 2, 3);
+        op3("and", 3, 1, 2);
+        op3("or", 5, 5, 3);
+        mem("store64", 5, SP, plus(area, plus(ones, z)));
+        li(3, -1);
+        op3("xor", 3, 3, 1);
+        op3("and", 3, 3, 2);
+        op3("or", 4, 4, 3);
+        mem("store64", 4, SP, plus(area, z));
+    }
+    i64 in 0..16 r = into(temp, SA);
+    frame_address(r, area);
+    hold(temp, r);
 }
