@@ -1,0 +1,8 @@
+// frc doc on a function that throws: it is named by its own name (tests/check_doc.py).
+
+enum Oops { bad }
+
+/// Gives 1, or throws.
+ngc throws(Oops) panic i64 risky(bool b);
+/// Gives 2, or throws one of two types.
+ngc throws(Oops, str) panic i64 riskier(bool b);

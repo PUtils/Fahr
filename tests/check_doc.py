@@ -57,6 +57,14 @@ for want in ["### someOr", "ngc T someOr<T>(option<T> o, T fallback)", "### mapS
     if want not in out:
         bad.append(f"doc optional.ifahr: missing {want!r}")
 
+# A function that throws is named by its own name, not by throws.
+code, out, err = run("doc", os.path.join(ROOT, "tests", "doc_throws.ifahr"))
+for want in ["### risky", "ngc throws(Oops) panic i64 risky(bool b)", "### riskier"]:
+    if want not in out:
+        bad.append(f"doc doc_throws.ifahr: missing {want!r}")
+if "### throws" in out:
+    bad.append("doc doc_throws.ifahr: a function is named throws")
+
 # A global { } block is documented as one entry a global.
 code, out, err = run("doc", os.path.join(ROOT, "examples", "life.fahr"))
 for want in ["## Globals", "### a", "ngc panic u8[H][W] a;", "## Host capabilities", "### print"]:
