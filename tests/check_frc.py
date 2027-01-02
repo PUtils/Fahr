@@ -412,6 +412,15 @@ def check_builds(bad):
                                  ("m7", 0, "can write more than the most"), ("m8", 99, "")]:
             write(os.path.join(most, name + ".fahr"), MOST[name])
             build_run(f"a str with a most, {name}", os.path.join(most, name + ".fahr"), want, part)
+        # ~ on a number with no type flips the bits of the type it goes to, a large number's too.
+        flip = os.path.join(tmp, "flip")
+        write(os.path.join(flip, "small.fahr"), "ngc panic i64 main() {\n    modulo u64 b = 13;\n    modulo u64 c = b && ~4;\n"
+              "    modulo u8 d = ~0;\n    modulo i64 e = ~4;\n    if (c != 9 or d != 255 or e != 0 - 5) { ret 1; }\n    ret 7;\n}\n")
+        build_run("~ on a small number", os.path.join(flip, "small.fahr"), 7)
+        write(os.path.join(flip, "large.fahr"), "ngc panic i64 main() {\n    modulo u64 b = 13;\n"
+              "    modulo u64 c = b && ~9223372036854775808;\n    modulo u64 d = ~9223372036854775808;\n"
+              "    ret if (c == 13 and d == 9223372036854775807) 7 else 1;\n}\n")
+        build_run("~ on a large number", os.path.join(flip, "large.fahr"), 7)
         gaps = os.path.join(tmp, "gaps")
         write(os.path.join(gaps, "fahr.config"), "underentry print 70;\n")
         write(os.path.join(gaps, "geo", "shapes.ifahr"),
