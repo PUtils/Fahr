@@ -237,12 +237,35 @@ bool sigs_carry_all() {
             if (p - sym_first[f] >= sym_count[f]) { break; }
             if (not sig_type_ok(part_type[p])) { ok = false; }
         }
+        if (sym_kind[s] == S_GENERIC and (sym_throws[s] > 0 or sym_throws[f] > 0)) {
+            not_yet(sym_node[s], "a generic function that throws, in an interface");
+            ret false;
+        }
+        for (i64 i = 0; i < PARTS; i++) {
+            if (i >= sym_throws[f]) { break; }
+            i64 in 0..TYPES tt = thrown_by(f, i);
+            if (tt == t_undefined or not sig_type_ok(tt)) {
+                not_yet(sym_node[s], "throwing Undefined, or a type an interface does not carry, from a function in an interface");
+                ret false;
+            }
+        }
         if (not ok) {
             not_yet(sym_node[s], "a list, a map or a function value in an interface that holds one of these, a generic enum, or an option or a result");
             all = false;
         }
     }
     ret all;
+}
+
+// What a function throws: how many types, then each
+void say_throws_sig(i64 in 0..SYMS s) {
+    put(' ');
+    say_value(sym_throws[s]);
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= sym_throws[s]) { break; }
+        put(' ');
+        say_type_sig(thrown_by(s, i));
+    }
 }
 
 void write_sigs() {
@@ -322,6 +345,7 @@ void write_sigs() {
             put(' ');
             say_type_sig(sym_type[s]);
             say_parts_sig(s);
+            say_throws_sig(s);
             put('\n');
         } else if (kind == S_GENERIC and sigs_qualify and is_rule(sym_node[s], R_HEADER)) {
             // A generic function: its type parameters' names, then its shape, written as a function's record is.
@@ -1053,6 +1077,25 @@ i64 in 0..SYMS make_table_copy(i64 in 0..SYMS g, read i64 in 0..TYPES[16] got, i
 
 // One record of a signature table. For an import, it becomes a symbol of the module; for an expect it is compared
 // against the unit's own symbol of the same name (conformance). `module` is the section's module name, `tag` its kind.
+// What a function in a table throws, as say_throws_sig writes it
+void read_throws_sig(i64 in 0..SYMS s) {
+    i64 n = sig_int();
+    sym_throws_at[s] = throws_used;
+    sym_throws[s] = 0;
+    for (i64 i = 0; i < PARTS; i++) {
+        if (i >= n or failed) { break; }
+        i64 in 0..TYPES t = read_type_sig();
+        if (throws_used >= PARTS - 1) {
+            too_big("too many types thrown");
+            ret;
+        }
+        throw_type[throws_used] = t;
+        throws_used = throws_used + 1;
+        i64 count = sym_throws[s];
+        if (count in 0..PARTS - 1) { sym_throws[s] = count + 1; }
+    }
+}
+
 void read_record(u8 tag, i64 in 0..NAMES module) {
     i64 in 0..NAMES head = sig_token();
     i64 in 0..NAMES name = sig_token();
@@ -1116,6 +1159,7 @@ void read_record(u8 tag, i64 in 0..NAMES module) {
         i64 in 0..PARTS count_p = 0;
         if (np in 0..PARTS) { count_p = np; }
         read_fn_parts(s, count_p);
+        if (head == nm_fn) { read_throws_sig(s); }
         name_sym[name] = 0;
     } else if (head == nm_enum) {
         i64 width = sig_int();
@@ -1468,6 +1512,17 @@ void check_expected(i64 in 0..NAMES head, i64 in 0..NAMES name, i64 in 0..NAMES 
                 if (part_type[ai] != pt or part_pass[ai] != pp) { conform_bad(s, "a parameter differs"); }
                 if (ai < PARTS - 1) { ai = ai + 1; }
             }
+        }
+        if (head == nm_fn) {
+            // What it throws, in any order
+            i64 nt = sig_int();
+            bool same = not bad and sym_throws[s] == nt;
+            for (i64 i = 0; i < PARTS; i++) {
+                if (i >= nt) { break; }
+                i64 in 0..TYPES tt = read_type_sig();
+                if (not bad and not throws_type(s, tt)) { same = false; }
+            }
+            if (not bad and not same) { conform_bad(s, "what it throws differs"); }
         }
     } else if (head == nm_enum) {
         i64 in 0..PARTS[256] npays = 0;
