@@ -320,6 +320,87 @@ bad none no program gives it yet: together() is only called with two integers, a
 because Both sides of an operator are of one type.
 see types = docs/reference/README.md#types
 
+when a tbool is not one
+code F0103
+bad ngc void f() { tbool t = 0t1; if (t) { } }
+because A condition is true or false, and a tbool can be unknown, which is neither.
+do Compare it, as in if (t == 0t1), or take its value with known(t)
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when on a tbool array, write ~, && and ||
+when on a tbool array, write ~, which works
+code F0104
+bad ngc void f() { tbool[2] a = 0t1-; tbool[2] b = a & a; }
+because On a tbool array the operators are the bitwise ones, as on an integer, and they work on each position; & and | are for one tbool, as for a bool.
+do Write ~ for not, && for and, and || for or
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when on one tbool, write
+code F0105
+bad ngc void f() { tbool t = 0t1; tbool u = t && t; }
+because One tbool takes the logical operators, as a bool does; the bitwise ones are for a tbool array.
+do Write ! for not, & for and, and | for or
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when both sides are the same tbool type
+when as the other side is, and is
+code F0106
+bad ngc void f() { tbool[2] a = 0t1-; tbool[3] b = 0t1-0; bool c = a == b; }
+because An operation on tbool arrays works position by position, so both have the same length; a bool goes into one tbool, and nothing else does.
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when a tbool is compared only with == and !=
+code F0107
+bad ngc void f() { tbool t = 0t1; bool b = t < t; }
+because A tbool has no order. == and != say whether every position is in the same state.
+do For Kleene's equality, which can be unknown, write <==>
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when a tbool has no arithmetic and no shifts
+code F0108
+bad ngc void f() { tbool t = 0t1; tbool u = t + t; }
+because A tbool is a truth value that can be unknown, not a number.
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when a tbool array is written as 0t
+code F0109
+bad ngc void f() { tbool[2] a = [0t1, 0t0]; }
+because A tbool array is two planes of bits, and its literal says every position at once.
+do Write it as 0t10, with - for an unknown position
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when is not proved known in every position
+code F0110
+bad ngc void f() { tbool[8] a = 0t10-00101; modulo u8 x = a as u8; }
+because The strict cast gives a binary value, so frc casts only what it proves has no unknown position: a literal with no -, a bool, what fill gives, and what the operators make of those.
+do Take known(x), which gives none where a position is unknown, or fill(x)
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when a tbool array casts only to an integer
+when only one tbool casts to bool
+when one tbool casts only to bool
+code F0111
+bad ngc void f() { tbool[8] a = 0t10100101; modulo u16 x = a as u16; }
+because Position i of a tbool array becomes bit i of the integer, so the two have as many.
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when a tbool has no bits to read as another type
+code F0112
+bad ngc void f() { tbool[8] a = 0t10100101; modulo u8 x = a as bits u8; }
+because A tbool array is two planes of bits, and no one integer holds what they say.
+do Cast it with as, once every position is known
+see tbool = docs/design.md#three-valued-bits-tbool
+
+when known is for a tbool
+when fill is for a tbool
+when a seed is a u64
+when fill takes a tbool
+when known takes a tbool
+code F0113
+bad ngc void f() { panic i64 x = known(3); }
+because known and fill work on tbool: known gives its binary value where it has one, and fill gives each unknown position a value.
+see tbool = docs/design.md#three-valued-bits-tbool
+
 when a condition is a bool
 code F0035
 bad ngc void f() { if (1) { } }

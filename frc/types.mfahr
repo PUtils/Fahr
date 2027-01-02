@@ -248,6 +248,20 @@ i64 in 0..TYPES array_type(i64 in 0..TYPES elem, i64 in 0..LONG count, bool open
     ret make_type(F_ARRAY, 0, M_NONE, false, 0, 0, elem, count, open, 0);
 }
 
+// A tbool[N]: two planes of words, the known-zero plane and then the known-one plane.
+bool is_tbools(i64 in 0..TYPES t) { ret ty_form[t] == F_ARRAY and ty_elem[t] == t_tbool and t_tbool != 0; }
+
+// One tbool, or a tbool[N].
+bool is_tboolish(i64 in 0..TYPES t) { ret t == t_tbool and t != 0 or is_tbools(t); }
+
+// How many words each plane of a tbool[N] takes.
+i64 in 0..MEM tbool_words(i64 in 0..TYPES t) {
+    i64 in 0..LONG n = ty_len[t];
+    i64 w = (n + 63) / 64;
+    if (w in 0..MEM) { ret w; }
+    ret 0;
+}
+
 // A function type ret fn(P...): the return type, and n parameter types already appended to fn_param from first. Dedups, and takes the
 // just-appended entries back when it finds an equal type. make_type cannot do this, since the parameter list is not one of its fields.
 i64 in 0..TYPES fn_type(i64 in 0..TYPES gives, i64 in 0..FNPARTS first, i64 in 0..FNPARTS n) {
@@ -294,6 +308,7 @@ i64 in 0..TYPES fn_type(i64 in 0..TYPES gives, i64 in 0..FNPARTS first, i64 in 0
 
 void make_types() {
     t_bool = plain_type(F_BOOL);
+    t_tbool = plain_type(F_TBOOL);
     t_void = plain_type(F_VOID);
     t_number = plain_type(F_NUMBER);
     t_text = plain_type(F_TEXT);
@@ -448,6 +463,7 @@ void say_core_type(i64 in 0..TYPES type) {
         }
     }
     if (f == F_BOOL) { say("bool"); }
+    if (f == F_TBOOL) { say("tbool"); }
     if (f == F_FLOAT and ty_int[t] == 2) { say("f32"); }
     if (f == F_FLOAT and ty_int[t] == 3) { say("f64"); }
     if (f == F_VOID) { say("void"); }

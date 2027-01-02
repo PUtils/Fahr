@@ -1292,6 +1292,10 @@ i64 in 0..NODES check_simple(i64 in 0..NODES n) {
 void check_condition(i64 in 0..NODES n) {
     type_expression(n);
     if (failed) { ret; }
+    if (node_type[n] == t_tbool or is_tbools(node_type[n])) {
+        complain(n, "a condition is a bool, and a tbool is not one: compare it, as t == 0t1, or use known");
+        ret;
+    }
     if (node_type[n] != t_bool) {
         if (wrong(n)) {
             say("a condition is a bool, and this is ");
@@ -1960,6 +1964,7 @@ void check_each(i64 in 0..NODES l) {
         }
     }
     if (failed) { ret; }
+    if (edits and is_tbools(c)) { not_yet(e, "for (edit ...) over a tbool array: write a[i] = v"); }
     node_over[l] = c;
     i64 in 0..SYMS s = declare_local(name, t);
     if (s != 0) { sym_each[s] = true; }

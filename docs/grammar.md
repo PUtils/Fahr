@@ -223,7 +223,7 @@ mode = "modulo" | "clamp" | "panic" | "assertive" | "wassertive" ;
 bound = "-" bound | INT | CHAR | "(" expr ")" ;
 type-args = "<" type { "," type } ">" ;
 
-cast-type = [ mode ] INTTYPE | [ mode ] FLOATTYPE | BIGTYPE | TYPENAME
+cast-type = [ mode ] INTTYPE | [ mode ] FLOATTYPE | BIGTYPE | TYPENAME | "bool"
           | "bits" ( [ mode ] INTTYPE | FLOATTYPE | TYPENAME ) { "[" expr "]" } ;
 ```
 
@@ -620,7 +620,7 @@ spawn = "spawn" ( NAME call-args | "(" ")" "=>" block ) ;
 bit-index = INT | NAME | "(" expr ")" ;
 call-args = [ type-args ] "(" [ arg { "," arg } ] ")" [ fallback ] ;
 arg = [ NAME ":" ] expr [ "..." ] | "read" ;
-fallback = "{" [ cast-type | "str" | "bool" ] expr "}"
+fallback = "{" [ cast-type | "str" ] expr "}"
          | "{" "err" ( STRING | TEMPLATE | NAME { suffix } ) "}" ;
 ```
 

@@ -216,9 +216,13 @@ i64 in 0..TYPES type_method(i64 in 0..NODES k, i64 in 0..TYPES t) {
             complain(k, "this number has no type, so it cannot say how it is written: cast it with as first");
             ret 0;
         }
-        if (not is_text(t) and ty_form[t] != F_INT and t != t_bool) {
+        if (is_tbools(t) and ty_len[t] > STR_MOST) {
+            complain(k, "this tbool array has more positions than a str has bytes");
+            ret 0;
+        }
+        if (not is_text(t) and ty_form[t] != F_INT and t != t_bool and not is_tboolish(t)) {
             if (wrong(k)) {
-                say("toStr() is for integers, bool and str, and this is ");
+                say("toStr() is for integers, bool, tbool and str, and this is ");
                 say_type(t);
                 put('\n');
             }
@@ -654,6 +658,12 @@ i64 in 0..STR_MOST1 cap_most(i64 in 0..STR_MOST1 a, i64 in 0..STR_MOST1 b) {
 
 // How many bytes toStr() can give for a value of type t
 i64 in 0..STR_MOST1 written_size(i64 in 0..TYPES t) {
+    if (t == t_tbool) { ret 1; }
+    if (is_tbools(t)) {
+        i64 in 0..LONG n = ty_len[t];
+        if (n in 0..STR_MOST1) { ret n; }
+        ret 0;
+    }
     if (is_text(t) or ty_form[t] != F_INT) { ret 0; }
     if (t == t_bool) { ret 5; }
     i64 in 0..14 w = ty_int[t];

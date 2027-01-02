@@ -161,6 +161,11 @@ void has_value(i64 in 0..SYMS s) {
 
 // The value just proved is in variable s.
 void now_holds(i64 in 0..SYMS s, i64 in 0..NODES value) {
+    if (is_tboolish(sym_type[s])) {
+        // Known is every position known. = 0 makes every one unknown.
+        set_fact(s, part_known[value] and node_type[value] != t_number, 0, 0, 0, true);
+        ret;
+    }
     i64 in 0..SYMS below = 0;
     if (v_from == part_from[value] and v_to == part_to[value]) { below = part_below[value]; }
     if (ty_form[sym_type[s]] == F_INT) {
@@ -197,7 +202,7 @@ i64 in 0..NODES follow_value(i64 in 0..SYMS s, i64 in 0..TYPES t, i64 in 0..NODE
     if (failed) { ret 0; }
     if (s != 0) { now_holds(s, value); }
     if (h == 0) { ret 0; }
-    if (s != 0) { set_fact(s, true, fact_from[s], fact_to[s], fact_below[s], true); }
+    if (s != 0 and not is_tboolish(sym_type[s])) { set_fact(s, true, fact_from[s], fact_to[s], fact_below[s], true); }
     if (sort_of(h) == K_SKIP) { ret 0; }
     if (not leaves(last_kid(h))) { complain(last_kid(h), "an else after a value has to leave: end it with ret, break or continue"); }
     ret last_kid(h);
@@ -233,7 +238,9 @@ i64 in 0..NODES follow_part(i64 in 0..NODES n) {
     }
     if (sort_of(b) == K_EQUALS) {
         if (s == 0) { prove(place, t); }
-        ret follow_value(s, t, node_next[b]);
+        i64 in 0..NODES h = follow_value(s, t, node_next[b]);
+        if (s == 0 and t == t_tbool) { tbool_written(place, node_next[b]); }
+        ret h;
     }
     // ++ and --
     prove(place, t);
@@ -423,7 +430,12 @@ i64 in 0..NODES follow_loop(i64 in 0..NODES n) {
         } else if (ty_form[t] == F_INT) {
             set_fact(v, not can_be_undefined(t), lowest(t), highest(t), 0, true);
         } else {
-            set_fact(v, true, 0, 0, 0, true);
+            // A position of a tbool array is known if the array is.
+            bool known = true;
+            if (is_tboolish(t)) { known = false; }
+            i64 in 0..NODES walks = no_parens(each_walks(l));
+            if (is_tboolish(t) and is_variable(walks)) { known = fact_known[node_sym[walks]]; }
+            set_fact(v, known, 0, 0, 0, true);
         }
         i64 in 0..NODES second = each_second(l);
         if (second != 0) {
@@ -525,6 +537,8 @@ i64 in 0..NODES follow_declaration(i64 in 0..NODES n) {
             set_fact(s, not can_be_undefined(t), lowest(t), highest(t), 0, false);
         } else if (is_ptr(t)) {
             set_fact(s, false, 0, LONG, 0, false);
+        } else if (is_tboolish(t)) {
+            set_fact(s, false, 0, 0, 0, false);
         } else if (ty_form[t] == F_ARENA) {
             // An arena starts empty.
             set_fact(s, true, 0, 0, 0, true);
@@ -843,7 +857,7 @@ void follow_function(i64 in 0..SYMS s) {
             fact_has[p] = true;
             fact_here = sym_node[p];
             forget(p);
-            if (ty_form[sym_type[p]] == F_ARRAY) { set_fact(p, true, 0, LONG, 0, true); }
+            if (ty_form[sym_type[p]] == F_ARRAY and not is_tbools(sym_type[p])) { set_fact(p, true, 0, LONG, 0, true); }
             p = p + 1;
         }
     }
@@ -936,4 +950,13 @@ void prove_program() {
         }
         if (not sym_broken[s]) { tell_vows(s); }
     }
+}
+
+// a[i] = v, for a tbool array a: a stays known only if v is.
+void tbool_written(i64 in 0..NODES place, i64 in 0..NODES value) {
+    i64 in 0..NODES root = node_child[place];
+    if (sort_of(root) != K_NAME or node_sym[root] == 0) { ret; }
+    i64 in 0..SYMS s = node_sym[root];
+    if (not is_tbools(sym_type[s])) { ret; }
+    set_fact(s, fact_known[s] and part_known[value], 0, 0, 0, fact_has[s]);
 }

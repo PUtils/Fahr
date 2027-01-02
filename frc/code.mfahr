@@ -206,7 +206,7 @@ i64 in 0..NODES code_simple(i64 in 0..NODES n, i64 in 0..NODES after) {
         ret code_handler(node_next[node_next[b]], after, 0, 0);
     }
     look_at(place);
-    bool moves = pl_moves;
+    bool moves = pl_moves or pl_tbool;
     i64 in 0..TYPES t = node_want[place];
     i64 in 0..DEEP temp = 0;
     if (moves) { evaluate_indexes(place, 0); }
@@ -816,6 +816,27 @@ void code_each(i64 in 0..NODES l, i64 in 0..NODES after) {
         lib_word(LW_TEMP, 0);
         call_lib(SR_DECODE_AT, 2);
         mem("store64", taken(2, SA), SP, sym_slot[s]);
+    } else if (is_tbools(c)) {
+        // The position's bit in each plane
+        i64 in 0..16 a = into(1, SA);
+        mem("load64", a, SP, base);
+        li(3, 6);
+        op3("shr", 1, i, 3);
+        li(3, 3);
+        op3("shl", 1, 1, 3);
+        op3("add", 1, 1, a);
+        li(3, 63);
+        op3("and", 5, i, 3);
+        li(3, 1);
+        mem("load64", 2, 1, 0);
+        op3("shr", 2, 2, 5);
+        op3("and", 2, 2, 3);
+        mem("load64", 4, 1, times(tbool_words(c), 8));
+        op3("shr", 4, 4, 5);
+        op3("and", 4, 4, 3);
+        op3("shl", 4, 4, 3);
+        op3("or", 2, 2, 4);
+        mem("store64", 2, SP, sym_slot[s]);
     } else {
         // The element's address
         i64 in 0..16 a = into(1, SA);
