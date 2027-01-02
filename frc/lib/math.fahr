@@ -1,0 +1,118 @@
+// math: functions of floats, worked out on their IEEE 754 bits.
+
+// The sign bit, the bits of the exponent, and the bits of the significand, of an f64
+@SIGN (9223372036854775808)
+@EXPONENT (9218868437227405312)
+@SIGNIFICAND (4503599627370495)
+// The hidden bit above the significand, 2 to the 52
+@HIDDEN (4503599627370496)
+// The bits of the infinity below 0, and of the NaN a number below 0 has as its square root
+@MINUS_INFINITY (18442240474082181120)
+@QUIET_NAN (9221120237041090560)
+
+ngc f64 abs(f64 x) {
+    modulo u64 b = x as bits u64;
+    modulo u64 sign = SIGN;
+    ret (b && ~sign) as bits f64;
+}
+
+ngc f64 copySign(f64 x, f64 sign) {
+    modulo u64 b = x as bits u64;
+    modulo u64 s = sign as bits u64;
+    modulo u64 top = SIGN;
+    ret ((b && ~top) || (s && top)) as bits f64;
+}
+
+ngc bool isNaN(f64 x) {
+    modulo u64 b = x as bits u64;
+    ret (b && EXPONENT) == EXPONENT and (b && SIGNIFICAND) != 0;
+}
+
+ngc bool isInfinite(f64 x) {
+    modulo u64 b = x as bits u64;
+    modulo u64 sign = SIGN;
+    ret (b && ~sign) == EXPONENT;
+}
+
+ngc bool isFinite(f64 x) {
+    modulo u64 b = x as bits u64;
+    ret (b && EXPONENT) != EXPONENT;
+}
+
+ngc f64 nextUp(f64 x) {
+    modulo u64 b = x as bits u64;
+    if ((b && EXPONENT) == EXPONENT) {
+        // a NaN stays, and so does the infinity above; the one below goes to the largest number below 0
+        if (b == MINUS_INFINITY) { ret (b - 1) as bits f64; }
+        ret x;
+    }
+    modulo u64 sign = SIGN;
+    if ((b && ~sign) == 0) {
+        modulo u64 least = 1;
+        ret least as bits f64;
+    }
+    if ((b && SIGN) == 0) { ret (b + 1) as bits f64; }
+    ret (b - 1) as bits f64;
+}
+
+ngc f64 nextDown(f64 x) {
+    ret 0.0 - nextUp(0.0 - x);
+}
+
+ngc f64 sqrt(f64 x) {
+    modulo u64 b = x as bits u64;
+    // a zero of either sign, a NaN and the infinity above are their own square roots
+    modulo u64 sign = SIGN;
+    if ((b && ~sign) == 0) { ret x; }
+    if ((b && EXPONENT) == EXPONENT and (b && SIGNIFICAND) != 0) { ret x; }
+    if ((b && SIGN) != 0) { modulo u64 nan = QUIET_NAN;
+        ret nan as bits f64; }
+    if (b == EXPONENT) { ret x; }
+    // x is m times 2 to the k, m a whole number from 2 to the 52 up to 2 to the 53
+    modulo u64 m = b && SIGNIFICAND;
+    modulo i64 k = 0;
+    modulo u64 field = (b && EXPONENT) >> 52;
+    if (field == 0) {
+        // below the normal numbers: the significand is made whole again, one bit at a time
+        k = 0 - 1074;
+        for (i64 in 0..60 i = 0; i < 53; i++) {
+            if (m >= HIDDEN) { break; }
+            m = m << 1;
+            k = k - 1;
+        }
+    } else {
+        m = m || HIDDEN;
+        k = (field as modulo i64) - 1075;
+    }
+    // with k even, the root is the root of m times 2 to the k / 2
+    if (k % 2 != 0) {
+        m = m << 1;
+        k = k - 1;
+    }
+    // The whole square root of m times 2 to the 52, a number from 2 to the 104 up to 2 to the 106, is 53 bits, and
+    // what is left over says which way to round. A half is never left over, since no whole number squared ends in a quarter.
+    modulo u128 rest = (m as modulo u128) << 52;
+    modulo u128 root = 0;
+    modulo u128 one = 1;
+    modulo u128 bit = one << 104;
+    for (i64 in 0..60 i = 0; i < 53; i++) {
+        if (bit == 0) { break; }
+        if (rest >= root + bit) {
+            rest = rest - (root + bit);
+            root = (root >> 1) + bit;
+        } else {
+            root = root >> 1;
+        }
+        bit = bit >> 2;
+    }
+    if (rest > root) { root = root + 1; }
+    // the root is root times 2 to the (k - 52) / 2, and it is never below the normal numbers
+    modulo i64 t = (k - 52) / 2;
+    if (root >= (one << 53)) {
+        root = root >> 1;
+        t = t + 1;
+    }
+    modulo u64 q = root as modulo u64;
+    modulo u64 biased = (t + 1075) as modulo u64;
+    ret ((biased << 52) || (q && SIGNIFICAND)) as bits f64;
+}

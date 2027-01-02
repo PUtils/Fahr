@@ -1,0 +1,51 @@
+// The math library's tests. Each answer is checked as bits, so a NaN and the sign of a zero count.
+import math { abs, copySign, isNaN, isInfinite, isFinite, nextUp, nextDown, sqrt };
+
+// Whether two f64 have the same bits
+ngc bool same(f64 a, f64 b) {
+    modulo u64 x = a as bits u64;
+    modulo u64 y = b as bits u64;
+    ret x == y;
+}
+
+ngc f64 fromBits(modulo u64 b) { ret b as bits f64; }
+
+ngc panic i64 test_sign() {
+    if (not same(abs(0.0 - 2.5), 2.5) or not same(abs(0.0 - 0.0), 0.0)) { ret 1; }
+    if (not same(copySign(3.0, 0.0 - 1.0), 0.0 - 3.0) or not same(copySign(0.0 - 3.0, 1.0), 3.0)) { ret 2; }
+    ret 0;
+}
+
+ngc panic i64 test_kinds() {
+    f64 inf = 1.0 / 0.0;
+    f64 nan = inf - inf;
+    if (not isNaN(nan) or isNaN(inf) or isNaN(1.0)) { ret 1; }
+    if (not isInfinite(inf) or not isInfinite(0.0 - inf) or isInfinite(nan) or isInfinite(fromBits(9218868437227405311))) { ret 2; }
+    if (isFinite(inf) or isFinite(nan) or not isFinite(0.0) or not isFinite(fromBits(1))) { ret 3; }
+    ret 0;
+}
+
+ngc panic i64 test_next() {
+    f64 inf = 1.0 / 0.0;
+    if (not same(nextUp(1.0), fromBits(4607182418800017409)) or not same(nextDown(1.0), fromBits(4607182418800017407))) { ret 1; }
+    if (not same(nextUp(0.0), fromBits(1)) or not same(nextUp(0.0 - 0.0), fromBits(1))) { ret 2; }
+    if (not same(nextDown(0.0), fromBits(9223372036854775809))) { ret 3; }
+    if (not same(nextUp(inf), inf) or not same(nextUp(0.0 - inf), fromBits(18442240474082181119))) { ret 4; }
+    if (not same(nextUp(fromBits(9218868437227405311)), inf)) { ret 5; }
+    ret 0;
+}
+
+ngc panic i64 test_sqrt() {
+    f64 inf = 1.0 / 0.0;
+    if (not same(sqrt(4.0), 2.0) or not same(sqrt(0.25), 0.5) or not same(sqrt(1.0), 1.0)) { ret 1; }
+    if (not same(sqrt(0.0), 0.0) or not same(sqrt(0.0 - 0.0), 0.0 - 0.0) or not same(sqrt(inf), inf)) { ret 2; }
+    if (not isNaN(sqrt(0.0 - 1.0)) or not isNaN(sqrt(inf - inf))) { ret 3; }
+    // rounded to the nearest: the square root of 2, of 3, and of the largest f64
+    if (not same(sqrt(2.0), fromBits(4609047870845172685)) or not same(sqrt(3.0), fromBits(4610479282544200874))) { ret 4; }
+    if (not same(sqrt(fromBits(9218868437227405311)), fromBits(6913025428013711359))) { ret 5; }
+    // below the normal numbers: the least one, whose root is 2 to the -537, and the largest
+    if (not same(sqrt(fromBits(1)), fromBits(2188749418902061056)) or not same(sqrt(fromBits(4503599627370495)), fromBits(2305843009213693951))) { ret 6; }
+    // an exact square, and the number just above it, whose root is just above 3
+    if (not same(sqrt(9.0), 3.0) or not same(sqrt(nextUp(9.0)), nextUp(3.0))) { ret 7; }
+    ret 0;
+}

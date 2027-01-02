@@ -1,0 +1,24 @@
+//! Functions of floats, correctly rounded: each gives the `f64` nearest the exact answer, with ties to even, so
+//! every machine gives the same bits. They are worked out in Fahr from the IEEE 754 bits of the value. A whole
+//! number from a float is `round(x, way)`, which is built in.
+//!
+//! Capabilities: none.
+
+/// `x` without its sign: `-0.0` gives `0.0`, and a NaN stays a NaN.
+ngc f64 abs(f64 x);
+/// `x` with the sign of `sign`, a NaN's included.
+ngc f64 copySign(f64 x, f64 sign);
+/// Whether `x` is a NaN.
+ngc bool isNaN(f64 x);
+/// Whether `x` is an infinity, of either sign.
+ngc bool isInfinite(f64 x);
+/// Whether `x` is neither a NaN nor an infinity.
+ngc bool isFinite(f64 x);
+/// The smallest `f64` greater than `x`. An infinity above and a NaN stay as they are, and both zeros give the smallest
+/// positive number.
+ngc f64 nextUp(f64 x);
+/// The largest `f64` less than `x`, as `nextUp` is above.
+ngc f64 nextDown(f64 x);
+/// The square root of `x`, correctly rounded. `-0.0` gives `-0.0`, a number below 0 gives a NaN, and an infinity
+/// above gives itself.
+ngc f64 sqrt(f64 x);

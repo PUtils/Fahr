@@ -17,6 +17,8 @@ makes them again, and `sh frc/lib/docs.sh --check`, which the tests run, says wh
 | Core | [`num`](num.md) | Whole numbers read from text and written in any base from 2 to 36 | none |
 | Core | [`optional`](optional.md) | Questions to ask an `option`, its value or a fallback, and a `result` or another `option` made from it | none |
 | Core | [`outcome`](outcome.md) | Questions to ask a `result`, its value or error as an `option`, and the value or error changed by a function | none |
+| Math | [`math`](math.md) | Correctly rounded functions of `f64`: `sqrt`, the sign, the next number up or down, and whether a value is a NaN or an infinity | none |
+| Math | [`random`](random.md) | A seeded generator, xoshiro256**: 64-bit numbers, a number below `n` or between two, a float from 0 to 1, each as likely as the others | `entropy` (6), to seed from the system |
 | Text | [`text`](text.md) | Whether a `str` is blank, and the start or end two have in common, counted in code points | none |
 | Text | [`encoding`](encoding.md) | Bytes written as hexadecimal, base32, base64 and percent-encoded text | none |
 | Files and I/O | [`file`](file.md) | Files and folders as bytes: open, read, write, close, make, remove, whether a path is there | `fs` (10) |
