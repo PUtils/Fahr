@@ -1,0 +1,117 @@
+// encoding: bytes written as text in hexadecimal, base32, base64 and percent-encoding. Each writer
+// builds its text in a str with a most, and throws when the next piece does not fit.
+
+enum TextError { tooLong }
+
+// The code point at k of alphabet, as a str
+ngc str pick(read str alphabet, modulo u32 k) {
+    panic i64 d = k as panic i64;
+    if (d in 0..alphabet.count()) { ret alphabet.at(d); }
+    ret "?";
+}
+
+ngc throws(TextError) str toHex(read list<modulo u8> data) {
+    str digits = "0123456789abcdef";
+    str out = "" most 65536;
+    for (modulo u8 b in data) {
+        out = keep(out + pick(digits, (b >> 4) as modulo u32) + pick(digits, (b && 15) as modulo u32)) else { throw TextError.tooLong; };
+    }
+    ret out;
+}
+
+// Bytes as text, width bits a digit from alphabet, with = to a whole group of digits if group is not 0. The bits
+// not yet written are the low bits of acc; phase counts the digits written, modulo 8.
+ngc throws(TextError) str writeBits(read list<modulo u8> data, read str alphabet, i64 in 5..7 width, i64 in 0..9 group) {
+    str out = "" most 65536;
+    modulo u32 acc = 0;
+    modulo u32 one = 1;
+    i64 in 0..32 bits = 0;
+    i64 in 0..8 phase = 0;
+    modulo u32 mask = (one << width) - one;
+    for (modulo u8 b in data) {
+        acc = (acc << 8) || b as modulo u32;
+        i64 in -8..48 have = bits + 8;
+        str first = "";
+        str second = "";
+        i64 in -8..48 left = have - width;
+        if (left in 0..32) {
+            first = keep(pick(alphabet, (acc >> left) && mask));
+            have = left;
+            phase = (phase + 1) % 8;
+        }
+        left = have - width;
+        if (left in 0..32) {
+            second = keep(pick(alphabet, (acc >> left) && mask));
+            have = left;
+            phase = (phase + 1) % 8;
+        }
+        if (have in 0..32) { bits = have; }
+        acc = acc && ((one << bits) - one);
+        out = keep(out + first + second) else { throw TextError.tooLong; };
+    }
+    i64 in -32..8 rest = width - bits;
+    if (bits > 0 and rest in 0..32) {
+        out = keep(out + pick(alphabet, (acc << rest) && mask)) else { throw TextError.tooLong; };
+        phase = (phase + 1) % 8;
+    }
+    if (group > 0) {
+        for (i64 in 0..9 k = 0; k < 8; k++) {
+            if (phase % group == 0) { break; }
+            out = keep(out + "=") else { throw TextError.tooLong; };
+            phase = (phase + 1) % 8;
+        }
+    }
+    ret out;
+}
+
+ngc throws(TextError) str toBase64(read list<modulo u8> data) {
+    ret writeBits(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", 6, 4);
+}
+
+ngc throws(TextError) str toBase64Url(read list<modulo u8> data) {
+    ret writeBits(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", 6, 0);
+}
+
+ngc throws(TextError) str toBase32(read list<modulo u8> data) {
+    ret writeBits(data, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", 5, 8);
+}
+
+// One byte as % and two uppercase hexadecimal digits
+ngc str percentOf(modulo u32 b) {
+    str digits = "0123456789ABCDEF";
+    ret "%" + pick(digits, ((b >> 4) && 15)) + pick(digits, (b && 15) as modulo u32);
+}
+
+// Where an unreserved code point is in the unreserved alphabet, or 66 if c is not one
+ngc modulo u32 unreserved(modulo u32 c) {
+    if (c >= 'A' and c <= 'Z') { ret c - 'A'; }
+    if (c >= 'a' and c <= 'z') { ret c - 'a' + 26; }
+    if (c >= '0' and c <= '9') { ret c - '0' + 52; }
+    if (c == '-') { ret 62; }
+    if (c == '.') { ret 63; }
+    if (c == '_') { ret 64; }
+    if (c == '~') { ret 65; }
+    ret 66;
+}
+
+ngc throws(TextError) str percentEncode(read str s) {
+    str kept = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+    str out = "" most 65536;
+    for (modulo u32 c in s) {
+        modulo u32 k = unreserved(c);
+        str piece = "";
+        if (k < 66) {
+            piece = keep(pick(kept, k));
+        } else if (c < 128) {
+            piece = keep(percentOf(c));
+        } else if (c < 2048) {
+            piece = keep(percentOf(192 || (c >> 6)) + percentOf(128 || (c && 63)));
+        } else if (c < 65536) {
+            piece = keep(percentOf(224 || (c >> 12)) + percentOf(128 || ((c >> 6) && 63)) + percentOf(128 || (c && 63)));
+        } else {
+            piece = keep(percentOf(240 || (c >> 18)) + percentOf(128 || ((c >> 12) && 63)) + percentOf(128 || ((c >> 6) && 63)) + percentOf(128 || (c && 63)));
+        }
+        out = keep(out + piece) else { throw TextError.tooLong; };
+    }
+    ret out;
+}

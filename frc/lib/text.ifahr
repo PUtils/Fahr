@@ -1,0 +1,11 @@
+//! Text beyond the methods every `str` has: questions about a `str`, and what two have in common. Positions and
+//! pieces are whole code points, as `slice` and `at` count them.
+//!
+//! Capabilities: none.
+
+/// Whether `s` is empty, or only white space.
+ngc bool isBlank(read str s);
+/// The longest start that `a` and `b` have in common, in whole code points: `""` when their first code points differ.
+ngc str commonPrefix(read str a, read str b);
+/// The longest end that `a` and `b` have in common, in whole code points.
+ngc str commonSuffix(read str a, read str b);

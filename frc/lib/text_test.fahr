@@ -1,0 +1,16 @@
+// The text library's tests.
+import text { isBlank, commonPrefix, commonSuffix };
+
+ngc panic i64 test_blank() {
+    if (not isBlank("") or not isBlank(" \t\n") or isBlank(" a ")) { ret 1; }
+    ret 0;
+}
+
+ngc panic i64 test_in_common() {
+    if (commonPrefix("interface", "internet") != "inter") { ret 1; }
+    if (commonPrefix("abc", "xyz") != "" or commonPrefix("", "abc") != "") { ret 2; }
+    if (commonPrefix("héllo", "hélp") != "hél") { ret 3; }
+    if (commonSuffix("walking", "talking") != "alking") { ret 4; }
+    if (commonSuffix("abc", "abc") != "abc" or commonSuffix("a", "b") != "") { ret 5; }
+    ret 0;
+}

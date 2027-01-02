@@ -1,0 +1,37 @@
+// text: questions about a str, and what two have in common.
+
+ngc bool isBlank(read str s) {
+    ret s.trim().len == 0;
+}
+
+ngc str commonPrefix(read str a, read str b) {
+    i64 in 0..16777217 n = 0;
+    for (i64 in 0..16777216 i = 0; i < 16777215; i++) {
+        str x = "";
+        str y = "-";
+        if (i in 0..a.count()) { x = keep(a.at(i)); }
+        if (i in 0..b.count()) { y = keep(b.at(i)); }
+        if (x != y or x == "") { break; }
+        n = i + 1;
+    }
+    ret a.slice(0, n);
+}
+
+ngc str commonSuffix(read str a, read str b) {
+    panic i64 na = a.count();
+    panic i64 nb = b.count();
+    i64 in 0..16777217 n = 0;
+    for (i64 in 0..16777216 k = 0; k < 16777215; k++) {
+        panic i64 i = na - 1 - k;
+        panic i64 j = nb - 1 - k;
+        str x = "";
+        str y = "-";
+        if (i in 0..a.count()) { x = keep(a.at(i)); }
+        if (j in 0..b.count()) { y = keep(b.at(j)); }
+        if (x != y or x == "") { break; }
+        n = k + 1;
+    }
+    panic i64 from = na - n;
+    if (from is Undefined) { ret ""; }
+    ret a.slice(from, na);
+}

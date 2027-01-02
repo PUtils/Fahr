@@ -1,0 +1,78 @@
+// The encoding library's tests, with the vectors of RFC 4648.
+import encoding { TextError, toHex, toBase64, toBase64Url, toBase32, percentEncode };
+
+// The bytes of ASCII text
+ngc list<modulo u8> ascii(read str s) {
+    list<modulo u8> out = [];
+    for (modulo u32 c in s) { out.push(c as modulo u8); }
+    ret out;
+}
+
+// The writers, given the bytes of ASCII text
+ngc throws(TextError) str hex(read str t) {
+    list<modulo u8> d = ascii(t);
+    ret toHex(d);
+}
+
+ngc throws(TextError) str b64(read str t) {
+    list<modulo u8> d = ascii(t);
+    ret toBase64(d);
+}
+
+ngc throws(TextError) str b32(read str t) {
+    list<modulo u8> d = ascii(t);
+    ret toBase32(d);
+}
+
+ngc panic i64 test_hex() {
+    try {
+        if (hex("foobar") != "666f6f626172" or hex("") != "") { ret 1; }
+    } catch (TextError e) { ret 2; }
+    ret 0;
+}
+
+ngc panic i64 test_base64() {
+    try {
+        if (b64("") != "" or b64("f") != "Zg==" or b64("fo") != "Zm8=") { ret 1; }
+        if (b64("foo") != "Zm9v" or b64("foob") != "Zm9vYg==") { ret 2; }
+        if (b64("fooba") != "Zm9vYmE=" or b64("foobar") != "Zm9vYmFy") { ret 3; }
+        list<modulo u8> odd = [];
+        odd.push(251);
+        odd.push(255);
+        if (toBase64(odd) != "+/8=" or toBase64Url(odd) != "-_8") { ret 4; }
+    } catch (TextError e) { ret 5; }
+    ret 0;
+}
+
+ngc panic i64 test_base32() {
+    try {
+        if (b32("") != "" or b32("f") != "MY======" or b32("fo") != "MZXQ====") { ret 1; }
+        if (b32("foo") != "MZXW6===" or b32("foob") != "MZXW6YQ=") { ret 2; }
+        if (b32("fooba") != "MZXW6YTB" or b32("foobar") != "MZXW6YTBOI======") { ret 3; }
+    } catch (TextError e) { ret 4; }
+    ret 0;
+}
+
+ngc panic i64 test_percent() {
+    try {
+        if (percentEncode("a b&c") != "a%20b%26c" or percentEncode("-._~") != "-._~") { ret 1; }
+        if (percentEncode("é") != "%C3%A9" or percentEncode("€") != "%E2%82%AC" or percentEncode("😀") != "%F0%9F%98%80") { ret 2; }
+    } catch (TextError e) { ret 3; }
+    ret 0;
+}
+
+// The text made has room for 65536 bytes: more throws.
+ngc panic i64 test_too_long() {
+    list<modulo u8> big = [];
+    for (panic i64 i = 0; i < 40000; i++) { big.push(7); }
+    try {
+        str h = toHex(big);
+        if (h.len > 0) { ret 1; }
+        ret 2;
+    } catch (TextError e) { }
+    try {
+        str b = toBase64(big);
+        if (b.len != 53336) { ret 3; }
+    } catch (TextError e) { ret 4; }
+    ret 0;
+}
