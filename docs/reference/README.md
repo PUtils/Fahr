@@ -5,9 +5,9 @@ see [the design](../design.md). How everything is written is in [the grammar](..
 
 | Status | Meaning | Entries |
 |---|---|---|
-| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 177 |
+| **Written** | The page is here, and `tests/check_reference.py` checks its examples | 179 |
 | **Pending** | Decided; its page is not yet written | 69 |
-| | Total | 246 |
+| | Total | 248 |
 
 **How the pages will be written.** One page per keyword, type, operator and host call, in the style of cppreference: a synopsis, a
 description, an example and notes. Every example is checked by a test: an example compiles and does what
@@ -31,6 +31,7 @@ A new page is written once its feature is designed.
 | [`u64`](u64.md) | Written | Its [overflow mode](../design.md#overflow-modes) is always written |
 | [`f64`](f64.md) | Written | IEEE 754 binary64, no overflow mode: a result past its range is an infinity. A literal is read exactly. [Number widths](../design.md#number-widths) |
 | [`bool`](bool.md) | Written |  |
+| [`tbool`](tbool.md) | Written | A three-valued bit, known 0, known 1 or unknown, and `tbool[N]`, written `0t10-01`: [three-valued bits](../design.md#three-valued-bits-tbool) |
 | [`void`](void.md) | Written |  |
 | [Arrays](array.md) | Written |  |
 | [`struct`](struct.md) | Written | `ordered` keeps its order, and `lazy` allows `over` on all of it: [sizes](../design.md#sizes-bit-casts-and-no-unions) |
