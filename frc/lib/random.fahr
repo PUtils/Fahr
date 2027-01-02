@@ -1,0 +1,78 @@
+// random: xoshiro256** (Blackman and Vigna), its state seeded through SplitMix64.
+
+struct Random { modulo u64 s0; modulo u64 s1; modulo u64 s2; modulo u64 s3; }
+
+enum RandomError { noEntropy }
+
+host panic i64 entropy(panic i64 arg, read modulo u8[] inp, edit modulo u8[] out) = 6;   // CAP_ENTROPY = 6
+
+// SplitMix64: the next of the numbers that start a generator from one seed
+ngc modulo u64 splitMix(edit modulo u64 state) {
+    state = state + 11400714819323198485;
+    modulo u64 z = state;
+    z = (z ^ (z >> 30)) * 13787848793156543929;
+    z = (z ^ (z >> 27)) * 10723151780598845931;
+    ret z ^ (z >> 31);
+}
+
+ngc Random seeded(modulo u64 seed) {
+    modulo u64 state = seed;
+    Random r = Random { s0: 0, s1: 0, s2: 0, s3: 0 };
+    r.s0 = splitMix(state);
+    r.s1 = splitMix(state);
+    r.s2 = splitMix(state);
+    r.s3 = splitMix(state);
+    ret r;
+}
+
+ngc throws(RandomError) Random fromEntropy() {
+    modulo u8[8] none = [0, 0, 0, 0, 0, 0, 0, 0];
+    modulo u8[8] got = [0, 0, 0, 0, 0, 0, 0, 0];
+    panic i64 n = entropy(0, none, got);
+    if (n is Undefined or n != 8) { throw RandomError.noEntropy; }
+    modulo u64 seed = 0;
+    for (modulo u8 b in got) { seed = (seed << 8) || b as modulo u64; }
+    ret seeded(seed);
+}
+
+ngc modulo u64 nextU64(edit Random r) {
+    modulo u64 word = ((r.s1 * 5) <<| 7) * 9;
+    modulo u64 t = r.s1 << 17;
+    r.s2 = r.s2 ^ r.s0;
+    r.s3 = r.s3 ^ r.s1;
+    r.s1 = r.s1 ^ r.s2;
+    r.s0 = r.s0 ^ r.s3;
+    r.s2 = r.s2 ^ t;
+    r.s3 = r.s3 <<| 45;
+    ret word;
+}
+
+// Lemire's way: the high word of a 64-bit number times n, where a low word below 2 to the 64 mod n is drawn again
+ngc modulo u64 below(edit Random r, modulo u64 n) requires n > 0 {
+    modulo u128 m = (nextU64(r) as modulo u128) * (n as modulo u128);
+    modulo u64 low = m as modulo u64;
+    if (low < n) {
+        modulo u64 zero = 0;
+        modulo u64 least = (zero - n) % n;
+        unbound while (low < least) {
+            m = (nextU64(r) as modulo u128) * (n as modulo u128);
+            low = m as modulo u64;
+        }
+    }
+    ret (m >> 64) as modulo u64;
+}
+
+ngc modulo i64 between(edit Random r, modulo i64 low, modulo i64 high) requires low <= high {
+    modulo u64 span = (high - low) as modulo u64 + 1;
+    // every 64-bit number is in a span that wraps to 0
+    if (span == 0) { ret nextU64(r) as modulo i64; }
+    ret low + below(r, span) as modulo i64;
+}
+
+ngc f64 nextF64(edit Random r) {
+    modulo u64 top = nextU64(r) >> 11;
+    // 2 to the -53, from its bits
+    modulo u64 stepBits = 4368491638549381120;
+    f64 step = stepBits as bits f64;
+    ret (top as f64) * step;
+}

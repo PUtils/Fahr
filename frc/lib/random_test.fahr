@@ -1,0 +1,46 @@
+// The random library's tests: the numbers a seed gives, worked out by hand from the published algorithms.
+import random { Random, RandomError, seeded, fromEntropy, nextU64, below, between, nextF64 };
+
+ngc panic i64 test_seeded() {
+    Random r = seeded(0);
+    if (r.s0 != 16294208416658607535 or r.s1 != 7960286522194355700 or r.s2 != 487617019471545679 or r.s3 != 17909611376780542444) { ret 1; }
+    if (nextU64(r) != 11091344671253066420 or nextU64(r) != 13793997310169335082 or nextU64(r) != 1900383378846508768) { ret 2; }
+    Random s = seeded(42);
+    if (nextU64(s) != 1546998764402558742 or nextU64(s) != 6990951692964543102 or nextU64(s) != 12544586762248559009) { ret 3; }
+    ret 0;
+}
+
+ngc panic i64 test_below() {
+    Random r = seeded(42);
+    if (below(r, 7) != 0 or below(r, 7) != 2 or below(r, 7) != 4 or below(r, 7) != 6 or below(r, 7) != 6) { ret 1; }
+    Random s = seeded(42);
+    if (between(s, 0 - 3, 3) != 0 - 3 or between(s, 0 - 3, 3) != 0 - 1 or between(s, 0 - 3, 3) != 1) { ret 2; }
+    // below(1) is always 0
+    Random t = seeded(9);
+    for (i64 in 0..20 i = 0; i < 10; i++) {
+        if (below(t, 1) != 0) { ret 3; }
+    }
+    ret 0;
+}
+
+ngc panic i64 test_f64() {
+    Random r = seeded(42);
+    modulo u64 a = nextF64(r) as bits u64;
+    modulo u64 b = nextF64(r) as bits u64;
+    if (a != 4590707384586612416 or b != 4600498721180566606) { ret 1; }
+    for (i64 in 0..200 i = 0; i < 100; i++) {
+        f64 x = nextF64(r);
+        if (x < 0.0 or x >= 1.0) { ret 2; }
+    }
+    ret 0;
+}
+
+ngc panic i64 test_entropy() {
+    try {
+        Random r = fromEntropy();
+        Random s = fromEntropy();
+        // two runs of 64 bits of entropy are the same only once in 2 to the 64
+        if (nextU64(r) == nextU64(s)) { ret 1; }
+    } catch (RandomError e) { ret 2; }
+    ret 0;
+}
